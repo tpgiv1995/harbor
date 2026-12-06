@@ -36,3 +36,14 @@ test('defaultAskDir honours HARBOR_ASK_DIR and otherwise lives under ~/.harbor',
   assert.equal(proto.defaultAskDir({ HARBOR_ASK_DIR: 'C:\\x\\asks' }), 'C:\\x\\asks');
   assert.equal(proto.defaultAskDir({}), path.join(os.homedir(), '.harbor', 'asks'));
 });
+
+test('writeJsonAtomicAsync writes the same file as the sync writer and leaves no temporary file', async () => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'hb-ask-proto-async-'));
+  const file = path.join(dir, 'nested', 'harbor.alive');
+  await proto.writeJsonAtomicAsync(file, { pid: 7, at: 1, lanes: proto.LANES });
+  assert.deepEqual(proto.readJson(file), { pid: 7, at: 1, lanes: proto.LANES }, 'parent folder created, JSON in place');
+  await proto.writeJsonAtomicAsync(file, { pid: 7, at: 2 });
+  assert.equal(proto.readJson(file).at, 2, 'an existing file is replaced');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['harbor.alive'], 'no temporary file left behind');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

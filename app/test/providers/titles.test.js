@@ -97,7 +97,7 @@ test('a titler-child session (its own claude -p title call) is refused, so the t
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(files.titlesFile, 'utf8')).titles), ['ordinary-id']);
 });
 
-test('a title call deletes its own transcript by minted id, and leaves every real session alone', (t) => {
+test('a title call deletes its own transcript by minted id, and leaves every real session alone', async (t) => {
   // The titler mints the child session id, so it knows the one file the CLI
   // wrote and removes it the instant the title is captured. A real session that
   // happens to sit in the same project dir must never be touched.
@@ -113,20 +113,41 @@ test('a title call deletes its own transcript by minted id, and leaves every rea
   fs.writeFileSync(path.join(dirA, `${titleId}.jsonl`), '{"type":"user"}\n');
   fs.writeFileSync(path.join(dirB, `${realId}.jsonl`), '{"type":"user"}\n');
 
-  const removed = discardTitleTranscript(fs, projects, titleId);
+  const removed = await discardTitleTranscript(fs, projects, titleId);
 
   assert.equal(removed, 1, 'exactly the title call transcript is removed');
   assert.equal(fs.existsSync(path.join(dirA, `${titleId}.jsonl`)), false, 'the title transcript is gone');
   assert.equal(fs.existsSync(path.join(dirB, `${realId}.jsonl`)), true, 'an unrelated real session survives');
 });
 
-test('discarding a title transcript is a safe no-op when nothing was written or the root is missing', (t) => {
+test('discarding a title transcript is a safe no-op when nothing was written or the root is missing', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-titles-noop-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const projects = path.join(root, 'projects');
   fs.mkdirSync(projects, { recursive: true });
-  assert.equal(discardTitleTranscript(fs, projects, 'no-such-id'), 0, 'no matching transcript removes nothing');
-  assert.equal(discardTitleTranscript(fs, path.join(root, 'absent'), 'x'), 0, 'a missing projects root does not throw');
+  assert.equal(await discardTitleTranscript(fs, projects, 'no-such-id'), 0, 'no matching transcript removes nothing');
+  assert.equal(await discardTitleTranscript(fs, path.join(root, 'absent'), 'x'), 0, 'a missing projects root does not throw');
+});
+
+test('discarding a title transcript never touches the synchronous fs calls (it runs on the main thread)', async (t) => {
+  // 2026-12-06: an unlinkSync here froze Harbor's main thread for 15 s while
+  // NTFS flushed a full journal on C:. Every sync call below throws, so the old
+  // existsSync/rmSync walk finds nothing (0) while the async walk removes the file.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-titles-async-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const projects = path.join(root, 'projects');
+  const dir = path.join(projects, 'C--dev-harbor-app');
+  fs.mkdirSync(dir, { recursive: true });
+  const titleId = '11111111-2222-3333-4444-555555555555';
+  fs.writeFileSync(path.join(dir, `${titleId}.jsonl`), '{"type":"user"}\n');
+  const syncCalls = [];
+  const asyncOnly = { promises: fs.promises };
+  for (const name of ['readdirSync', 'existsSync', 'rmSync', 'unlinkSync', 'statSync']) {
+    asyncOnly[name] = () => { syncCalls.push(name); throw new Error(`${name} on the main thread`); };
+  }
+  assert.equal(await discardTitleTranscript(asyncOnly, projects, titleId), 1, 'the title transcript is removed');
+  assert.deepEqual(syncCalls, [], 'no synchronous fs call was made');
+  assert.equal(fs.existsSync(path.join(dir, `${titleId}.jsonl`)), false);
 });
 
 test('a retryable title failure is retried once before the title is cached', async (t) => {

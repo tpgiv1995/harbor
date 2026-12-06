@@ -65,6 +65,24 @@ function createAskInbox(options = {}) {
     try { proto.writeJsonAtomic(proto.heartbeatPath(dir), { pid: process.pid, at: now(), lanes: proto.LANES }); } catch (error) { log(`ask-inbox: heartbeat failed: ${error.message}`); }
   };
 
+  // The periodic beat never blocks the main thread (2026-12-06). Written
+  // synchronously every 5 s, it was the call Harbor's main thread sat in for
+  // 12 to 16 s whenever C:'s NTFS journal filled and the checkpoint held the
+  // asks folder (four of five caught freezes; see writeJsonAtomicAsync). Only
+  // the first beat in start() stays synchronous, so a hook sees Harbor alive
+  // the moment the inbox starts. One beat in flight at a time; a beat that
+  // lands after stop() is removed again, so a closed Harbor never looks alive.
+  let heartbeatInFlight = null;
+  const beat = () => {
+    if (heartbeatInFlight) return;
+    heartbeatInFlight = proto.writeJsonAtomicAsync(proto.heartbeatPath(dir), { pid: process.pid, at: now(), lanes: proto.LANES })
+      .catch((error) => log(`ask-inbox: heartbeat failed: ${error.message}`))
+      .finally(() => {
+        heartbeatInFlight = null;
+        if (closed) fs.promises.unlink(proto.heartbeatPath(dir)).catch(() => { /* absent */ });
+      });
+  };
+
   const publish = () => emitter.emit('changed', list());
 
   const observable = (id, kind) => {
@@ -281,7 +299,7 @@ function createAskInbox(options = {}) {
     fs.mkdirSync(dir, { recursive: true });
     if (!observeOnly) {
       writeHeartbeat();
-      heartbeatTimer = setInterval(writeHeartbeat, heartbeatMs);
+      heartbeatTimer = setInterval(beat, heartbeatMs);
       heartbeatTimer.unref?.();
     }
     try {

@@ -49,10 +49,10 @@ function freePort() {
 // running. The folder is a throwaway extraction, so nothing else lives there.
 function stopEverythingFrom(folder) {
   const script = `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${folder.replace(/'/g, "''")}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.ProcessId }`;
-  const pids = execSync(`powershell -NoProfile -Command "${script.replace(/"/g, '\\"')}"`, { encoding: 'utf8' })
+  const pids = execSync(`powershell -NoProfile -Command "${script.replace(/"/g, '\\"')}"`, { encoding: 'utf8', windowsHide: true })
     .split(/\s+/).filter(Boolean);
   for (const pid of pids) {
-    try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' }); } catch {}
+    try { execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch {}
   }
   return pids.length;
 }
@@ -135,6 +135,7 @@ async function main() {
       HARBOR_NO_TITLER: '1',
     },
     stdio: ['ignore', log, log],
+    windowsHide: true,
   });
   const results = [];
   const failures = [];
@@ -155,7 +156,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
     // Off-screen, never activated (SWP_NOZORDER | SWP_NOACTIVATE).
-    execSync(`powershell -NoProfile -Command "Add-Type -Name W -Namespace P -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int cy, uint f);'; $p = Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [P.W]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, -4200, 100, 1440, 900, 0x0014) }"`, { stdio: 'ignore' });
+    execSync(`powershell -NoProfile -Command "Add-Type -Name W -Namespace P -MemberDefinition '[DllImport(\\"user32.dll\\")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int cy, uint f);'; $p = Get-Process -Id ${child.pid} -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [P.W]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, -4200, 100, 1440, 900, 0x0014) }"`, { stdio: 'ignore', windowsHide: true });
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
     await waitFor(cdp, "Boolean(document.querySelector('.view-switch'))", 'the renderer to mount');
@@ -184,7 +185,7 @@ async function main() {
     failures.push(error.message);
   } finally {
     await sleep(500);
-    try { execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' }); } catch {}
+    try { execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore', windowsHide: true }); } catch {}
     await sleep(1000);
     const remaining = stopEverythingFrom(APP);
     results.push(`stopped afterwards: the app tree plus ${remaining} detached process(es) (the session daemon)`);

@@ -147,20 +147,28 @@ function projectsRootFor(env) {
 // (2026-08-24: before this, every helpful title still left one session behind,
 // one per named session, which is the "bloat" half of the same incident whose
 // recursive half TITLER_CHILD_SIGNATURE stops.)
-function discardTitleTranscript(fsImpl, projectsRoot, sessionId) {
-  let removed = 0;
+//
+// Asynchronous, off the main thread (2026-12-06). It runs on Electron's main
+// thread when a title call exits, and it probed every project folder (about
+// 4,500) with existsSync, then deleted with rmSync: a delete on Pat's C: can
+// wait 15 s while NTFS flushes a full journal (Ntfs!NtfsCheckpointForLogFileFull),
+// and one caught Harbor freeze was exactly that unlink (C:\dev\Computer
+// Troubleshooting\harbor-lag-2026-12-06). Now one unlink attempt per folder
+// through fsImpl.promises, 64 at a time; ENOENT everywhere but the one folder.
+async function discardTitleTranscript(fsImpl, projectsRoot, sessionId) {
+  const fsp = fsImpl.promises;
   let dirs;
-  try { dirs = fsImpl.readdirSync(projectsRoot); } catch { return 0; }
-  for (const dir of dirs) {
-    const base = path.join(projectsRoot, dir, sessionId);
-    try {
-      if (!fsImpl.existsSync(`${base}.jsonl`)) continue;
-      fsImpl.rmSync(`${base}.jsonl`, { force: true });
+  try { dirs = await fsp.readdir(projectsRoot); } catch { return 0; }
+  let removed = 0;
+  for (let i = 0; i < dirs.length; i += 64) {
+    await Promise.all(dirs.slice(i, i + 64).map(async (dir) => {
+      const base = path.join(projectsRoot, dir, sessionId);
+      try { await fsp.unlink(`${base}.jsonl`); } catch { return; } // absent here, or still held: a surviving transcript is caught by the guard
+      removed += 1;
       // A title call spawns no subagents, but remove a sidecar dir if one exists
       // so nothing the CLI wrote under this id is left behind.
-      fsImpl.rmSync(base, { recursive: true, force: true });
-      removed += 1;
-    } catch { /* best effort: a surviving transcript is still caught by the guard */ }
+      try { await fsp.rm(base, { recursive: true, force: true }); } catch { /* best effort */ }
+    }));
   }
   return removed;
 }
@@ -186,8 +194,11 @@ function runClaudeTitle({ claudeBin, mcpConfig, prompt, cacheDir, timeoutMs = 60
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      try { discardTitleTranscript(fsImpl, projectsRootFor(childEnv), sessionId); } catch { /* best effort */ }
-      resolve(result);
+      // The call resolves once its transcript is gone, as before; the delete itself runs off the main thread.
+      Promise.resolve()
+        .then(() => discardTitleTranscript(fsImpl, projectsRootFor(childEnv), sessionId))
+        .catch(() => 0 /* best effort */)
+        .then(() => resolve(result));
     };
     let child;
     try {

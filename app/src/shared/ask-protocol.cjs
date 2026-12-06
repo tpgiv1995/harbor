@@ -91,6 +91,28 @@ function writeJsonAtomic(file, value) {
   }
 }
 
+// The same write without holding the caller's thread (2026-12-06). On Pat's C:
+// a create, rename or delete can wait 5 to 18 s while NTFS flushes a full
+// journal (Ntfs!NtfsCheckpointForLogFileFull; its "recently deallocated" pass
+// holds the folder of a file that is replaced over and over), and the inbox
+// heartbeat ran this on Electron's main thread every 5 s: four of five caught
+// Harbor freezes were exactly that wait (C:\dev\Computer Troubleshooting\
+// harbor-lag-2026-12-06). Same fallback as writeJsonAtomic; resolves once the
+// file is in place, rejects only when even the direct write fails.
+async function writeJsonAtomicAsync(file, value) {
+  const fsp = fs.promises;
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const json = JSON.stringify(value);
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fsp.writeFile(tmp, json);
+  try {
+    await fsp.rename(tmp, file);
+  } catch {
+    try { await fsp.unlink(tmp); } catch { /* best effort */ }
+    await fsp.writeFile(file, json);
+  }
+}
+
 function heartbeatFresh(dir, nowMs = Date.now(), staleMs = HEARTBEAT_STALE_MS, kind = 'ask') {
   try {
     const stat = fs.statSync(heartbeatPath(dir));
@@ -177,6 +199,7 @@ module.exports = {
   heartbeatPath,
   readJson,
   writeJsonAtomic,
+  writeJsonAtomicAsync,
   heartbeatFresh,
   hookOutputFor,
 };

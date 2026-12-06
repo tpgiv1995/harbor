@@ -167,3 +167,32 @@ test('normalizeQuestions is total: junk in, a renderable shape out', () => {
   assert.equal(q.multiSelect, false);
   assert.deepEqual(q.options.map((o) => o.label), ['A', '']);
 });
+
+test('the periodic heartbeat never writes synchronously, and a stopped inbox leaves no heartbeat behind', async () => {
+  // 2026-12-06: the 5 s beat ran writeJsonAtomic on Electron's main thread and
+  // was the call Harbor froze in for 12-16 s whenever C:'s NTFS journal filled.
+  // After the first (synchronous) beat in start(), the sync writer throws: the
+  // old timer would hit it on every beat; the async beat keeps the file fresh.
+  const dir = tmpDir();
+  const inbox = createAskInbox({ dir, ownsSession: () => null, pollMs: 3_600_000, heartbeatMs: 25 });
+  const realSync = proto.writeJsonAtomic;
+  let syncBeats = 0;
+  try {
+    inbox.start();
+    assert.ok(fs.existsSync(proto.heartbeatPath(dir)), 'the first beat is written on start');
+    const first = fs.statSync(proto.heartbeatPath(dir)).mtimeMs;
+    const firstAt = proto.readJson(proto.heartbeatPath(dir)).at;
+    proto.writeJsonAtomic = () => { syncBeats += 1; throw new Error('synchronous heartbeat write'); };
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(syncBeats, 0, 'no periodic beat used the synchronous writer');
+    const later = proto.readJson(proto.heartbeatPath(dir));
+    assert.ok(later && later.at > firstAt && fs.statSync(proto.heartbeatPath(dir)).mtimeMs >= first, 'the async beats kept the heartbeat fresh');
+    assert.deepEqual(later.lanes, proto.LANES, 'the async beat carries the lanes the hook checks');
+  } finally {
+    proto.writeJsonAtomic = realSync;
+    inbox.stop();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 150)); // let any beat in flight at stop() land
+  assert.equal(fs.existsSync(proto.heartbeatPath(dir)), false, 'a beat landing after stop() is removed again');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), [], 'no temporary files are left');
+});
