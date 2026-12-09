@@ -10,7 +10,13 @@
 // Prints one JSON line. `ok` is true (delivered, or typed and being
 // confirmed), "unconfirmed" (handed over but not proven: do NOT resend; ask
 // later with `confirm --receipt <id>`), or false (nothing was sent; `why` says
-// why). Exit 0 unless ok is false.
+// why). Exit 0 unless ok is false. ONE exception: a send of more than 1,000
+// characters to the Carrier Bridge lead (see "lines to the lead" below) is
+// ok false, exit 1, yet its text is SAVED to cb-lane\long-lines and a one-line
+// pointer was sent to the lead; `pointer` says delivered, unconfirmed or failed
+// and `saved` names the file. A caller must not retry such a send (it would
+// save and point twice). --panes <file> and --long-dir <dir> are test hooks
+// (a test's own panes.json and folder, by argument); no sender should pass them.
 //
 // Routes (app/src/shared/peer-inbox.cjs has the measured why):
 //   1. inbox   a Claude session (TUI pane or headless -p worker, any config
@@ -226,9 +232,68 @@ function viaHarbor(sessionId, text, { from, replyTo = null, env = process.env, u
   });
 }
 
-async function send({ to, text, from = null, replyTo = null, noFallback = false, env = process.env }) {
+// --- lines to the Carrier Bridge lead are ONE short line (longline-1, OO 982; lead-115's ruling 2026-12-07) ----
+// Lanes' long lines to the lead were most of a lead's growth (about 100 lines an hour of 2,000 to 8,000
+// characters, measured three times). A send whose --to is the session C:\tools\cb-lane\panes.json names
+// "Orchestrator", exactly (never "Orchestrator-old"), and whose text is over 1,000 characters after trimming is
+// REFUSED: nothing is sent, truncated or queued. The panes file is read at send time; a file that cannot be
+// read lifts nothing and blocks nothing (a tool fault must not stop every line). Every other target is unchanged.
+const LEAD_PANES_FILE = 'C:\\tools\\cb-lane\\panes.json';
+const LEAD_NOTE = /^\s*Orchestrator(?![\w-])/;
+const LEAD_LINE_MAX = 1000;
+const LEAD_REFUSAL = 'refused: lines to the lead are ONE line under 1,000 characters; write the detail to a file and send one line: state, sha, path';
+
+function isLeadSession(sessionId, panesFile = LEAD_PANES_FILE) {
+  try {
+    const panes = JSON.parse(fs.readFileSync(panesFile, 'utf8')).panes || {};
+    const wanted = String(sessionId).toLowerCase();
+    return Object.entries(panes).some(([id, note]) => id.toLowerCase() === wanted && LEAD_NOTE.test(String(note)));
+  } catch { return false; }
+}
+
+function leadLineTooLong(to, text, panesFile) {
+  return Array.from(String(text || '').trim()).length > LEAD_LINE_MAX && isLeadSession(to, panesFile);
+}
+
+// Round 2 (RULE #2, Vox 05:18:58Z; lead-115 05:20Z): a refused long line is NEVER dropped (a scripted sender that
+// ignores the exit would lose it). Its full text is saved to <long-lines dir>\<UTC stamp>-<from>.txt (the newest 500
+// kept, pruned here), the lead is delivered ONE line "LONG LINE from <from> (<n> chars) saved: <path>", and the send
+// still fails (ok false, exit 1). A pointer that cannot be delivered is a failure the caller sees, never an ok:true.
+const LONG_LINES_DIR = 'C:\\tools\\cb-lane\\long-lines';
+const LONG_LINES_KEEP = 500;
+
+function saveLongLine(text, from, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+  const who = String(from || 'unsigned').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40) || 'unsigned';
+  let file;
+  for (let n = 1; ; n += 1) {
+    file = path.join(dir, `${stamp}-${who}${n > 1 ? `-${n}` : ''}.txt`);
+    try { fs.writeFileSync(file, text, { flag: 'wx' }); break; } catch (error) { if (error.code !== 'EEXIST' || n > 99) throw error; }
+  }
+  try {
+    const names = fs.readdirSync(dir).filter((name) => name.endsWith('.txt')).sort();
+    for (const name of names.slice(0, Math.max(0, names.length - LONG_LINES_KEEP))) { try { fs.unlinkSync(path.join(dir, name)); } catch { /* gone */ } }
+  } catch { /* pruning is best effort; the next long line prunes again */ }
+  return file;
+}
+
+async function refuseLongLine({ to, text, from, replyTo, noFallback, env, panesFile, longDir }) {
+  const refused = (why, extra = {}) => ({ ok: false, route: 'refused', final: true, session: to, why: `${LEAD_REFUSAL} ${why}`, ...extra });
+  const trimmed = String(text).trim();
+  let file;
+  try { file = saveLongLine(text, from, longDir); } catch (error) { return refused(`Your text could NOT be saved (${error.message}) and no pointer was sent to the lead.`); }
+  const pointer = `LONG LINE from ${String(from || 'unsigned').slice(0, 60)} (${Array.from(trimmed).length} chars) saved: ${file}`;
+  const sent = await send({ to, text: pointer, from, replyTo, noFallback, env, panesFile, longDir });
+  if (sent.ok === true) return refused(`The lead was sent a pointer to your full text (${file}); send one line next time.`, { saved: file, pointer: 'delivered' });
+  if (sent.ok === 'unconfirmed') return refused(`Your full text is saved at ${file}; pointer sent, receipt NOT confirmed (${sent.why}); do not resend it; send one line next time.`, { saved: file, pointer: 'unconfirmed' });
+  return refused(`The pointer to the lead was NOT delivered (${sent.why}); your full text is saved at ${file}.`, { saved: file, pointer: 'failed' });
+}
+
+async function send({ to, text, from = null, replyTo = null, noFallback = false, env = process.env, panesFile = LEAD_PANES_FILE, longDir = LONG_LINES_DIR }) {
   if (!SESSION_RE.test(String(to || ''))) return { ok: false, why: `--to must be a session id, got ${to}` };
   if (!String(text || '').trim()) return { ok: false, why: 'the message is empty' };
+  if (leadLineTooLong(to, text, panesFile)) return refuseLongLine({ to, text, from, replyTo, noFallback, env, panesFile, longDir });
   const first = await viaInbox(to, text, { from, replyTo, env });
   // Delivered, maybe delivered, or refused for a reason typing cannot fix: done.
   if (first.ok || first.final || !first.definite) return { ...first, session: to };
@@ -246,7 +311,11 @@ function status(to, env = process.env) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const verb = args._[0];
-  const print = (obj) => { process.stdout.write(`${JSON.stringify(obj)}\n`); process.exit(obj.ok === false ? 1 : 0); };
+  const print = (obj) => {
+    process.stdout.write(`${JSON.stringify(obj)}\n`);
+    if (typeof obj.why === 'string' && obj.why.startsWith(LEAD_REFUSAL)) process.stderr.write(`${obj.why}\n`);
+    process.exit(obj.ok === false ? 1 : 0);
+  };
   const usage = 'usage: harbor-msg send --to <session id> (--file <path> | --text <text>) [--from <name>] [--reply-to <session id>] [--no-fallback] | harbor-msg confirm --receipt <id> | harbor-msg status --to <session id>';
   if (args.help) { process.stdout.write(`${usage}\n`); process.exit(0); }
   if (verb === 'status') print(status(args.to));
@@ -256,9 +325,10 @@ async function main() {
   if (args.file) {
     try { text = fs.readFileSync(args.file, 'utf8'); } catch (error) { print({ ok: false, why: `cannot read ${args.file}: ${error.message}` }); }
   }
-  print(await send({ to: args.to, text, from: args.from || null, replyTo: args['reply-to'] || null, noFallback: Boolean(args.noFallback) }));
+  // --panes <file> and --long-dir <dir>: a test's own panes.json and long-lines folder, passed by argument (never by environment).
+  print(await send({ to: args.to, text, from: args.from || null, replyTo: args['reply-to'] || null, noFallback: Boolean(args.noFallback), panesFile: args.panes || LEAD_PANES_FILE, longDir: args['long-dir'] || LONG_LINES_DIR }));
 }
 
 if (require.main === module) main();
 
-module.exports = { send, status, viaInbox, viaHarbor, senderSession, replyLine, configHome, contentFor };
+module.exports = { send, status, viaInbox, viaHarbor, senderSession, replyLine, configHome, contentFor, isLeadSession, LEAD_REFUSAL };

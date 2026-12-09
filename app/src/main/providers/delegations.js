@@ -56,10 +56,13 @@ function dispatchFor(task, parentCwd, depth = 0) {
   if (depth > 3 || !task.command) return null;
   const words = shellWords(task.command);
   let cwd = task.cwd || parentCwd; let start = true;
+  // astra-run's own default model (C:\tools\astra-run\astra-run.mjs MODEL), unless an ASTRA_MODEL= prefix names another.
+  let astraModel = 'gpt-6.2-astra';
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if ([';', '|', '&'].includes(word)) { start = true; continue; }
     if (!start) continue;
+    if (/^ASTRA_MODEL=./.test(word)) astraModel = word.slice('ASTRA_MODEL='.length);
     if (/^[A-Za-z_][\w]*=/.test(word) || ['env', 'export', 'exec', 'call'].includes(word)) continue;
     const exe = word.replace(/\\/g, '/').split('/').pop().replace(/\.(exe|cmd|ps1|mjs|js)$/i, '').toLowerCase();
     if (exe === 'cd') { cwd = words[i + 1] === '/d' ? words[i + 2] : words[i + 1]; start = false; continue; }
@@ -74,7 +77,7 @@ function dispatchFor(task, parentCwd, depth = 0) {
       : exe === 'claude' && args.some((a) => a === '-p' || a === '--print') ? 'claude'
         : exe === 'cursor-agent' && args.some((a) => a === '-p' || a === '--print') ? 'cursor' : null;
     if (!provider) continue;
-    let resumeId = null; let model = exe === 'astra-run' ? 'gpt-6-astra' : null; let prompt = '';
+    let resumeId = null; let model = exe === 'astra-run' ? astraModel : null; let prompt = '';
     for (let j = 0; j < args.length; j++) {
       const a = args[j];
       if ([';', '|', '&', '<', '>'].includes(a)) break;
