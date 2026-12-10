@@ -27,15 +27,15 @@ const {
 const SESSION = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const OTHER_SESSION = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const PROFILES = [
-  { id: 'max', provider: 'claude', isDefault: true },
-  { id: 'dev', provider: 'claude' },
-  { id: 'dev2', provider: 'claude' },
+  { id: 'personal', provider: 'claude', isDefault: true },
+  { id: 'work', provider: 'claude' },
+  { id: 'team', provider: 'claude' },
   { id: 'codex', provider: 'codex' },
 ];
-// What capabilities.newSessionOptions hands the renderer for Ryan's config.
+// What capabilities.newSessionOptions hands the renderer for a three-account config.
 const OPTIONS = {
   providers: {
-    claude: { enabled: true, defaultModel: 'default', profiles: PROFILES.filter((p) => p.provider === 'claude'), defaultProfile: 'max' },
+    claude: { enabled: true, defaultModel: 'default', profiles: PROFILES.filter((p) => p.provider === 'claude'), defaultProfile: 'personal' },
     codex: { enabled: true, profiles: PROFILES.filter((p) => p.provider === 'codex') },
   },
   defaults: { provider: 'claude', model: 'opus', effort: 'xhigh' },
@@ -97,11 +97,11 @@ function controller(dir, deps) {
 
 test('a control new-session parses its flags in the equals form', () => {
   const parsed = parseSecondInstanceArgs([
-    'electron', '.', '--new-session', '--home=dev', '--cwd=/Users/x/proj', '--model=sonnet', '--effort=high',
+    'electron', '.', '--new-session', '--home=work', '--cwd=/Users/x/proj', '--model=sonnet', '--effort=high',
     '--prompt-file=/c/brief', '--intent-id=abcd1234', '--no-focus-steal',
   ]);
   assert.deepEqual(parsed, {
-    action: 'new-session', home: 'dev', cwd: '/Users/x/proj', noFocusSteal: true,
+    action: 'new-session', home: 'work', cwd: '/Users/x/proj', noFocusSteal: true,
     control: { missing: [], model: 'sonnet', effort: 'high', promptFile: '/c/brief', intentId: 'abcd1234' },
   });
   assert.equal(isControlIntent(parsed), true);
@@ -109,9 +109,9 @@ test('a control new-session parses its flags in the equals form', () => {
 
 test('a control new-session parses its flags in the space form (own argv)', () => {
   const parsed = buildSecondInstancePayload([
-    'electron', '.', '--new-session', '--home', 'dev2', '--cwd', '/p', '--prompt-file', '/c/b', '--intent-id', 'abcdefgh',
+    'electron', '.', '--new-session', '--home', 'team', '--cwd', '/p', '--prompt-file', '/c/b', '--intent-id', 'abcdefgh',
   ]);
-  assert.equal(parsed.home, 'dev2');
+  assert.equal(parsed.home, 'team');
   assert.equal(parsed.cwd, '/p');
   assert.equal(parsed.control.promptFile, '/c/b');
   assert.equal(parsed.control.intentId, 'abcdefgh');
@@ -120,7 +120,7 @@ test('a control new-session parses its flags in the space form (own argv)', () =
 });
 
 test('a control flag with no value is reported missing, and a control launch has no default folder', () => {
-  const parsed = parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', '--model', '--prompt-file=', '--intent-id=abcdefgh']);
+  const parsed = parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', '--model', '--prompt-file=', '--intent-id=abcdefgh']);
   assert.deepEqual(parsed.control.missing, ['--model', '--prompt-file']);
   assert.equal(parsed.cwd, null);
   const noHome = parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=', '--cwd=/p', '--intent-id=abcdefgh']);
@@ -128,8 +128,8 @@ test('a control flag with no value is reported missing, and a control launch has
 });
 
 test('a plain chord new-session is unchanged and is not a control intent', () => {
-  const parsed = parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', '--cwd=/p']);
-  assert.deepEqual(parsed, { action: 'new-session', home: 'dev', cwd: '/p', noFocusSteal: false });
+  const parsed = parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', '--cwd=/p']);
+  assert.deepEqual(parsed, { action: 'new-session', home: 'work', cwd: '/p', noFocusSteal: false });
   assert.equal(isControlIntent(parsed), false);
   assert.equal(isControlIntent({ action: 'focus' }), false);
 });
@@ -165,15 +165,20 @@ test('intent ids are 8-64 of [A-Za-z0-9_-]', () => {
 
 // ---- text file rules ------------------------------------------------------
 
+// Windows has no POSIX modes (a writable file reads 0666) and needs a
+// privilege for symlinks; the control dir there is private by its ACL.
+const POSIX = process.platform !== 'win32';
+const POSIX_ONLY = { skip: !POSIX && 'POSIX file modes and symlinks' };
+
 test('a valid text file is read once and unlinked', async (t) => {
   const { dir } = tmpRoot(t);
   const file = writeText(dir, 'brief', 'hello\nworld ✓');
   assert.equal(await readControlFile(file, { dir }), 'hello\nworld ✓');
   assert.equal(fs.existsSync(file), false);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  if (POSIX) assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
 });
 
-test('the control dir is created 0700 when missing', async (t) => {
+test('the control dir is created 0700 when missing', POSIX_ONLY, async (t) => {
   const { dir } = tmpRoot(t);
   await assert.rejects(readControlFile(path.join(dir, 'nothing'), { dir }), { code: 'BAD_TEXT_FILE' });
   assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
@@ -191,7 +196,7 @@ test('a text file outside the control dir is refused and left alone', async (t) 
   await assert.rejects(readControlFile('relative/brief', { dir }), { code: 'BAD_TEXT_FILE', message: /absolute/ });
 });
 
-test('a symlink in the control dir is refused, unlinked, and its target untouched', async (t) => {
+test('a symlink in the control dir is refused, unlinked, and its target untouched', POSIX_ONLY, async (t) => {
   const { root, dir } = tmpRoot(t);
   fs.mkdirSync(dir, { mode: 0o700 });
   const target = writeText(root, 'target', 'not yours');
@@ -202,7 +207,7 @@ test('a symlink in the control dir is refused, unlinked, and its target untouche
   assert.equal(fs.readFileSync(target, 'utf8'), 'not yours');
 });
 
-test('a text file with group/other bits is refused and unlinked', async (t) => {
+test('a text file with group/other bits is refused and unlinked', POSIX_ONLY, async (t) => {
   const { dir } = tmpRoot(t);
   for (const mode of [0o644, 0o640, 0o604, 0o400, 0o700]) {
     const file = writeText(dir, `m${mode.toString(8)}`, 'x', mode);
@@ -243,7 +248,7 @@ test('an oversize, non-UTF-8 or blank text file is refused and unlinked', async 
 // ---- profile, folder, model/effort ----------------------------------------
 
 test('the profile is matched exactly, never the default', () => {
-  assert.equal(resolveProfile('dev2', PROFILES).id, 'dev2');
+  assert.equal(resolveProfile('team', PROFILES).id, 'team');
   assert.throws(() => resolveProfile('dve', PROFILES), { code: 'UNKNOWN_PROFILE' });
   assert.throws(() => resolveProfile('DEV', PROFILES), { code: 'UNKNOWN_PROFILE' });
   assert.throws(() => resolveProfile(null, PROFILES), { code: 'MISSING_PROFILE' });
@@ -251,12 +256,12 @@ test('the profile is matched exactly, never the default', () => {
 });
 
 test('model/effort default to the configured newSessionDefaults, and given ones pass through', () => {
-  assert.deepEqual(launchSettings({ account: 'dev', options: OPTIONS }), { model: 'opus', effort: 'xhigh' });
-  assert.deepEqual(launchSettings({ account: 'dev', options: OPTIONS, model: 'sonnet' }), { model: 'sonnet', effort: 'xhigh' });
-  assert.deepEqual(launchSettings({ account: 'dev', options: OPTIONS, model: 'claude-opus-5-5[1m]', effort: 'max' }), { model: 'claude-opus-5-5[1m]', effort: 'max' });
+  assert.deepEqual(launchSettings({ account: 'work', options: OPTIONS }), { model: 'opus', effort: 'xhigh' });
+  assert.deepEqual(launchSettings({ account: 'work', options: OPTIONS, model: 'sonnet' }), { model: 'sonnet', effort: 'xhigh' });
+  assert.deepEqual(launchSettings({ account: 'work', options: OPTIONS, model: 'claude-opus-5-5[1m]', effort: 'max' }), { model: 'claude-opus-5-5[1m]', effort: 'max' });
   // A codex default never leaks a codex model into a Claude launch.
   const codexDefault = { ...OPTIONS, defaults: { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high' } };
-  assert.equal(launchSettings({ account: 'dev', options: codexDefault }).model === 'gpt-6.1-sol', false);
+  assert.equal(launchSettings({ account: 'work', options: codexDefault }).model === 'gpt-6.1-sol', false);
   assert.throws(() => launchSettings({ model: '--dangerously-skip-permissions' }), { code: 'BAD_MODEL' });
   assert.throws(() => launchSettings({ model: 'opus', effort: 'x high' }), { code: 'BAD_EFFORT' });
 });
@@ -269,11 +274,11 @@ test('new-session launches the exact profile with defaults and types the prompt 
   const { deps, calls } = fakeDeps();
   const intents = controller(dir, deps);
   await intents.handle(parseSecondInstanceArgs([
-    'electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, `--prompt-file=${brief}`, '--intent-id=intent-0001', '--no-focus-steal',
+    'electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, `--prompt-file=${brief}`, '--intent-id=intent-0001', '--no-focus-steal',
   ]));
   assert.equal(calls.launches.length, 1);
   const launch = calls.launches[0];
-  assert.equal(launch.account, 'dev');
+  assert.equal(launch.account, 'work');
   assert.equal(launch.cwd, cwd);
   assert.equal(launch.provider, 'claude');
   assert.equal(launch.model, 'opus');
@@ -285,12 +290,14 @@ test('new-session launches the exact profile with defaults and types the prompt 
   assert.equal(fs.existsSync(brief), false);
   const result = readResult(dir, 'intent-0001');
   assert.deepEqual(result, {
-    ok: true, action: 'new-session', cwd, profile: 'dev', model: 'opus', effort: 'xhigh',
+    ok: true, action: 'new-session', cwd, profile: 'work', model: 'opus', effort: 'xhigh',
     paneId: 'pane-1', sessionId: '11111111-2222-4333-8444-000000000001', promptDelivered: true,
   });
   const resultsDir = path.join(dir, 'results');
-  assert.equal(fs.statSync(resultsDir).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(resultsDir, 'intent-0001.json')).mode & 0o777, 0o600);
+  if (POSIX) {
+    assert.equal(fs.statSync(resultsDir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(resultsDir, 'intent-0001.json')).mode & 0o777, 0o600);
+  }
   assert.deepEqual(fs.readdirSync(resultsDir), ['intent-0001.json']); // no temp file left
 });
 
@@ -298,7 +305,7 @@ test('new-session without a prompt launches with no command and passes model/eff
   const { dir, cwd } = tmpRoot(t);
   const { deps, calls } = fakeDeps();
   await controller(dir, deps).handle(parseSecondInstanceArgs([
-    'electron', '.', '--new-session', '--home=max', `--cwd=${cwd}`, '--model=sonnet', '--effort=low', '--intent-id=intent-0002',
+    'electron', '.', '--new-session', '--home=personal', `--cwd=${cwd}`, '--model=sonnet', '--effort=low', '--intent-id=intent-0002',
   ]));
   assert.equal(calls.launches[0].command, null);
   assert.equal(calls.launches[0].model, 'sonnet');
@@ -329,9 +336,9 @@ test('a codex profile, a missing folder and a relative folder are refused', asyn
   const { deps, calls } = fakeDeps();
   const intents = controller(dir, deps);
   await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=codex', `--cwd=${cwd}`, '--intent-id=intent-0004']));
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}/nope`, '--intent-id=intent-0005']));
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', '--cwd=rel/dir', '--intent-id=intent-0006']));
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', '--intent-id=intent-0007']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}/nope`, '--intent-id=intent-0005']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', '--cwd=rel/dir', '--intent-id=intent-0006']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', '--intent-id=intent-0007']));
   assert.equal(calls.launches.length, 0);
   assert.equal(readResult(dir, 'intent-0004').code, 'NOT_CLAUDE_PROFILE');
   assert.equal(readResult(dir, 'intent-0005').code, 'BAD_CWD');
@@ -344,8 +351,8 @@ test('a bad prompt file or a missing flag value refuses the launch', async (t) =
   const loose = writeText(dir, 'loose', 'x', 0o644);
   const { deps, calls } = fakeDeps();
   const intents = controller(dir, deps);
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, `--prompt-file=${loose}`, '--intent-id=intent-0008']));
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--model', '--intent-id=intent-0009']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, `--prompt-file=${loose}`, '--intent-id=intent-0008']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--model', '--intent-id=intent-0009']));
   assert.equal(calls.launches.length, 0);
   assert.equal(readResult(dir, 'intent-0008').code, 'BAD_TEXT_FILE');
   assert.equal(readResult(dir, 'intent-0009').code, 'MISSING_VALUE');
@@ -361,7 +368,7 @@ test('a failed prompt delivery is reported with the pane it opened', async (t) =
     },
   });
   await controller(dir, deps).handle(parseSecondInstanceArgs([
-    'electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, `--prompt-file=${brief}`, '--intent-id=intent-0010',
+    'electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, `--prompt-file=${brief}`, '--intent-id=intent-0010',
   ]));
   const result = readResult(dir, 'intent-0010');
   assert.equal(result.ok, false);
@@ -375,11 +382,11 @@ test('a launch whose pane never appears, or that throws, is reported', async (t)
   const intents = controller(dir, fakeDeps({
     launchNewSession: async (args) => { setImmediate(() => args.onRevealed({ error: new Error('the new pane did not appear') })); return { sessionId: SESSION }; },
   }).deps);
-  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--intent-id=intent-0011']));
+  await intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--intent-id=intent-0011']));
   assert.equal(readResult(dir, 'intent-0011').code, 'PANE_NOT_FOUND');
   assert.equal(readResult(dir, 'intent-0011').sessionId, SESSION);
   const throwing = controller(dir, fakeDeps({ launchNewSession: async () => { throw new Error('bin/ai exited 1'); } }).deps);
-  await throwing.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--intent-id=intent-0012']));
+  await throwing.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--intent-id=intent-0012']));
   assert.match(readResult(dir, 'intent-0012').error, /^LAUNCH_FAILED: bin\/ai exited 1/);
 });
 
@@ -398,8 +405,8 @@ test('control launches run one at a time, spaced past the double-click window', 
   const intents = createControlIntents({ dir, launchGapMs: 3500, now: () => clock, sleep: async (ms) => { waits.push(ms); clock += ms; } });
   intents.bind(deps);
   await Promise.all([
-    intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--model=opus', '--intent-id=intent-0013'])),
-    intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--model=sonnet', '--intent-id=intent-0014'])),
+    intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--model=opus', '--intent-id=intent-0013'])),
+    intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--model=sonnet', '--intent-id=intent-0014'])),
   ]);
   assert.deepEqual(order, ['start opus', 'revealed opus', 'start sonnet', 'revealed sonnet']);
   assert.deepEqual(waits, [3500]);
@@ -408,7 +415,7 @@ test('control launches run one at a time, spaced past the double-click window', 
 test('intents that arrive before bind wait for it', async (t) => {
   const { dir, cwd } = tmpRoot(t);
   const intents = createControlIntents({ dir, launchGapMs: 0 });
-  const done = intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=dev', `--cwd=${cwd}`, '--intent-id=intent-0015']));
+  const done = intents.handle(parseSecondInstanceArgs(['electron', '.', '--new-session', '--home=work', `--cwd=${cwd}`, '--intent-id=intent-0015']));
   const { deps, calls } = fakeDeps();
   intents.bind(deps);
   await done;
@@ -503,6 +510,6 @@ test('writeResult refuses a bad intent id and replaces an existing result atomic
   const file = await writeResult('same-id-01', { ok: false }, { dir });
   await writeResult('same-id-01', { ok: true }, { dir });
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ok: true });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (POSIX) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['same-id-01.json']);
 });

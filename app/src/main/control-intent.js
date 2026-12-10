@@ -103,7 +103,9 @@ async function readControlFile(file, { dir = CONTROL_DIR, fs = fsp, uid = curren
     if (stat.isSymbolicLink()) throw new ControlError('BAD_TEXT_FILE', 'the text file is a symlink');
     if (!stat.isFile()) throw new ControlError('BAD_TEXT_FILE', 'the text file is not a regular file');
     if (uid != null && stat.uid !== uid) throw new ControlError('BAD_TEXT_FILE', 'the text file is not owned by this user');
-    if ((stat.mode & 0o777) !== 0o600) {
+    // Windows has no uid and no POSIX modes (a writable file always reads
+    // 0666); the control dir under the user profile is private by its ACL.
+    if (uid != null && (stat.mode & 0o777) !== 0o600) {
       throw new ControlError('BAD_TEXT_FILE', `the text file mode is ${(stat.mode & 0o777).toString(8)}, not 600`);
     }
     if (stat.size > MAX_TEXT_BYTES) throw new ControlError('BAD_TEXT_FILE', `the text file is over ${MAX_TEXT_BYTES} bytes`);
