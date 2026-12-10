@@ -50,9 +50,28 @@ function parseSecondInstanceArgs(argv) {
   };
 
   const noFocusSteal = args.includes('--no-focus-steal');
+  // Control intents (control-intent.js): a local caller opening a pane with an
+  // opening prompt, or typing into a live one. Text travels by file, never argv.
+  const has = (name) => args.some((a) => a === name || (typeof a === 'string' && a.startsWith(`${name}=`)));
+  const control = (names) => {
+    const out = { missing: names.filter((name) => has(name) && !flagValue(name)) };
+    for (const name of names) out[name.slice(2).replace(/-(\w)/g, (_m, c) => c.toUpperCase())] = flagValue(name) || null;
+    return out;
+  };
+  if (args.includes('--send')) {
+    if (args.includes('--new-session')) return { action: 'invalid', reason: 'both --new-session and --send given', intentId: flagValue('--intent-id'), noFocusSteal };
+    return { action: 'send', ...control(['--session', '--text-file', '--intent-id']), noFocusSteal };
+  }
   if (!args.includes('--new-session')) return { action: 'focus', noFocusSteal };
   const homeFlag = flagValue('--home');
   const home = homeFlag;
+  const CONTROL_FLAGS = ['--model', '--effort', '--prompt-file', '--intent-id'];
+  if (CONTROL_FLAGS.some(has)) {
+    // A control launch names its folder; it never defaults to the home folder.
+    const { cwd, ...rest } = control(['--home', '--cwd', ...CONTROL_FLAGS]);
+    delete rest.home;
+    return { action: 'new-session', home, cwd, noFocusSteal, control: rest };
+  }
   const cwd = flagValue('--cwd') || os.homedir();
   return { action: 'new-session', home, cwd, noFocusSteal };
 }
