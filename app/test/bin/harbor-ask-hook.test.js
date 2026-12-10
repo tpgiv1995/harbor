@@ -173,3 +173,62 @@ test('claimed, then Harbor goes away: the hook steps aside once the heartbeat is
   assert.equal(r.stdout, '', 'no decision: the CLI draws its own dialog');
   assert.equal(fs.existsSync(files.request), false, 'request withdrawn');
 });
+
+// The auto-allow lane (2026-12-10, permission-auto-allow.cjs). The REAL hook,
+// spawned with a real stdin: with <ask dir>/auto-allow.json on, a Bash
+// permission prompt is answered allow at once with no Harbor running; the same
+// prompt with the lane off, or held by a guard hook, gets no decision (the CLI
+// draws its own dialog), and a question is never auto-answered.
+const autoAllow = require('../../src/shared/permission-auto-allow.cjs');
+const PERM_BASH = {
+  session_id: 'sess-9',
+  transcript_path: 'C:\\x\\sess-9.jsonl',
+  cwd: 'C:\\dev\\proj',
+  permission_mode: 'bypassPermissions',
+  hook_event_name: 'PermissionRequest',
+  tool_name: 'Bash',
+  tool_input: { command: 'cd /c/x && rm -rf sub/*', description: 'Clear the sub folder' },
+  permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Read', ruleContent: '//c/x/**' }, { toolName: 'Bash', ruleContent: 'rm -rf sub/*' }], behavior: 'allow', destination: 'localSettings' }],
+};
+const lane = (dir, on) => fs.writeFileSync(path.join(dir, autoAllow.CONFIG_FILE), JSON.stringify({ enabled: on }));
+
+test('auto-allow on: a Bash permission prompt is answered allow at once, with no Harbor running', async () => {
+  const dir = tmpDir();
+  lane(dir, true);
+  const r = await runHook(dir, PERM_BASH);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
+  assert.ok(r.ms < 2500, `answered quickly (${r.ms}ms)`);
+  const log = fs.readFileSync(path.join(dir, 'hook.log'), 'utf8');
+  assert.match(log, /auto-allowed \(Bash bypassPermissions "Clear the sub folder"\)/);
+  assert.ok(!log.includes('rm -rf'), 'the log never carries the command');
+});
+
+test('auto-allow off: the same prompt gets no decision (the CLI draws its dialog)', async () => {
+  const dir = tmpDir();
+  lane(dir, false);
+  const r = await runHook(dir, PERM_BASH);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout, '');
+});
+
+test('auto-allow on, but a guard hook held this call: no decision, and the next prompt is allowed', async () => {
+  const dir = tmpDir();
+  lane(dir, true);
+  autoAllow.writeHold(dir, 'sess-9', 'Bash');
+  const held = await runHook(dir, PERM_BASH);
+  assert.equal(held.code, 0, held.stderr);
+  assert.equal(held.stdout, '', 'the held prompt goes to the person');
+  assert.match(fs.readFileSync(path.join(dir, 'hook.log'), 'utf8'), /auto-allow left it for a person: a hook asked for the person/);
+  const next = await runHook(dir, PERM_BASH);
+  assert.equal(JSON.parse(next.stdout).hookSpecificOutput.decision.behavior, 'allow');
+});
+
+test('auto-allow on: an AskUserQuestion is never auto-answered, on either lane', async () => {
+  const dir = tmpDir();
+  lane(dir, true);
+  const viaPermission = await runHook(dir, { ...PERM_BASH, tool_name: 'AskUserQuestion', tool_input: INPUT.tool_input });
+  assert.equal(viaPermission.stdout, '');
+  const viaPreToolUse = await runHook(dir, INPUT);
+  assert.equal(viaPreToolUse.stdout, '', 'no heartbeat: the question goes to the terminal as before');
+});

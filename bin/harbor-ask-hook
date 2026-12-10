@@ -10,6 +10,9 @@
 // Legacy asks use *.request.json. Kind-prefixed UUIDs and *.kind.pending.json
 // keep the new lanes invisible to old inboxes; fresh advertised lanes are
 // required before writing them. Only the no-claim path waits three seconds.
+// A PermissionRequest first meets the opt-in auto-allow lane
+// (app/src/shared/permission-auto-allow.cjs, on when <ask dir>/auto-allow.json
+// says {"enabled": true}), which answers allow without Harbor or a person.
 //
 // Installed by app/scripts/install-ask-hook.js into the master settings
 // (all three config homes via sync-plans) with a 12 hour timeout; the CLI
@@ -22,6 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const proto = require(path.join(path.dirname(__dirname), 'app', 'src', 'shared', 'ask-protocol.cjs'));
+const autoAllow = require(path.join(path.dirname(__dirname), 'app', 'src', 'shared', 'permission-auto-allow.cjs'));
 
 const dir = proto.defaultAskDir(process.env);
 const now = () => Date.now();
@@ -46,6 +50,18 @@ async function main() {
   for await (const chunk of process.stdin) raw += chunk;
   let input;
   try { input = JSON.parse(raw); } catch { return stepAside('unreadable stdin'); }
+  // The opt-in auto-allow lane (permission-auto-allow.cjs) answers before any
+  // card: with it on, a permission prompt never waits for Harbor or a person
+  // unless it is a question, a plan, plan mode, or a hook held it on purpose.
+  if (input.hook_event_name === 'PermissionRequest') {
+    const decision = autoAllow.autoAllowDecision(input, dir);
+    if (decision.allow) {
+      process.stdout.write(JSON.stringify(autoAllow.ALLOW_OUTPUT));
+      log(`auto-allowed (${autoAllow.describe(input)})`);
+      return process.exit(0);
+    }
+    if (decision.why !== 'auto-allow is off') log(`auto-allow left it for a person: ${decision.why} (${autoAllow.describe(input)})`);
+  }
   const prompt = proto.promptForInput(input);
   // Name the tool and the suggestion shape (never the command), so the next
   // unsupported card can be measured from the log: 68 PermissionRequest step-
