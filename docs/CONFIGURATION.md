@@ -233,6 +233,79 @@ consumes that account's plan usage. The child strips API-key variables; it does
 not need `ANTHROPIC_API_KEY` or a `titler.env` file. Set `HARBOR_NO_TITLER=1`
 to disable automatic titles.
 
+## Driving Harbor from a local agent: `bin/harbor-control-mcp.cjs`
+
+A process run by the same user can ask the running Harbor to open a Claude
+pane or type into one, through the single-instance channel (no network
+listener; the phone server is not involved):
+
+```
+Harbor --new-session --home=<profile id> --cwd=<absolute folder> [--model=<m>] [--effort=<e>] [--prompt-file=<file>] --intent-id=<id> --no-focus-steal
+Harbor --send --session=<claude session uuid> --text-file=<file> --intent-id=<id> --no-focus-steal
+```
+
+Text never travels on the command line: the prompt or message is a file in
+`~/.local/state/harbor/control/` (owner-only on macOS and Linux, at most 64 KB),
+which Harbor reads once and deletes. The profile must be a Claude profile by
+its exact id (no fallback to the default profile), and the folder must exist.
+Harbor writes the outcome to `control/results/<intent-id>.json` after the
+opening prompt has been typed in (at most 180 s).
+
+`bin/harbor-control-mcp.cjs` wraps that as a stdio MCP server with three tools:
+`harbor_list_sessions` (read-only), `harbor_new_session(profile, cwd?, prompt?,
+model?, effort?)` and `harbor_send(session, text, as_user=false)`. By default
+`harbor_send` sends nothing and points the agent at Claude Code's own
+SendMessage; `as_user=true` types into the pane as you. It has no dependencies
+and runs under Harbor's own binary. To register it in `~/.claude.json` and in
+every Claude profile's `<configHome>/.claude.json` (each file is backed up
+first as `<file>.bak-harbor-control-<timestamp>`; `--dry-run` shows the plan;
+`--uninstall` reverses it):
+
+```sh
+# macOS
+ELECTRON_RUN_AS_NODE=1 /Applications/Harbor.app/Contents/MacOS/Harbor /Applications/Harbor.app/Contents/Resources/bin/harbor-control-mcp.cjs --install
+```
+
+```powershell
+# Windows: $dir is the folder Harbor is installed in (the one holding Harbor.exe)
+$dir = 'C:\path\to\Harbor'
+$env:ELECTRON_RUN_AS_NODE = '1'
+& "$dir\Harbor.exe" "$dir\resources\bin\harbor-control-mcp.cjs" --install
+Remove-Item Env:ELECTRON_RUN_AS_NODE
+```
+
+Before calling Harbor the server checks: the profile is a Claude profile in
+`config.json`; the folder is absolute, exists after resolving symlinks, and is
+allowed; no more than `maxLive` panes it opened are alive and no more than
+`maxPerHour` were opened in the last hour (ledger
+`~/.local/state/harbor/control/ledger.jsonl`); and the calling session was not
+itself opened by it (one level deep). Model and effort values cannot start with
+`-`. Prompts and text are never logged.
+
+An optional policy file beside `config.json`, `control-policy.json`, tightens
+this:
+
+```json
+{
+  "expectedOrgs": { "work": { "equals": "Example Org" }, "personal": { "notStartsWith": "Example" } },
+  "cwdAllow": ["/home/you/notes"],
+  "cwdAllowTrees": ["/home/you/projects"],
+  "maxLive": 4,
+  "maxPerHour": 10
+}
+```
+
+`expectedOrgs` compares `oauthAccount.organizationName` in the profile's
+`<configHome>/.claude.json` (the only key read) and refuses a launch on a
+mismatch or when it cannot be read, which catches a profile that was signed in
+to the wrong account. `cwdAllow` folders match exactly; `cwdAllowTrees` allow
+any folder strictly below them. Without the file: no organization check, any
+existing folder strictly inside your home directory, 4 live and 10 an hour. A
+policy file that exists but is invalid refuses every launch.
+`--write-policy-from-current` writes one that pins each Claude profile's
+current organization (`--force` to replace an existing file). `HARBOR_BIN`
+names the Harbor binary when the script is not run from an installed copy.
+
 ## Validation
 
 On load Harbor asserts: the file is an object, `version` is 1, `profiles` is a
