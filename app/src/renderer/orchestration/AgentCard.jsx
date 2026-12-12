@@ -2,6 +2,7 @@ import React from 'react';
 import { providerIdentity, profileStyle } from '../providers.js';
 import { CopySessionId } from '../stage/CopySessionId.jsx';
 import { StatusIcon, WarnIcon } from './TeamIcons.jsx';
+import { effortLabel } from '../session-model-options.cjs';
 import { effortStep, runModeText, statusText, ago } from './team-text.cjs';
 
 // One agent on the team board (2026-11-02). A short, wide card of one fixed
@@ -53,13 +54,13 @@ export function UsageMeter({ usage, now }) {
   );
 }
 
-export function EffortPips({ effort }) {
+export function EffortPips({ effort, provider }) {
   const step = effortStep(effort);
   if (!step) return <span className="tc-effort-word">{effort || 'default'}</span>;
   return (
     <span className="tc-effort" title={`Effort: ${effort}`}>
-      <span className="tc-pips" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</span>
-      <span className="tc-effort-word">{effort}</span>
+      <span className="tc-pips" aria-hidden="true">{Array.from({ length: provider === 'codex' || step > 5 ? 7 : 5 }, (_, index) => index + 1).map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</span>
+      <span className="tc-effort-word">{effortLabel(effort)}</span>
     </span>
   );
 }
@@ -76,10 +77,10 @@ function Fact({ label, value, title, gauge }) {
   );
 }
 
-function EffortGauge({ effort }) {
+function EffortGauge({ effort, provider }) {
   const step = effortStep(effort);
   if (!step) return null;
-  return <span className="tc-gauge steps" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</span>;
+  return <span className="tc-gauge steps" aria-hidden="true">{Array.from({ length: provider === 'codex' || step > 5 ? 7 : 5 }, (_, index) => index + 1).map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</span>;
 }
 
 function UsageGauge({ usage }) {
@@ -122,7 +123,7 @@ export function AgentCard({ member, now, profiles, selected, dim, onSelect }) {
       </header>
       <dl className="tc-facts">
         <Fact label="Model" value={member.modelLabel || 'Not known yet'} title={member.model || undefined} />
-        <Fact label="Effort" value={member.effort || 'default'} gauge={<EffortGauge effort={member.effort} />} />
+        <Fact label="Effort" value={effortLabel(member.effort) || 'default'} gauge={<EffortGauge effort={member.effort} provider={member.provider} />} />
         <Fact label="Plan" value={planValue} title={Number.isFinite(pct) ? usageTitle(usage, now) : undefined} gauge={<UsageGauge usage={usage} />} />
       </dl>
       <p className={`tc-desc${member.description ? '' : ' pending'}`}>

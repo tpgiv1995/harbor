@@ -9,10 +9,12 @@
 // version-pinned built-in command list. No secrets ever leave this module: MCP
 // servers and env-carrying config are reported by NAME only, never value.
 
+const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { createModelCatalog } = require('./model-catalog.js');
 const { legacyConfig } = require('../config/migrate.js');
+const { compareVersions } = require('./cli-updates.js');
 const { codexHomes, readCodexCache } = require('./codex-model-catalog.js');
 const { cursorModelOptions } = require('./cursor-model-catalog.js');
 const { geminiModelOptions } = require('./gemini-model-catalog.js');
@@ -99,23 +101,51 @@ const CODEX_MODEL_FALLBACK = [{ value: 'gpt-6-sol', label: 'GPT-6-Sol' }];
 // posture as the model list.
 const CODEX_EFFORT_FLOOR = ['low', 'medium', 'high', 'xhigh'];
 
-function codexOptions(profiles, deps) {
-  const cache = readCodexCache(codexHomes(profiles, deps)[0]);
+function installedCatalogVersion(bin, {env = process.env, homedir = require('node:os').homedir} = {}) {
+  if (env.HARBOR_CODEX_VERSION) return env.HARBOR_CODEX_VERSION;
+  if (env.HARBOR_CODEX_BIN || (bin && bin !== 'codex')) return null;
+  try {
+    const file = env.HARBOR_CLI_UPDATES_FILE || path.join(homedir(), '.harbor', 'cli-updates.json');
+    return JSON.parse(fs.readFileSync(file, 'utf8')).providers?.codex?.installed;
+  } catch { return null; }
+}
+function codexOptions(home, version) {
+  const cache = readCodexCache(home);
+  // The desktop app and npm CLI share this file. A future client's model can
+  // reach the picker even when the service will refuse it to the current CLI.
+  const ahead = version && cache?.client_version && compareVersions(cache.client_version, version) > 0;
   const listed = (Array.isArray(cache?.models) ? cache.models : [])
-    .filter((m) => m && typeof m.slug === 'string' && m.visibility === 'list');
+    .filter((m) => !ahead && m && typeof m.slug === 'string' && m.visibility === 'list');
   const effortsByModel = {};
+  const defaultEffortsByModel = {};
+  if (!Array.isArray(cache?.models)) {
+    for (const model of CODEX_MODEL_FALLBACK) effortsByModel[model.value] = [...CODEX_EFFORT_FLOOR];
+  }
   for (const model of listed) {
     const levels = (Array.isArray(model.supported_reasoning_levels) ? model.supported_reasoning_levels : [])
       .map((level) => typeof level === 'string' ? level : level?.effort)
       .filter((level) => typeof level === 'string' && level);
-    effortsByModel[model.slug] = levels.length ? [...new Set(levels)] : [...CODEX_EFFORT_FLOOR];
+    defaultEffortsByModel[model.slug] = model.default_reasoning_level;
+    effortsByModel[model.slug] = Array.isArray(model.supported_reasoning_levels)
+      ? [...new Set(levels.length ? levels : [model.default_reasoning_level].filter(Boolean))]
+      : [...CODEX_EFFORT_FLOOR];
   }
-  const primary = [...listed].sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity))[0];
-  const efforts = effortsByModel[primary?.slug] || [...CODEX_EFFORT_FLOOR];
+  // The CLI honors the top-level model in the selected home before catalog priority.
+  let savedModel;
+  try {
+    const top = fs.readFileSync(path.join(home, 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
+    savedModel = /^\s*model\s*=\s*["']([\w.-]+)["']/m.exec(top)?.[1];
+  } catch { /* A new home can have a catalog without a config. */ }
+  const primary = savedModel ? listed.find(model => model.slug === savedModel) : [...listed].sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity))[0];
+  const efforts = effortsByModel[primary?.slug] || (savedModel || ahead ? [] : [...CODEX_EFFORT_FLOOR]);
   return {
     // An explicit provider can invalidate its catalog to an empty models array.
     // Preserve that absence instead of offering a bundled OpenAI model there.
-    models: Array.isArray(cache?.models) ? listed.map((m) => ({ value: m.slug, label: m.display_name || m.slug })) : [...CODEX_MODEL_FALLBACK],
+    models: [{ value: 'default', label: 'Codex default' }, ...(Array.isArray(cache?.models)
+      ? listed.map((m) => ({ value: m.slug, label: m.display_name || m.slug })) : CODEX_MODEL_FALLBACK)],
+    defaultModel: 'default',
+    defaultEffort: primary?.default_reasoning_level || 'medium',
+    defaultEffortsByModel,
     efforts, effortsByModel: { ...effortsByModel, default: efforts },
   };
 }
@@ -173,7 +203,12 @@ function newSessionOptions(rawConfig, deps = {}) {
     } catch { /* never break the caller */ }
   }
   const configured = config.providers || {};
-  const codex = codexOptions(config.profiles, deps);
+  const homes = codexHomes(config.profiles, deps);
+  const version = installedCatalogVersion(configured.codex?.bin, deps);
+  const catalogs = new Map(homes.map(home => [home, codexOptions(home, version)]));
+  const catalogsByProfile = Object.fromEntries((config.profiles || [])
+    .filter(profile => profile.provider === 'codex' && catalogs.has(profile.configHome))
+    .map(profile => [profile.id, catalogs.get(profile.configHome)]));
   const registry = {
       claude: {
         defaultModel: 'default',
@@ -191,13 +226,8 @@ function newSessionOptions(rawConfig, deps = {}) {
       // carried `gpt-5.6`, which 400s as "not supported ... ChatGPT account".
       codex: {
         defaultModel: 'default',
-        models: [
-          { value: 'default', label: 'Codex default' },
-          ...codex.models,
-        ],
-        efforts: codex.efforts,
-        effortsByModel: codex.effortsByModel,
-        defaultEffort: 'medium',
+        ...catalogs.get(homes[0]),
+        catalogsByProfile,
       },
       cursor: {
         defaultModel: 'default',

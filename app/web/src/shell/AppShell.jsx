@@ -109,7 +109,7 @@ function OfflineScreen({ error, onRetry }) {
 
 // The effort as the desktop's model chip badges it (MED, not "medium"), so the
 // facts strip has room for the status.
-const EFFORT_BADGE = { medium: 'med' };
+const EFFORT_BADGE = { medium: 'med', persistent: 'Persistent' };
 const PICKED_KEY = 'harbor-picked-session';
 
 function greeting(name) {
@@ -577,7 +577,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
           onRequestSetup={onRequestSetup}
           onSignOut={onSignOut}
         />
-        <CapabilitySheet open={capabilityOpen && !subSessionReadOnly(activeSession)} onClose={() => setCapabilityOpen(false)} client={client} session={activeSession} header={activeHeader} onApplied={({ model: nextModel, effort: nextEffort }) => setActiveHeader((current) => ({ ...(current || {}), ...(nextEffort ? { effort: nextEffort } : {}), ...(nextModel ? { model: { id: nextModel, label: nextModel } } : {}) }))} />
+        <CapabilitySheet open={capabilityOpen && !subSessionReadOnly(activeSession)} onClose={() => setCapabilityOpen(false)} client={client} session={activeSession} header={activeHeader} onApplied={({ model: nextModel, label, effort: nextEffort }) => setActiveHeader((current) => ({ ...(current || {}), ...(nextEffort ? { effort: nextEffort } : {}), ...(nextModel ? { model: { id: nextModel, label: label || nextModel }, ...(activeSession?.provider === 'codex' ? { effort: nextEffort } : {}) } : {}) }))} />
         <PlanSheet open={planOpen} onClose={() => setPlanOpen(false)} client={client} session={activeSession} profiles={planProfiles} />
       </div>
     </RpcProvider>

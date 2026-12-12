@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useCapabilities } from './use-capabilities.js';
-import { sessionEffortOptions } from '../../../src/renderer/session-model-options.cjs';
+import { sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
 import { MODE_LABEL } from '../../../src/shared/permission-modes.cjs';
 import './capability.css';
 import { providerPlans, planMoveReason } from '../../../src/shared/plan-options.cjs';
 import { PlanChoices } from './PlanChoices.jsx';
 import { providerLabel } from '../provider-labels.cjs';
 
-const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-high', max: 'Max' };
+const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-high', max: 'Max', ultra: 'Ultra', persistent: 'Persistent' };
 
 export function CapabilitySheet({ open, onClose, client, session, header, onApplied }) {
   const { capabilities: caps, options, permissionMode, setPermissionMode, error } = useCapabilities(open ? client : null, session);
@@ -24,7 +24,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   const moveReason = planMoveReason(session, header) || (!currentPlan ? 'The current plan has not been identified.' : '');
   useEffect(() => { setConfirmPlan(null); setMovedHome(null); setNotice(''); setApplying(''); }, [session?.id, session?.paneId]);
   useEffect(() => { if (!open || moveReason) setConfirmPlan(null); }, [open, moveReason]);
-  const providerOptions = options?.providers?.[provider];
+  const providerOptions = optionsForPlan(options, provider, currentPlan?.id);
   // Aliases and pinned versions are DIFFERENT things and were being poured
   // into one flat list, so the sheet showed "Fable 5" and "Opus 5" twice with
   // nothing to say why: it read as a rendering bug. They are two groups now,
@@ -38,7 +38,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   });
   const modelGroups = useMemo(() => {
     if (provider !== 'claude') {
-      return [{ key: 'models', title: null, rows: (providerOptions?.models || []).map(normalize).filter((r) => r.value) }];
+      return [{ key: 'models', title: null, rows: (providerOptions?.models || []).map(normalize).filter((r) => r.value && (provider !== 'codex' || r.value !== 'default')) }];
     }
     const families = (caps?.models?.families || []).map(normalize).filter((r) => r.value);
     const versions = (caps?.models?.versions || []).map(normalize).filter((r) => r.value);
@@ -82,7 +82,10 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
       detectedHome: session.home,
       provider,
     }).catch((cause) => ({ ok: false, reason: String(cause?.message || cause) }));
-    if (result?.ok) onApplied?.({ [kind]: value });
+    if (result?.ok && kind === 'model' && provider === 'codex') {
+      onApplied?.({ model: value, label: models.find(row => row.value === value)?.label,
+        effort: providerOptions?.defaultEffortsByModel?.[value] || null });
+    } else if (result?.ok) onApplied?.({ [kind]: value });
     setNotice(result?.ok ? `${kind === 'model' ? 'Model' : 'Effort'} change sent to this session.` : (result?.reason || 'Change failed'));
     setApplying('');
   };
@@ -101,7 +104,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
     <section className="mobile-sheet capability-sheet" role="dialog" aria-modal="true" aria-labelledby="capability-title">
       <header className="mobile-sheet-head"><div><span>Session</span><h2 id="capability-title">Capabilities</h2></div><button type="button" onClick={onClose} aria-label="Close">×</button></header>
       <div className="mobile-sheet-scroll">
-        <div className="cap-current"><span>{providerLabel(provider, provider)}</span><strong>{header?.model?.label || header?.model?.id || session?.modelLabel || session?.model || 'Model not reported'}</strong><small>{header?.effort || session?.effort || 'Effort not reported'}</small></div>
+        <div className="cap-current"><span>{providerLabel(provider, provider)}</span><strong>{header?.model?.name || header?.model?.label || header?.model?.id || session?.modelLabel || session?.model || 'Model not reported'}</strong><small>{effortLabel(header?.effort || session?.effort) || 'Effort not reported'}</small></div>
         {error ? <p className="sheet-error" role="alert">{error}</p> : null}
         <section className="cap-plan"><h3>Plan</h3>
           <p className="cap-plan-current">Current: {currentPlan?.label || currentHome || 'Not reported'}</p>
@@ -132,7 +135,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
           // The session's current effort is marked, so a change is a choice
           // between visible states rather than a guess (2026-10-21 review).
           const on = value === (header?.effort || session?.effort);
-          return <button type="button" key={value} role="radio" aria-checked={on} className={on ? 'on' : undefined} onClick={() => sendSetting('effort', value)} disabled={Boolean(applying)}>{EFFORT_LABELS[value] || value}</button>;
+          return <button type="button" key={value} role="radio" aria-checked={on} className={on ? 'on' : undefined} onClick={() => sendSetting('effort', value)} disabled={Boolean(applying)}>{EFFORT_LABELS[value] || effortLabel(value)}</button>;
         })}</div>{caps?.effort?.note ? <p className="cap-note">{caps.effort.note}</p> : null}</section>
         <section><h3>Permission mode</h3><button type="button" className="cap-permission" onClick={cyclePermission} disabled={!session?.paneId || Boolean(applying)}><span>{permissionMode === undefined ? 'Reading…' : permissionMode === null ? (session?.paneId ? 'Unreadable' : 'Not controlled') : (MODE_LABEL[permissionMode] || permissionMode)}</span><small>Tap to cycle</small></button></section>
         <section><h3>Plugins</h3><div className="cap-plugin-list">{caps?.plugins?.length ? caps.plugins.map((plugin) => <div key={`${plugin.name}:${plugin.marketplace}`}><span>{plugin.name}</span><small>{plugin.enabled ? 'on' : 'off'}</small></div>) : <p className="cap-note">No plugins reported</p>}</div></section>

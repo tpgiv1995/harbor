@@ -4,7 +4,7 @@
 // tests say the same thing. Ages are computed from timestamps at render time
 // with the chart's one clock; nothing here reads the time on its own.
 
-const EFFORT_STEPS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_STEPS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 function ago(ms, now) {
   if (!Number.isFinite(ms) || !ms) return null;

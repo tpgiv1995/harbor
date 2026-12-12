@@ -22,6 +22,7 @@ export function prettyModelId(id) {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
+    .replace(/^Gpt (?=\d)/, 'GPT-')
     // `claude-opus-4-5` arrives as three segments and reads as a version, not
     // as two numbers: "Opus 4 5" becomes "Opus 4.5".
     .replace(/(\d) (\d)/, '$1.$2');

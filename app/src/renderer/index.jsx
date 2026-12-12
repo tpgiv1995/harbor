@@ -1410,8 +1410,13 @@ function App() {
       if (!adopted) return false;
     }
     let ok = true;
-    if (model) ok = Boolean(await dispatchToSelected(`/model ${model}`)) && ok;
-    if (effort) ok = Boolean(await dispatchToSelected(`/effort ${effort}`)) && ok;
+    if (session.provider === 'codex') {
+      const args = [model, effort && '--reasoning=' + effort].filter(Boolean);
+      if (args.length) ok = Boolean(await dispatchToSelected('/model ' + args.join(' ')));
+    } else {
+      if (model) ok = Boolean(await dispatchToSelected('/model ' + model));
+      if (effort) ok = Boolean(await dispatchToSelected('/effort ' + effort)) && ok;
+    }
     // A session with no transcript yet (a new one, which is exactly where this
     // matters) has nothing to report the switch back from, so what was applied
     // is recorded here. Only on success, and only what was actually sent: a

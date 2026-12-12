@@ -27,8 +27,8 @@ const EVIDENCE = path.resolve(process.argv[3] || path.join(realTmpDir(), 'harbor
 const VIEWPORT = { width: 390, height: 844 };
 const OLD_ID = '11111111-1111-4111-8111-111111111111';
 const NEW_ID = '22222222-2222-4222-8222-222222222222';
-const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const LISTED = ['gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-luna', 'gpt-5.5'];
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+const LISTED = ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-luna', 'gpt-5.5'];
 
 async function screenshot(page, name) {
   const file = path.join(EVIDENCE, `${name}.png`);
@@ -83,9 +83,9 @@ async function makeFixture(root, realHome) {
   const cursorModels = cursorModelOptions(cursorCache);
   assert.ok(cursorModels.length > 80, 'the Cursor drive must exercise a long list');
   const models = [...LISTED, 'hidden-drive-model'].map((slug, index) => ({
-    slug, display_name: slug, priority: index,
+    slug, display_name: slug === 'gpt-6.3-astra' ? 'GPT-6.3-Astra' : slug, priority: index,
     visibility: index === LISTED.length ? 'hide' : 'list',
-    supported_reasoning_levels: LEVELS.slice(0, slug === 'gpt-5.5' ? 4 : slug === 'gpt-5.6-luna' ? 5 : 6)
+    supported_reasoning_levels: LEVELS.slice(0, slug === 'gpt-5.5' ? 4 : slug === 'gpt-5.6-luna' ? 5 : slug === 'gpt-6.3-astra' ? 7 : 6)
       .map((effort) => ({ effort, description: effort })),
   }));
   await fs.writeFile(path.join(codexHome, 'models_cache.json'), JSON.stringify({ client_version: '0.155.1', models }));
@@ -122,12 +122,16 @@ async function makeFixture(root, realHome) {
     terminalBridge: { emitter: new EventEmitter(), async start() {}, close() {} },
     sessionSend: {
       emitter: new EventEmitter(), getQueueState: () => ({ count: 0, items: [] }),
-      async getMenu() { return null; }, async send() { throw Error('unexpected session send'); },
+      async getMenu() { return null; }, async send(args) {
+        if (args.provider !== 'codex' || !/^\/(?:effort|model) /.test(args.text)) throw Error('unexpected session send');
+        return {ok:true};
+      },
     },
     tasks: { read: async () => ({ lists: [], tasks: [], version: 1 }), subscribe() {}, close() {} },
     onFakeLaunch: (record) => {
       launches.push(record);
       sessions.unshift({ id: NEW_ID, cwd: record.options.cwd, provider: 'codex',
+        model: record.options.model || 'gpt-5.5', effort: record.options.effort || 'medium',
         title: 'Fake Codex launch', isLive: true, lastActiveMs: Date.now() });
       sidebar.emitter.emit('update', state);
     },
@@ -180,10 +184,14 @@ async function drive(page, fx) {
   await page.getByRole('button', { name: 'Codex', exact: true }).click();
   const values = () => model.locator('option').evaluateAll((options) => options.map((option) => option.value));
   assert.deepEqual(await values(), ['default', ...LISTED]);
-  await model.selectOption('gpt-6-astra');
+  await model.selectOption('gpt-6.3-astra');
+  await expect(model.locator('option:checked')).toHaveText('GPT-6.3-Astra');
   await expect(page.locator('.newsession-effort')).toHaveText(LEVELS);
-  await page.getByRole('button', { name: 'ultra', exact: true }).click();
-  await screenshot(page, '01-astra-ultra');
+  for (const button of await page.locator('.newsession-effort').all()) {
+    await button.click();
+    await expect(button).toHaveClass(/\bon\b/);
+  }
+  await screenshot(page, '01-astra-persistent');
   await assertLayout(page, 'Astra');
   await model.selectOption('gpt-5.5');
   await expect(page.locator('.newsession-effort')).toHaveText(LEVELS.slice(0, 4));
@@ -200,7 +208,20 @@ async function drive(page, fx) {
   assert.equal(arg('--effort'), submittedEffort);
   assert.ok(LEVELS.slice(0, 4).includes(arg('--effort')));
   await expect(page.locator('.newsession-sheet')).toHaveCount(0);
-  console.log(`PASS Codex: all four visible fixture models plus Default; hidden row absent; Astra Ultra; GPT-5.5 stops at XHIGH; fake launch submitted gpt-5.5/${submittedEffort}`);
+  await page.locator('.hdr-model-chip').click();
+  const capability = page.locator('.capability-sheet');
+  await capability.getByRole('button', {name:'GPT-6.3-Astra', exact:true}).click();
+  const radios = capability.getByRole('radio');
+  await expect(radios).toHaveText(['Low','Medium','High','X-high','Max','Ultra','Persistent']);
+  for (const radio of await radios.all()) {
+    await radio.click();
+    await expect(radio).toHaveAttribute('aria-checked', 'true');
+  }
+  await expect(capability.locator('.cap-current strong')).toHaveText('GPT-6.3-Astra');
+  assert.ok(await radios.evaluateAll(nodes => nodes.every(b => b.scrollWidth <= b.clientWidth)), 'capability labels fit');
+  await screenshot(page, '02a-live-astra-persistent');
+  await capability.getByRole('button', {name:'Close', exact:true}).click();
+  console.log(`PASS Codex: all four visible fixture models plus Default; hidden row absent; Astra Persistent; GPT-5.5 stops at XHIGH; fake launch submitted gpt-5.5/${submittedEffort}`);
 
   await openSheet(page);
   await page.getByRole('button', { name: 'Cursor', exact: true }).click();

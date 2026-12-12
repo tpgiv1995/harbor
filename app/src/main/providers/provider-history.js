@@ -1,4 +1,5 @@
 'use strict';
+const { codexTitleStream } = require('./rollout-reader.js');
 
 const readline = require('node:readline');
 const { readCodexTitles } = require('./native-session-titles.cjs');
@@ -36,7 +37,7 @@ const { TranscriptParser } = require('./transcript.js');
 const { readCodexRolloutMeta } = require('./provider-session-link.js');
 const { geminiStoresFor, geminiTranscriptPath, createStoreMeta } = require('./gemini-store.js');
 
-const CODEX_ID_RE = /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl$/i;
+const CODEX_ID_RE = /([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl(?:\.zst)?$/i;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEAD_BYTES = 4 * 1024 * 1024;
 const HEAD_LINES = 120;
@@ -95,7 +96,7 @@ function oneLine(text, max = TITLE_MAX) {
 // envelope that is not a reader fingerprint is never trusted.
 const FACTS_FORMAT = (() => {
   const hash = require('node:crypto').createHash('sha1');
-  for (const file of [__filename, './transcript.js', './session-title.cjs', './provider-session-link.js', './gemini-store.js', '../../shared/claude-turn-state.cjs']) {
+  for (const file of [__filename, './transcript.js', './session-title.cjs', './rollout-reader.js', './provider-session-link.js', './gemini-store.js', '../../shared/claude-turn-state.cjs']) {
     try { hash.update(fs.readFileSync(file === __filename ? file : require.resolve(file))); } catch { hash.update(file); }
   }
   return hash.digest('hex').slice(0, 16);
@@ -128,7 +129,7 @@ async function extractRowFacts(file, provider) {
   const meta = provider === 'codex' ? await readCodexRolloutMeta(file) : null;
   let cwd = meta?.cwd || null;
   const lineage = meta?.lineage || null;
-  const stream = fs.createReadStream(file, { end: HEAD_BYTES - 1 });
+  const stream = provider === 'codex' ? codexTitleStream(file, HEAD_BYTES) : fs.createReadStream(file, { end: HEAD_BYTES - 1 });
   const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
   const parser = new TranscriptParser(provider);
   let isInternalSession = lineage?.kind === 'guardian';
@@ -639,6 +640,7 @@ function createProviderHistory(options = {}) {
       if (cwd) unmunge.set(mungeCwdCached(cwd), cwd);
     }
     for (const [file, entry] of [...known].sort(listingOrder)) {
+      if (file.endsWith('.jsonl.zst') && known.has(file.slice(0, -4))) continue;
       let stat = fresh.get(file);
       const hit = cache.get(file);
       if (!stat && hit) {

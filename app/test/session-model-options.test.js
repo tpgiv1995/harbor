@@ -40,3 +40,24 @@ test('unknown models remain selectable and expanded versions never duplicate the
     providerOptions:{models:[{value:'pinned', label:'Known'}], modelVersions:[{id:'pinned', label:'Pinned'}, {id:'other', label:'Other'}]} });
   assert.deepEqual(rows.map(row => row.value), ['pinned', 'other']);
 });
+
+test('a Codex plan only offers its own catalog and default effort for each model', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'harbor-plan-models-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const profiles = [];
+  for (const [id, slug, efforts] of [['one', 'gpt-6.3-astra', ['low','medium','high','xhigh','max','ultra','persistent']], ['two', 'older', ['low','high']]]) {
+    const configHome = path.join(root, id);
+    await fs.mkdir(configHome);
+    await fs.writeFile(path.join(configHome, 'models_cache.json'), JSON.stringify({ models: [{slug, visibility:'list', supported_reasoning_levels:efforts, default_reasoning_level:efforts[1]}] }));
+    profiles.push({id, provider:'codex', configHome});
+  }
+  const options = newSessionOptions({profiles, providers:{gemini:{enabled:false}}});
+  const { optionsForPlan } = require('../src/renderer/session-model-options.cjs');
+  const first = optionsForPlan(options, 'codex', 'one');
+  const second = optionsForPlan(options, 'codex', 'two');
+  assert.equal(first.effortsByModel['gpt-6.3-astra'].length, 7);
+  assert.deepEqual(second.models.map(m => m.value), ['default','older']);
+  assert.equal(sessionEffortOptions({providerOptions:second, model:'older', effort:'persistent'}).effort, 'high');
+});

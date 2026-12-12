@@ -1,28 +1,15 @@
 'use strict';
-
-// Windows prod-drive for the Session configuration modal's model menus (2026-09-20,
-// Pat: "i only have Sol for codex"). Same posture as drive-cli-updates-win.js: an
-// ISOLATED Harbor instance with tmp userData and state, no daemon start, and a
-// window parked off the visible desktop without activating it.
-//
-// The config is a copy of the REAL ~/.harbor/config.json, on purpose: the defect
-// only showed on a machine with NO codex profile, which is what the real config
-// was until 2026-09-28, so a fixture with a tidy codex profile would pass for the
-// wrong reason. The real config has codex profiles now, so the copy drops them. Codex models come from the real launch home's models_cache.json
-// (read-only). HARBOR_E2E turns discovery spawns off, so the cursor catalog is
-// seeded by copying the real cache file into the drive's tmp cacheDir.
-//
-// Usage: node scripts/drive-model-menus-win.js   (from app/)
-// Writes screenshots and a verdict to %TEMP%\harbor-drive-model-menus\
-
-const { spawn, execSync } = require('node:child_process');
+// Drive the shipped renderer in the capture harness with a profile-less Codex fixture.
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const APP_DIR = path.resolve(__dirname, '..');
 const ELECTRON = path.join(APP_DIR, 'node_modules', 'electron', 'dist', 'electron.exe');
-const PORT = 9346;
+process.env.CAPTURE_OUTSIDE_BASE = fs.realpathSync.native(os.tmpdir());
+const { ownedRoot, captureEnv, hiddenMain, stopChild } = require('./lib/capture-runtime.cjs');
+const id = '11111111-2222-4333-8444-555555555555';
 const OUT = path.join(os.tmpdir(), 'harbor-drive-model-menus');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -94,69 +81,52 @@ const clickByText = (selector, text) => `(() => {
 const texts = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].map((node) => node.textContent.trim())`;
 
 async function main() {
-  fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-model-menus-drive-'));
-  const userData = path.join(tmp, 'userData');
+  const tmp = ownedRoot(fs.mkdtempSync(path.join(process.env.CAPTURE_OUTSIDE_BASE, 'harbor-model-menus-')));
+  const env = captureEnv(tmp);
+  const day = path.join(env.CODEX_HOME, 'sessions', '2026', '12', '12');
+  fs.mkdirSync(day, { recursive: true });
+  const levels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+  const models = [['gpt-6.3-astra', 'GPT-6.3-Astra', levels], ['gpt-6.1-terra', 'GPT-6.1-Terra', levels.slice(0, 4)]]
+    .map(([slug, display_name, supported_reasoning_levels], priority) => ({ slug, display_name, supported_reasoning_levels, priority, visibility: 'list' }));
+  fs.writeFileSync(path.join(env.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models }));
+  const rollout = [
+    {type:'session_meta', payload:{id, cwd:'C:/projects/menu-example'}},
+    {type:'turn_context', payload:{model:'gpt-6.3-astra',effort:'persistent'}},
+    {type:'event_msg',payload:{type:'user_message',message:'Check the model menu.'}},
+  ].map(row => JSON.stringify({timestamp:new Date().toISOString(), ...row})).join('\n') + '\n';
+  fs.writeFileSync(path.join(day, 'rollout-' + id + '.jsonl.zst'), require('node:zlib').zstdCompressSync(rollout));
   const cacheDir = path.join(tmp, 'cache');
-  fs.mkdirSync(userData, { recursive: true });
+  fs.mkdirSync(path.join(tmp,'.claude','projects'), {recursive:true});
   fs.mkdirSync(cacheDir, { recursive: true });
-
-  const realConfig = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.harbor', 'config.json'), 'utf8'));
-  // The real config gained three codex profiles on 2026-09-28. Strip them from
-  // the COPY so this drive keeps proving the profile-less launch home the defect
-  // lived on; the profiled path is covered by the account picker it now shows.
-  const realCodexProfiles = (realConfig.profiles || []).filter((profile) => profile.provider === 'codex').length;
-  realConfig.profiles = (realConfig.profiles || []).filter((profile) => profile.provider !== 'codex');
-  const codexProfiles = realConfig.profiles.filter((profile) => profile.provider === 'codex').length;
-  const realCursorCache = path.join(realConfig.paths?.cacheDir || path.join(os.homedir(), '.cache', 'harbor'), 'cursor-models.json');
-  const cursorSeeded = fs.existsSync(realCursorCache);
-  if (cursorSeeded) fs.copyFileSync(realCursorCache, path.join(cacheDir, 'cursor-models.json'));
-  realConfig.paths = {
-    ...realConfig.paths,
-    cacheDir,
-    tasksFile: path.join(tmp, 'tasks.json'),
-    projectIconsDir: path.join(tmp, 'project-icons'),
-  };
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(realConfig, null, 2));
-
-  const env = {
-    ...process.env,
-    HARBOR_E2E: '1',
-    HARBOR_E2E_USER_DATA: userData,
-    HARBOR_E2E_FAKE_DIALOG: APP_DIR,
-    HARBOR_NO_DAEMON_START: '1',
-    HARBOR_SESSIOND_DIR: path.join(tmp, 'sessiond'),
-    HARBOR_CONTEXT_DIR: path.join(tmp, 'context'),
-    HARBOR_NO_ICON_GEN: '1',
-    HARBOR_NO_USAGE_FETCH: '1',
-    HARBOR_NO_TITLER: '1',
-    HARBOR_CLI_UPDATES_FILE: path.join(tmp, 'cli-updates.json'),
-  };
-  // The CLI verification chain (C:\tools\claude-cli-update\verify-harbor.ps1) sets
-  // ELECTRON_RUN_AS_NODE=1 for its node-mode drives. Inherited here, the child
-  // would boot as plain node instead of the app and never expose a page.
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(ELECTRON, [APP_DIR, `--remote-debugging-port=${PORT}`, '--no-focus-steal'], {
-    env, stdio: 'ignore', detached: false,
+  const {parseCursorModels} = require('../src/main/providers/cursor-model-catalog.js');
+  const cursorModels = parseCursorModels(fs.readFileSync(path.join(APP_DIR,'test/fixtures/cursor-models-2026-09-20.txt'), 'utf8'));
+  fs.writeFileSync(path.join(cacheDir, 'cursor-models.json'), JSON.stringify({models:cursorModels}));
+  fs.mkdirSync(env.HARBOR_USER_DATA_DIR, { recursive: true });
+  fs.writeFileSync(env.HARBOR_CONFIG_FILE, JSON.stringify({version:1, setup:{completed:true}, profiles:[{id:'fixture',provider:'claude',label:'Fixture',letter:'F',color:'#437FFE',email:null,configHome:env.CLAUDE_CONFIG_DIR,isDefault:true}], paths:{cacheDir,projectsDir:path.join(tmp,'.claude','projects')},
+    providers:{claude:{enabled:true},codex:{enabled:true},cursor:{enabled:true},gemini:{enabled:false}}}));
+  env.HARBOR_E2E_FAKE_DIALOG = APP_DIR;
+  const child = spawn(ELECTRON, [hiddenMain, '--remote-debugging-port=0', '--no-focus-steal'], {
+    env, windowsHide:true, stdio:'ignore',
   });
-
   const facts = {};
   const shots = [];
   let failure = '';
+  let cdp;
   try {
     let target = null;
-    for (let i = 0; i < 1200 && !target; i += 1) {
+    for (let i = 0; i < 90 && !target; i += 1) {
       await sleep(500);
       try {
-        const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+        const port = Number(fs.readFileSync(path.join(env.HARBOR_USER_DATA_DIR, 'DevToolsActivePort'), 'utf8').split(/\r?\n/)[0]);
+        const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
         target = list.find((item) => item.type === 'page' && !/devtools/.test(item.url));
       } catch { /* not listening yet */ }
     }
     if (!target) throw new Error('the isolated Harbor never exposed a page');
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
-    const cdp = new Cdp(ws);
+    cdp = new Cdp(ws);
     await cdp.send('Page.enable');
 
     await waitFor(cdp, 'Boolean(document.querySelector(".sidebar-global-new"))', 'the rail new-session button');
@@ -172,16 +142,21 @@ async function main() {
     facts.codexModels = await cdp.eval(texts('.model-select-row-label'));
     shots.push(await cdp.shot('1-codex-models'));
 
-    await cdp.eval(clickByText('.model-select-row-label', 'GPT-5.6-Terra'));
+    await cdp.eval(clickByText('.model-select-row-label', 'GPT-6.1-Terra'));
     await sleep(300);
     facts.effortsForTerra = await cdp.eval(texts('.cap-seg button'));
     shots.push(await cdp.shot('2-codex-terra-efforts'));
 
     await cdp.eval(clickBySelector('.model-select'));
     await waitFor(cdp, 'document.querySelectorAll(".model-select-row").length > 0', 'the codex model list again');
-    await cdp.eval(clickByText('.model-select-row-label', 'GPT-6-Astra'));
+    await cdp.eval(clickByText('.model-select-row-label', 'GPT-6.3-Astra'));
     await sleep(300);
     facts.effortsForAstra = await cdp.eval(texts('.cap-seg button'));
+    for (const label of facts.effortsForAstra) {
+      await cdp.eval(clickByText('.cap-seg button', label));
+      await waitFor(cdp, texts('.cap-seg button[aria-checked="true"]') + '.includes(' + JSON.stringify(label) + ')', label);
+    }
+    if (await cdp.eval("[...document.querySelectorAll('.cap-seg button')].some(b=>b.scrollWidth>b.clientWidth)")) throw Error('An effort label is clipped');
     shots.push(await cdp.shot('3-codex-astra-efforts'));
 
     // Cursor, from the discovered catalog.
@@ -207,32 +182,43 @@ async function main() {
       };
     })()`);
     shots.push(await cdp.shot('4-cursor-models-scrolled-to-end'));
+    await cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    await waitFor(cdp, "Boolean(document.querySelector('.sr[data-session-id=\"" + id + "\"]')) || Boolean(document.querySelector('.pg'))", 'fixture in rail');
+    await cdp.eval("window.__harborOpenSession(" + JSON.stringify(id) + ")");
+    await waitFor(cdp, "document.querySelector('.mswitch')?.textContent.includes('6.3')", 'the command-bar model chip');
+    await cdp.eval(clickBySelector('.mswitch'));
+    await waitFor(cdp, texts('.cap-seg button') + ".includes('persistent')", 'command-bar effort choices');
+    facts.commandBarEfforts = await cdp.eval(texts('.cap-seg button'));
+    for (const label of facts.commandBarEfforts) {
+      await cdp.eval(clickByText('.cap-seg button', label));
+      await waitFor(cdp, texts('.cap-seg button.on') + '.includes(' + JSON.stringify(label) + ')', label);
+    }
+    shots.push(await cdp.shot('5-command-bar-efforts'));
     ws.close();
 
-    const expectFull = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+    const expectFull = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
     const problems = [];
-    if (codexProfiles !== 0) problems.push(`the drive's config copy still has ${codexProfiles} codex profile(s), so it no longer proves the profile-less case`);
-    for (const label of ['Codex default', 'GPT-6-Astra', 'GPT-5.6-Sol', 'GPT-5.6-Terra', 'GPT-5.6-Luna']) {
+    if (facts.commandBarEfforts.join() !== expectFull.join()) problems.push("command bar effort mismatch");
+    for (const label of ['Codex default', 'GPT-6.3-Astra', 'GPT-6.1-Terra']) {
       if (!facts.codexModels.includes(label)) problems.push(`codex list is missing ${label}`);
     }
-    if (!facts.effortsForTerra.includes('high')) problems.push(`GPT-5.6-Terra efforts were ${facts.effortsForTerra.join()}`);
+    if (!facts.effortsForTerra.includes('high')) problems.push(`GPT-6.1-Terra efforts were ${facts.effortsForTerra.join()}`);
     if (facts.effortsForAstra.join() !== expectFull.join()) problems.push(`Astra efforts were ${facts.effortsForAstra.join()}`);
-    if (!cursorSeeded) problems.push('no real cursor-models.json to seed from (the live Harbor has not discovered yet)');
-    else if (facts.cursorModelCount < 20 || facts.cursorFirst[0] !== 'Default') problems.push(`cursor list was ${facts.cursorModelCount} rows starting ${facts.cursorFirst[0]}`);
-    if (cursorSeeded && !(facts.cursorList.scrolls && facts.cursorList.insideViewport && facts.cursorList.lastReachable)) {
+    if (facts.cursorModelCount < 20 || facts.cursorFirst[0] !== 'Default') problems.push(`cursor list was ${facts.cursorModelCount} rows starting ${facts.cursorFirst[0]}`);
+    if (!(facts.cursorList.scrolls && facts.cursorList.insideViewport && facts.cursorList.lastReachable)) {
       problems.push(`cursor list geometry: ${JSON.stringify(facts.cursorList)}`);
     }
     failure = problems.join('; ');
   } catch (error) {
     failure = error.message;
+    if (cdp) console.log(await cdp.eval('document.body.innerText.slice(-3500)'));
   } finally {
-    try { execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' }); } catch { /* already gone */ }
+    await stopChild(child);
     await sleep(500);
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   }
 
   process.stdout.write(`${failure ? 'FAIL' : 'PASS'}\n\n`);
-  process.stdout.write(`  codex profiles in the real config: ${realCodexProfiles} (stripped from the drive's copy; copy has ${codexProfiles})\n`);
   for (const [key, value] of Object.entries(facts)) process.stdout.write(`  ${key}: ${JSON.stringify(value)}\n`);
   process.stdout.write(`\nfailure: ${failure || '(none)'}\nscreenshots: ${OUT}\n`);
   for (const shot of shots) process.stdout.write(`  ${shot}\n`);

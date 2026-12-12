@@ -23,6 +23,7 @@ const UNTABLED = [
   'gpt-5.6-sol',
   'gpt-6.1-sol',
   'gpt-6-astra',
+  'gpt-6.3-astra',
   'gpt-5.6',
   'composer-1',
   'grok-code-fast-1',
@@ -45,7 +46,8 @@ test('the phone and the desktop derive the same label from a model id', async ()
   assert.equal(prettyModelId('claude-haiku-5-5'), 'Haiku 5.5');
   assert.equal(modelDisplay('claude-haiku-5-5').name, 'Haiku 5.5');
   // Codex 0.159.1's new default keeps its dotted minor version on both surfaces.
-  assert.equal(prettyModelId('gpt-6.1-sol'), 'Gpt 6.1 Sol');
+  assert.equal(prettyModelId('gpt-6.1-sol'), 'GPT-6.1 Sol');
+  assert.equal(prettyModelId('gpt-6.3-astra'), 'GPT-6.3 Astra');
   assert.equal(prettyModelId(''), '');
   assert.equal(prettyModelId(null), '');
   // A minor version must read the same on both surfaces. The desktop table used

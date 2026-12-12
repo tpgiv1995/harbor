@@ -6099,6 +6099,8 @@ button { font-family: inherit; }
 
 .cap-seg, .cap-effort, .plan-lean-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 3px; border: 1px solid #ffffff14; border-radius: 13px; background: var(--well); }
 .cap-seg button, .cap-eff, .plan-lean-seg button { height: 32px; min-width: 0; padding: 0 4px; border: 0; border-radius: 10px; background: transparent; color: var(--sub); font: 500 12.5px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.cap-seg { display: flex; flex-wrap: wrap; }
+.cap-seg button { flex: 1 0 auto; padding-inline: 6px; }
 .cap-seg button:hover, .cap-eff:hover, .plan-lean-seg button:hover:not(:disabled) { background: var(--fill); color: var(--tx); }
 .cap-seg button.on, .cap-eff.current, .plan-lean-seg button.on, .plan-lean-seg button.on:hover:not(:disabled) { background: var(--btn); box-shadow: var(--btn-light); color: var(--on-ac); font-weight: 600; }
 .cap-seg button:focus-visible, .cap-eff:focus-visible, .plan-lean-seg button:focus-visible { outline: 2px solid var(--ac2); outline-offset: 1px; }

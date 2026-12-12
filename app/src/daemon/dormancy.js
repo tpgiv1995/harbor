@@ -669,12 +669,12 @@ const ANSWER_MARKERS = [
 // Captured from cursor-agent --force in a relocated-store, GUI-subsystem
 // harness. These are provider-specific because their wording is Cursor's
 // contract; broad shared dialog chrome remains above.
+const codexInput = require('./codex-input-state.js');
 const PROVIDER_ANSWER_MARKERS = {
   codex: [
-    // Read-only provider and writer notices replace the composer. Their key
-    // hints can wrap, so allow whitespace between spans, anchored at the tail.
-    /(?:^|\s)n\s+start\s+fresh\s*·\s*esc\s+other\s+chats\s*$/u,
-    /(?:^|\s)r\s+retry\s+f\s+fork\s+(?:(?:←\/)?esc\s+command\s+center\s+)?(?:esc\/)?(?:ctrl\+c|⌃c)\/q\s+exit(?:\s+\S+\s+transcript)?\s*$/u,
+    // A remote turn can stay busy while the local runtime and transcript are quiet.
+    /^\s*[◦•] Working \([^\n)]*esc to interrupt\)\s*$/mu,
+    codexInput.leader, codexInput.question, codexInput.clippedChoice, codexInput.provider, codexInput.writer, codexInput.recovery,
     /Do you trust the contents of this directory/i,
     /Yes, continue/i,
     /Press enter to continue and create a sandbox/i,
@@ -770,41 +770,53 @@ async function newestCompleteRecord(file, { chunkBytes = 64 * 1024, maxBytes = 8
   throw new Error(`provider transcript has no complete JSON record: ${file}`);
 }
 
-async function newestTimestampedRecord(file, field = 'timestamp') {
+async function newestTimestampedRecord(file, field = 'timestamp', accepts = null) {
   const handle = await fsp.open(file, 'r');
   try {
     const stat = await handle.stat();
     let start = stat.size;
-    let tail = Buffer.alloc(0);
-    const maxBytes = 8 * 1024 * 1024;
-    while (start > 0 && tail.length < maxBytes) {
-      const size = Math.min(64 * 1024, start, maxBytes - tail.length);
+    let partial = Buffer.alloc(0);
+    const floor = Math.max(0, stat.size - 8 * 1024 * 1024);
+    while (start > floor) {
+      const size = Math.min(64 * 1024, start - floor);
       start -= size;
       const chunk = Buffer.alloc(size);
       const { bytesRead } = await handle.read(chunk, 0, size, start);
-      tail = Buffer.concat([chunk.subarray(0, bytesRead), tail]);
-      const lines = tail.toString('utf8').split(/\r?\n/);
-      if (start > 0) lines.shift();
-      for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const data = Buffer.concat([chunk.subarray(0, bytesRead), partial]);
+      const firstBreak = data.indexOf(10);
+      if (start > 0 && firstBreak < 0) { partial = data; continue; }
+      const from = start > 0 ? firstBreak + 1 : 0;
+      partial = start > 0 ? data.subarray(0, firstBreak) : Buffer.alloc(0);
+      const lines = data.toString('utf8', from).split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
         if (!lines[i].trim()) continue;
         try {
           const record = JSON.parse(lines[i]);
           const timestamp = Date.parse(record?.[field] || '');
-          if (Number.isFinite(timestamp)) return { record, timestamp, text: lines[i] };
-        } catch {}
+          if (Number.isFinite(timestamp) && (!accepts || accepts(record))) return { record, timestamp, text: lines[i] };
+        } catch { /* a partially written record cannot establish turn state */ }
       }
     }
+    if (accepts && start > 0) throw new Error('turn boundary is outside the dormancy read window');
   } finally {
     await handle.close();
   }
+  if (accepts) return null;
   throw new Error(`provider transcript has no timestamped JSON record: ${file}`);
 }
 
-async function codexTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs }) {
+async function codexTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, createdAt }) {
   if (!sessionId) throw new Error('codex session identity is unresolved');
   const file = await findProviderTranscript(sessionId, roots);
   const { timestamp } = await newestTimestampedRecord(file);
-  return now - timestamp < freshMs;
+  if (now - timestamp < freshMs) return true;
+  // A remote turn can be silent for hours. Only a boundary from this keeper's
+  // lifetime can establish unfinished work; an interrupted old keeper may
+  // have left its last turn open when the user resumed the thread.
+  const boundaries = ['task_started', 'task_complete', 'task_completed', 'turn_aborted'];
+  const last = await newestTimestampedRecord(file, 'timestamp', row =>
+    row.type === 'event_msg' && boundaries.includes(row.payload?.type));
+  return last?.record.payload.type === 'task_started' && !(last.timestamp < Date.parse(createdAt));
 }
 
 async function cursorTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, observation }) {
@@ -860,7 +872,7 @@ async function providerTranscriptFresh(state, options = {}) {
   const agent = state?.agent === 'cursor-agent' ? 'cursor' : state?.agent;
   if (!['codex', 'cursor', 'gemini'].includes(agent)) return false;
   const common = {
-    sessionId: state.agent_session,
+    sessionId: state.agent_session, createdAt: state.created_at,
     now: options.now ?? Date.now(),
     freshMs: options.freshMs,
   };

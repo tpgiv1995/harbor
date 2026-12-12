@@ -43,10 +43,12 @@ test('3) a provider change is a new session, and so is no session at all', () =>
   assert.equal(isReconfigure({
     provider: 'codex', runningProvider: 'claude', sessionId: 'abc-123', paneId: 3,
   }), false);
-  // Same provider, but not claude: codex/cursor have no in-session model switch.
+  // A live Codex accepts /model and --reasoning; Cursor still needs a new session.
   assert.equal(isReconfigure({
     provider: 'codex', runningProvider: 'codex', sessionId: 'abc-123', paneId: 3,
-  }), false);
+  }), true);
+  assert.equal(isReconfigure({ provider:'codex',runningProvider:'codex',sessionId:'abc',paneId:3,drivable:false }), false);
+  assert.equal(currentModel({ model: { tone: 'other', id: 'gpt-6.3-astra' } }), 'gpt-6.3-astra');
   assert.equal(isReconfigure({
     provider: 'claude', runningProvider: 'claude', sessionId: null, paneId: 3,
   }), false);
@@ -106,4 +108,9 @@ test('6) a minted claude session reconfigures on its real id without pane:', () 
     sessionId: '8e5466c1-960d-4e97-b8e3-999edee069dd',
     paneId: null,
   }), true);
+});
+
+test('a Codex model switch carries the displayed effort even when the previous model used it', () => {
+  assert.deepEqual(pendingSwitch({provider:'codex',launchedModel:'before',launchedEffort:'high',model:'after',effort:'high'}),{model:'after',effort:'high'});
+  assert.deepEqual(pendingSwitch({provider:'codex',launchedModel:'before',model:'default',effort:'default'}),{model:null,effort:null});
 });

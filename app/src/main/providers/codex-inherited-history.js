@@ -1,4 +1,5 @@
 'use strict';
+const { openRollout } = require('./rollout-reader.js');
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -12,7 +13,7 @@ function homeFor(file) {
 }
 
 async function prefixTail(file, end, budget) {
-  const handle = await fs.open(file, 'r');
+  const handle = await openRollout(file);
   try {
     if (end > (await handle.stat()).size) throw Error('fork boundary exceeds stored parent');
     const start = Math.max(0, end - budget), buffer = Buffer.alloc(end - start);

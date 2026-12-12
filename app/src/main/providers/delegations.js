@@ -57,7 +57,7 @@ function dispatchFor(task, parentCwd, depth = 0) {
   const words = shellWords(task.command);
   let cwd = task.cwd || parentCwd; let start = true;
   // astra-run's own default model (C:\tools\astra-run\astra-run.mjs MODEL), unless an ASTRA_MODEL= prefix names another.
-  let astraModel = 'gpt-6.2-astra';
+  let astraModel = 'gpt-6.3-astra';
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if ([';', '|', '&'].includes(word)) { start = true; continue; }

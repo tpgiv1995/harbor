@@ -44,3 +44,26 @@ test('dormancy sweep preserves Codex choices and read-only notices and still sle
   });
   assert.deepEqual(ended, ['idle']);
 });
+
+test('a quiet persistent turn stays awake until the working indicator clears', () => {
+  const box = '› Ask Codex to do anything\n\n  GPT-6.3-Astra persistent · ~/example\n  ← for agents · ? for shortcuts';
+  assert.equal(awaitingAnswer('◦ Working (2h • esc to interrupt)\n\n' + box, 'codex'), true);
+  assert.equal(awaitingAnswer('Worked for 3s\n\n' + box, 'codex'), false);
+});
+
+test('a quiet local turn remains active across stale tool records until completion or abort', async t => {
+  const fs = require('node:fs/promises'), path = require('node:path');
+  const {codexTranscriptFresh} = require('../../src/daemon/dormancy.js');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(),'harbor-active-turn-'));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const sessionId='00000000-1111-4222-8333-444444444444';
+  const file=path.join(root,'rollout-'+sessionId+'.jsonl');
+  const timestamp='2026-01-02T00:00:00Z', now=Date.parse(timestamp)+7200000;
+  const row=type=>JSON.stringify({timestamp,type:'event_msg',payload:{type}})+'\n';
+  for (const end of ['task_complete','turn_aborted']) {
+    await fs.writeFile(file,row('task_started')+row('token_count'));
+    assert.equal(await codexTranscriptFresh({sessionId,roots:[root],now,freshMs:60000}),true);
+    await fs.appendFile(file,row(end)+row('token_count'));
+    assert.equal(await codexTranscriptFresh({sessionId,roots:[root],now,freshMs:60000}),false);
+  }
+});

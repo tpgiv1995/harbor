@@ -503,6 +503,12 @@ function createPlanUsageProvider({
   async function cursorPlan() {
     const file = cursorAuthFile(home, env, platform);
     const auth = await readJson(file);
+    // A build that defaults to the OS secret store (2026.11.22, 2026.12.10) leaves only this marker in auth.json: the
+    // sign-in is in auth.dpapi, which Harbor does not read. Say that, instead of a bare "usage could not be read".
+    if (auth?.storedIn === 'os-secret-store' && !auth.accessToken && !auth.apiKey) {
+      const moved = 'Cursor moved its sign-in into the Windows secret store, where Harbor cannot read it. Put it back with cursor-login.mjs apikey (it runs with AGENT_CLI_CREDENTIAL_STORE=file).';
+      return cursorShape({ email: null, login: { expiresAt: null, signedOut: moved, notice: null }, reason: moved });
+    }
     let token = auth?.accessToken;
     const claims = jwtClaims(token);
     // A browser sign-in never renews itself: cursor-agent refreshes its token

@@ -315,3 +315,15 @@ test('new session options carry the configured workflows, and nothing when there
     [{ id: 'mine', label: '/mine' }, { id: 'unlabelled', label: '/unlabelled' }],
   );
 });
+
+test('Codex default uses the home model override for its available efforts', async t => {
+  const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'harbor-model-config-'));
+  t.after(() => fsp.rm(home, {recursive:true,force:true}));
+  await fsp.writeFile(path.join(home, 'models_cache.json'), JSON.stringify({models:[
+    {slug:'new',visibility:'list',priority:1,supported_reasoning_levels:['low','persistent']},
+    {slug:'saved',visibility:'list',priority:2,supported_reasoning_levels:['low','high']},
+  ]}));
+  await fsp.writeFile(path.join(home,'config.toml'), 'model = "saved"\n[profiles.example]\nmodel = "new"\n');
+  const options=newSessionOptions({profiles:[{id:'a',provider:'codex',configHome:home}]});
+  assert.deepEqual(options.providers.codex.effortsByModel.default, ['low','high']);
+});

@@ -149,7 +149,7 @@ export function AgentDrawer({ member, team, now, profiles, onClose, onSelect, on
           <h3>Model and plan</h3>
           <dl className="tcd-grid">
             <Row label="Model">{member.model ? <span className="tcd-mono">{member.model}</span> : 'Not known yet'}</Row>
-            <Row label="Effort"><EffortPips effort={member.effort} /></Row>
+            <Row label="Effort"><EffortPips effort={member.effort} provider={member.provider} /></Row>
             <Row label="Plan"><PlanMark profile={profile} homeId={member.home} /></Row>
             <Row label="Weekly">{Number.isFinite(usage?.weeklyPct) ? `${Math.round(usage.weeklyPct)}% used${resetText(usage.weeklyResetsAt) ? `, resets ${resetText(usage.weeklyResetsAt)}` : ''}` : null}</Row>
             <Row label="5-hour">{Number.isFinite(usage?.fiveHourPct) ? `${Math.round(usage.fiveHourPct)}% used${resetText(usage.fiveHourResetsAt) ? `, resets ${resetText(usage.fiveHourResetsAt)}` : ''}` : null}</Row>

@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const { createHistoryIndex } = require('../app/src/main/providers/history-index.js');
 const { SessionClient } = require('../app/src/daemon/client.js');
 const { defaultConfigFile } = require('../app/src/shared/tasks-file.cjs');
-const { cursorAuthEnv } = require('../app/src/shared/cursor-auth.cjs');
+const { cursorAuthEnv, CURSOR_STORE_ENV } = require('../app/src/shared/cursor-auth.cjs');
 const { poolSlotRefusal } = require('../app/src/shared/lane/resume-guard.cjs');
 const { resolveGeminiConfigSync, geminiChildEnv, geminiStateDir } = require('../app/src/main/providers/gemini-config.js');
 const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel } = require('../app/src/main/providers/gemini-launch.js');
@@ -330,6 +330,9 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
   // on any run without it, 2026-10-13). Cursor panes only: the allowlist exists
   // to keep keys out of every other child.
   if (agent === 'cursor' && sourceEnv.CURSOR_API_KEY) env.CURSOR_API_KEY = sourceEnv.CURSOR_API_KEY;
+  // And its credential store pinned to the file (2026-12-12): the 2026.12.10 default on Windows migrates auth.json into a
+  // DPAPI secret store on the first run, after which Harbor can no longer read the key (see shared/cursor-auth.cjs).
+  if (agent === 'cursor') Object.assign(env, CURSOR_STORE_ENV);
   // A Gemini pane (agy, 2026-11-23): never self-updates under a pane, and only moves USERPROFILE (the one variable that
   // relocates its state; HOME does nothing) when ai handed it another root. HARBOR_CONTEXT_DIR tells the status tee
   // where Harbor's context store is, the same relocation switch the Claude tee honours. Gemini panes only: the
@@ -705,7 +708,8 @@ function codexPaneControls({ version, codexHome }) {
   // open an enable picker that drops pasted text and takes our Enter instead.
   // Preserve the previous pane behavior on both launch and resume, without
   // changing the home's saved preference or the separate exec worker path.
-  if (semverAtLeast(version, [0, 163, 0])) controls.push('-c', 'features.cli_daybreak=false');
+  if (semverAtLeast(version, [0, 175, 0])) controls.push('--disable', 'cli_daybreak');
+  else if (semverAtLeast(version, [0, 163, 0])) controls.push('-c', 'features.cli_daybreak=false');
   // A pane must never open on Codex's own "Update available" screen: it drops
   // the pasted message (keys 1/2/3 pick a row, everything else is ignored) and
   // its highlighted row is "Update now", so Harbor's Enter would quit Codex and

@@ -31,7 +31,7 @@ const { cursorAuthEnv } = require('../../shared/cursor-auth.cjs');
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 const CLAUDE_CHANGELOG_URL = 'https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md';
-const CODEX_RELEASES_URL = 'https://api.github.com/repos/openai/codex/releases?per_page=40';
+const CODEX_RELEASES_URL = 'https://api.github.com/repos/openai/codex/releases';
 // Unauthenticated Connect-RPC unary call, verified 2026-09-03: the cursor agent
 // CLI has no npm package and no plain "latest version" file, but its own
 // `update` command asks this endpoint (src/commands/update-core.ts in the
@@ -399,9 +399,11 @@ const IMPACT_FLAGS = {
     },
   ],
   codex: [
+    { id: 'provider-limits', re: /API spend limit|rate limits reported by custom model providers/i,
+      why: 'Compare provider-reported limits with the plan usage response.', verify: 'npm test -- plan-usage' },
     {
       id: 'rollout',
-      re: /rollout|session_meta|item_completed|event_msg|response_item|compressed histor|\bcompaction\b|save completed speech to chat history/i,
+      re: /reasoning summaries in new chats|rollout|session_meta|item_completed|event_msg|response_item|compressed histor|\bcompaction\b|save completed speech to chat history/i,
       why: 'transcript.js applyCodexLine parses the rollout item stream. 0.147.0 moved the conversation once already and Harbor rendered empty windows over live sessions until it was found.',
       verify: 'npm test -- transcript',
     },
@@ -413,7 +415,7 @@ const IMPACT_FLAGS = {
     },
     {
       id: 'sandbox',
-      re: /sandbox|approval|dangerously-bypass|permission/i,
+      re: /directories supplied with .?--add-dir|sandbox|approval|dangerously-bypass|permission/i,
       why: 'Harbor resumes codex with --dangerously-bypass-approvals-and-sandbox. If that flag is renamed or gated, every codex resume stops at a prompt no Harbor surface can answer.',
       verify: 'npm test -- providers',
     },
@@ -425,7 +427,7 @@ const IMPACT_FLAGS = {
     },
     {
       id: 'models',
-      re: /models_cache|model picker|model catalog|model (list|id|name|slug)|default model|reasoning effort|model (?:was )?not found|\/model\b|\bGPT-\d/i,
+      re: /model providers under Sessions|Persistent reasoning options|models_cache|model picker|model catalog|model (list|id|name|slug)|default model|reasoning effort|model (?:was )?not found|\/model\b|\bGPT-\d/i,
       why: 'Harbor discovers codex models from models_cache.json for the new-session popover.',
       verify: 'npm test -- capabilities',
     },
@@ -433,7 +435,7 @@ const IMPACT_FLAGS = {
       id: 'visibility',
       // "Enabled fullscreen transcripts by default" (0.157.0) matched nothing
       // here, and it moved the whole pane onto the alternate screen.
-      re: /visibilit|\bTUI\b|session picker|agent command center|alternate screen|alt[- ]screen|full-?screen|scrollback|repaint|redraw|leader key|shortcut hints|transcript selection|Markdown.*async questions|\/keymap\b|\/presets\b|keyboard menu|\b(?:Kitty|Sixel)\b|inline image previews?|preview local image attachments|clickable transcript paths|Ctrl\+[LT]/i,
+      re: /features\.tui_workspace|terminal workspace|MCP status line selection|follow thread links|submit answer choices|custom status lines|review `\/diff` beside|configure Unicode keyboard shortcuts|search archived chats from the Agents overview|reopen saved local Codex conversations|switch between conversations, side chats|numeric counts .* in Vim mode|visibilit|\bTUI\b|session picker|agent command center|alternate screen|alt[- ]screen|full-?screen|scrollback|repaint|redraw|leader key|shortcut hints|transcript selection|Markdown.*async questions|\/keymap\b|\/presets\b|keyboard menu|\b(?:Kitty|Sixel)\b|inline image previews?|preview local image attachments|clickable transcript paths|Ctrl\+[LT]/i,
       why: 'The codex pane is read through the same pty screen model as claude; a TUI rewrite changes what Harbor sees. bin/ai pins tui.fullscreen_transcript=false so panes keep the inline transcript Harbor was proven against.',
       verify: 'npm test -- screen',
     },
@@ -466,13 +468,13 @@ const IMPACT_FLAGS = {
     },
     {
       id: 'runtime',
-      re: /standalone executor|release builds.*(?:Node\.js|Rust)|DotSlash manifests|Cargo packages shipped/i,
+      re: /attach recordings when using an audio-capable model|features\.image_generation_animation|(?:local|optional stdio|legacy) MCP servers|features\.multi_agent|waiting for MCP servers|plugin marketplace upgrades|identically named MCP servers|MCP OAuth credential races|enterprise MCP sign-in|code mode now uses gRPC|shares MCP connections|PreToolUse|smaller npm packages|plugin installs and updates|ships with ripgrep|Windows plugin installations|loading configured plugins|loading project instructions|standalone executor|release builds.*(?:Node\.js|Rust)|DotSlash manifests|Cargo packages shipped/i,
       why: 'Harbor launches the npm entry point under Node. Check package contents and disk growth, engine requirements, extra processes, hidden Windows launches and cleanup before installing.',
       verify: 'npm test -- cli-updates',
     },
     {
       id: 'composer',
-      re: /\bsteer(?:s|ed|ing)?\b|follow-up.*responding|selectable safer follow-up|transcript selection|local image attachments.*compos|keep your drafts|leading `!`|\binterrupt(?:s|ed|ing)?\b|\bpast(?:e|es|ed|ing)\b|Ctrl\+V|Shift\+Insert|\/presets\b|keyboard menu|queued prompts?/i,
+      re: /clear context and implement|complete arguments for supported slash commands|restore Ctrl\+C and Ctrl\+D|switching between threads.*pending input|plugin mentions when recalling|\bsteer(?:s|ed|ing)?\b|follow-up.*responding|selectable safer follow-up|transcript selection|local image attachments.*compos|keep your drafts|leading `!`|\binterrupt(?:s|ed|ing)?\b|\bpast(?:e|es|ed|ing)\b|Ctrl\+V|Shift\+Insert|\/presets\b|keyboard menu|queued prompts?/i,
       why: 'Harbor sends Codex text through bracketed paste then Enter, including during a working turn. Input routing, paste and interrupt changes can alter what that send does.',
       verify: 'npm test -- session-send',
     },
@@ -1131,9 +1133,41 @@ function createCliUpdateChecker(options = {}) {
         return { fetchedFor: latest, sections };
       }
       if (id === 'codex') {
-        const releases = await getJson(CODEX_RELEASES_URL, { Accept: 'application/vnd.github+json' });
-        const sections = sectionsBetween(parseCodexReleases(releases), installed, latest);
-        return { fetchedFor: latest, sections };
+        const versions = new Map();
+        for (let page = 1; ; page++) {
+          const url = CODEX_RELEASES_URL + '?per_page=40' + (page === 1 ? '' : '&page=' + page);
+          const releases = await getJson(url, { Accept: 'application/vnd.github+json' });
+          const parsed = parseCodexReleases(releases);
+          for (const section of sectionsBetween(parsed, installed, latest)) versions.set(section.version, section);
+          if (releases.length < 40 || parsed.some(section => compareVersions(section.version, installed) <= 0)) break;
+        }
+        // GitHub omitted the published 0.176.0 even from a complete traversal.
+        // Check holes below each known patch against the release's own endpoint.
+        const latestPatch = new Map();
+        for (const version of [...versions.keys(), latest]) {
+          const match = /^(\d+\.\d+)\.(\d+)$/.exec(version);
+          if (match) latestPatch.set(match[1], Math.max(latestPatch.get(match[1]) || 0, Number(match[2])));
+        }
+        let complete = true;
+        for (const [minor, highest] of latestPatch) {
+          const first = installed.startsWith(minor + '.') ? Number.parseInt(installed.split('.')[2], 10) : 0;
+          for (let patch = first; patch <= highest; patch++) {
+            const version = minor + '.' + patch;
+            if (versions.has(version) || !isNewer(version, installed)) continue;
+            try {
+              const release = await getJson(CODEX_RELEASES_URL + '/tags/rust-v' + version);
+              const [section] = parseCodexReleases([release]);
+              if (section?.version === version) versions.set(version, section);
+            } catch (error) {
+              if (error.status === 404) continue;
+              complete = false;
+              break;
+            }
+          }
+          if (!complete) break;
+        }
+        const sections = [...versions.values()].sort((a, b) => compareVersions(b.version, a.version));
+        return { fetchedFor: latest, sections, paginated: complete };
       }
       return {
         fetchedFor: latest,
@@ -1181,7 +1215,7 @@ function createCliUpdateChecker(options = {}) {
     // Only refetch notes when the target version moved; the changelog for a
     // version already described has not changed.
     if (isNewer(next.latest, next.installed)) {
-      if (previous.installed !== next.installed || previous.notes?.fetchedFor !== next.latest || !previous.notes?.sections?.length) {
+      if (previous.installed !== next.installed || previous.notes?.fetchedFor !== next.latest || (id === 'codex' && !previous.notes?.paginated) || !previous.notes?.sections?.length) {
         next.notes = await fetchNotes(id, next.installed, next.latest);
       }
     } else {

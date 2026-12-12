@@ -25,10 +25,11 @@
 // Kept out of the component and pure so the rule has a test rather than a
 // screenshot.
 
-function isReconfigure({ provider, runningProvider, sessionId, paneId } = {}) {
+function isReconfigure({ provider, runningProvider, sessionId, paneId, drivable = true } = {}) {
   if (!sessionId) return false;
   // A provider change is a different tool: that IS a new session.
   if (provider !== runningProvider) return false;
+  if (provider === 'codex') return Boolean(paneId) && drivable;
   if (provider !== 'claude') return false;
   return !String(sessionId).startsWith('pane:') || Boolean(paneId);
 }
@@ -39,8 +40,9 @@ function isReconfigure({ provider, runningProvider, sessionId, paneId } = {}) {
 // config is what Harbor knows. Falling straight through to 'opus' meant a
 // session launched on sonnet showed opus, and picking sonnet then counted as
 // "no change" and sent nothing at all.
-function currentModel(header, launched) {
-  return header?.model?.tone || header?.model?.id || launched || 'opus';
+function currentModel(header, launched, fallback = 'opus') {
+  const tone = header?.model?.tone;
+  return (tone !== 'other' && tone) || header?.model?.id || launched || fallback;
 }
 
 function currentEffort(header, launched) {
@@ -55,13 +57,15 @@ function currentEffort(header, launched) {
  * (live-caught 2026-07-25). An UNKNOWN current effort means apply what was
  * picked, not drop it.
  */
-function pendingSwitch({ header, launchedModel, launchedEffort, model, effort } = {}) {
+function pendingSwitch({ provider, header, launchedModel, launchedEffort, model, effort } = {}) {
   const baseModel = currentModel(header, launchedModel);
   const baseEffort = currentEffort(header, launchedEffort);
-  return {
-    model: model && model !== baseModel ? model : null,
-    effort: effort && effort !== baseEffort ? effort : null,
-  };
+  const codex = provider === 'codex';
+  const changedModel = model && model !== baseModel && !(codex && model === 'default') ? model : null;
+  // /model NAME resets reasoning to that model's default unless it is part
+  // of the same command, even if the previous thread had the chosen effort.
+  const sendEffort = effort && !(codex && effort === 'default') && (effort !== baseEffort || (codex && changedModel));
+  return { model: changedModel, effort: sendEffort ? effort : null };
 }
 
 module.exports = { isReconfigure, currentModel, currentEffort, pendingSwitch };

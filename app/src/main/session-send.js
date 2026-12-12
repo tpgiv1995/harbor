@@ -542,12 +542,12 @@ const CODEX_EMPTY_HINTS = new Set(['AskCodextodoanything', 'Askafollow-upquestio
 // rows on screen. Their final key hints own input, including single letters
 // that start or fork a chat. Match the footer, not quoted notice text above a
 // recovered composer. The daemon carries the same provider-specific veto.
-const CODEX_PROVIDER_NOTICE_RE = /(?:^|\s)n\s+start\s+fresh\s*·\s*esc\s+other\s+chats\s*$/u;
-const CODEX_WRITER_NOTICE_RE = /(?:^|\s)r\s+retry\s+f\s+fork\s+(?:(?:←\/)?esc\s+command\s+center\s+)?(?:esc\/)?(?:ctrl\+c|⌃c)\/q\s+exit(?:\s+\S+\s+transcript)?\s*$/u;
+const codexInput = require('../daemon/codex-input-state.js');
 function codexReadOnlyNotice(screen) {
   const tail = String(screen || '').trimEnd().split('\n').slice(-8).join(' ');
-  if (CODEX_PROVIDER_NOTICE_RE.test(tail)) return 'provider';
-  return CODEX_WRITER_NOTICE_RE.test(tail) ? 'writer' : null;
+  if (codexInput.provider.test(tail)) return 'provider';
+  if (codexInput.writer.test(tail)) return 'writer';
+  return codexInput.recovery.test(tail) ? 'recovery' : null;
 }
 function codexThreadView(screen) {
   const lines = String(screen || '').trimEnd().split('\n').filter(line => line.trim()).slice(-10);
@@ -594,14 +594,16 @@ function codexStartupEcho(screen, sent = {}) {
   return Boolean(echo) && (echo === squashSpace(sent.text) || codexBoxCarries(echo, sent.text || '', sent.extra || 0));
 }
 function codexPromptBox(screen) {
-  if (codexReadOnlyNotice(screen)) return null;
+  if (codexReadOnlyNotice(screen) || codexThreadView(screen)) return null;
   const lines = String(screen || '').split('\n');
   while (lines.length && !lines.at(-1).trim()) lines.pop();
   const footer = lines.length > 1 && (CODEX_FOOTER_RE.test(lines.at(-1)) || CODEX_HINT_FOOTER_RE.test(lines.at(-1)));
   // Transcript selection/search displays earlier user rows with the same prompt
   // marker. Its navigation footer (or overlay heading) owns input, not a composer.
   const navigation = lines.at(-1)?.trim() || '';
-  if (/(?:enter\/q(?:\/esc)? close|enter copy(?: & latest)?\s*·\s*(?:esc clear\s*·\s*)?q close)$/u.test(navigation)
+  const modalVim = /^[ \t]+(?:.*[ \t]{2,})?(?:NORMAL|REPLACE)(?:\s*·\s*\d{1,3}% context left)?\s*$/u.test(lines.at(-1) || '');
+  if (modalVim || codexInput.leader.test(screen) || codexInput.question.test(screen) || codexInput.clippedChoice.test(screen)
+    || /(?:enter\/q(?:\/esc)? close|enter copy(?: & latest)?\s*·\s*(?:esc clear\s*·\s*)?q close)$/u.test(navigation)
     || (!footer && (
       lines.some(line => /^\s*\/\s+T R A N S C R I P T\s+\//u.test(line))
       || (/\besc(?: cancel)?(?: · query limited to 4 KiB)?$/u.test(navigation)

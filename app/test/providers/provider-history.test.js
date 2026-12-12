@@ -211,3 +211,49 @@ test('Codex native names override prompt titles and refresh when only the name i
     assert.equal((await history.listSessions({})).find(r => r.provider === 'codex').title, 'Renamed in Codex');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('a compressed Codex rollout keeps its rail title, folder and readable transcript', async t => {
+  const { dir, codexRoot, cursorRoot } = await buildFixtureRoots();
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const plain = path.join(codexRoot,'2026','07','21','rollout-2026-07-21T01-35-28-' + CODEX_ID + '.jsonl');
+  const archived = plain + '.zst';
+  const contents = await fs.readFile(plain, 'utf8') + '\n';
+  await fs.writeFile(archived, require('node:zlib').zstdCompressSync(contents));
+  await fs.unlink(plain);
+  const history = createProviderHistory({codexRoot,cursorRoot,homedir:dir});
+  const row = (await history.listSessions()).find(r => r.id === CODEX_ID);
+  assert.equal(row?.title,'Fix the flaky widget test.');
+  assert.equal(row.cwd,'/home/user/dev/widget');
+  const {readTailLines} = require('../../src/main/providers/transcript.js');
+  assert.match((await readTailLines(row.path)).join('\n'), /Fix the flaky widget test/);
+  const provider = require('../../src/main/providers/transcript.js').createTranscriptProvider({
+    getSessionMeta: async () => row, contextCacheDir: dir, providerHome: dir,
+    watchFactory: () => ({on() {}, close() {}}),
+  });
+  t.after(() => provider.closeAll());
+  const updates = [];
+  provider.emitter.on('update', update => updates.push(update));
+  assert.equal((await provider.open(CODEX_ID, {provider:'codex'})).ok, true);
+  assert.ok(updates.some(u => u.replace?.some(b => b.text === row.title)));
+  const answer = JSON.stringify({type:'event_msg',payload:{type:'agent_message',message:'Resumed.'}}) + '\n';
+  await fs.writeFile(plain, contents + answer);
+  await fs.unlink(archived);
+  await provider.refresh(CODEX_ID);
+  assert.ok(updates.some(u => u.append?.some(b => b.text === 'Resumed.')));
+  await fs.writeFile(archived, require('node:zlib').zstdCompressSync(contents + answer));
+  await fs.unlink(plain);
+  await provider.refresh(CODEX_ID);
+  assert.equal(updates.flatMap(u => u.append || []).filter(b => b.text === 'Resumed.').length, 1);
+});
+
+test('incremental tool declarations do not consume the Codex rail title budget', async t => {
+  const {dir,codexRoot,cursorRoot} = await buildFixtureRoots();
+  t.after(() => fs.rm(dir,{recursive:true,force:true}));
+  const file = path.join(codexRoot,'2026','07','21','rollout-2026-07-21T01-35-28-'+CODEX_ID+'.jsonl');
+  const [meta,...body] = (await fs.readFile(file,'utf8')).split('\n');
+  const tools = JSON.stringify({type:'response_item',payload:{type:'additional_tools',tools:[{description:'a'.repeat(5 * 1024 * 1024)}]}});
+  await fs.writeFile(file,[meta,tools,...body].join('\n'));
+  const history = createProviderHistory({codexRoot,cursorRoot,homedir:dir});
+  const row = (await history.listSessions()).find(row => row.id === CODEX_ID);
+  assert.equal(row.firstPrompt,'Fix the flaky widget test.');
+});

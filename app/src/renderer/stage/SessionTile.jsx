@@ -18,7 +18,7 @@ import RenameField, { PencilIcon } from '../RenameField.jsx';
 import { runStateCue } from '../../shared/session-run-state.cjs';
 import { createPortal } from 'react-dom';
 
-const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max' };
+const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max', ultra: 'ultra', persistent: 'persistent' };
 
 // Which providers carry the plan badge inside the model chip lives in provider-rules.cjs (claude,
 // codex since 2026-10-31, gemini since 2026-11-23); any other provider that has a home keeps the

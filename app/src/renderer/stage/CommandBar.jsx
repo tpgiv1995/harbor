@@ -24,7 +24,7 @@ const {
 } = slashTokens;
 const { describeChain } = handoffChainLib;
 
-const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max' };
+const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max', ultra: 'ultra', persistent: 'persistent' };
 
 const PHASE_TEXT = {
   resuming: 'resuming session…',

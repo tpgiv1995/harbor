@@ -157,3 +157,44 @@ test('null/id flapping is ignored and real title changes coalesce to one persist
  for(let i=0;i<1000;i++){observe(A);observe(B);}assert.equal(current,B);assert.equal(queued.length,1);assert.equal(writes,0);queued.shift()();assert.equal(writes,1);
  observe(A);observe(B);queued.shift()();assert.equal(writes,2);
 });
+
+test('a leader overlay with an old empty prompt never accepts a Harbor paste', () => {
+  const {codexBoxState} = require('../../src/main/session-send.js');
+  const screen = '› Ask Codex to do anything\n\nctrl+x   Esc cancel\n[ · Select Transcript                   p · Open Presets';
+  assert.equal(codexBoxState(screen, {text:'example'}), 'noprompt');
+});
+
+test('Codex 0.177 recovery and async question footers own input, including over historical prompts', () => {
+  const {codexBoxState} = require('../../src/main/session-send.js');
+  const {codexWritableComposer} = require('../../src/main/session-send.js');
+  const {awaitingAnswer} = require('../../src/daemon/dormancy.js');
+  for (const footer of [
+    'n start fresh · ← command center · esc other chats',
+    'u unarchive   ←/esc command center   ⌃c/q exit   ⌃t transcript',
+    'r retry   ←/esc command center   ⌃c/q exit   ⌃t transcript',
+    'enter submit   ⌃] skip   ⇧→ main prompt\n  ⇧← next question',
+    'f9 submit   ⌃] skip   option 1/13\n  ⇧→ prev question',
+    '  › 1. Synthetic choice',
+  ]) {
+    const screen='› Ask Codex to do anything\n\n  '+footer;
+    assert.equal(codexBoxState(screen,{text:'example'}),'noprompt',footer);
+    assert.equal(awaitingAnswer(screen,'codex'),true,footer);
+    const recovered=screen+'\n\n› Ask Codex to do anything\n  GPT-6.3-Astra persistent · ~/demo';
+    assert.equal(codexWritableComposer(recovered),true,footer);
+    assert.equal(awaitingAnswer(recovered,'codex'),false,footer);
+  }
+});
+
+test('side and child views cannot receive a root message even with a matching title', () => {
+  const {codexBoxState} = require('../../src/main/session-send.js');
+  const screen='› Ask Codex to do anything\n  Side from main thread · ⌃/ to switch · ⌃c to close';
+  assert.equal(codexBoxState(screen,{text:'example'}),'noprompt');
+  assert.equal(codexBoxState('› Viewing sub-agent — direct input is disabled',{text:'example'}),'noprompt');
+});
+
+test('a modal Vim command footer refuses text until insert mode returns', () => {
+  const {codexBoxState, codexWritableComposer} = require('../../src/main/session-send.js');
+  const base='› Ask Codex to do anything\n\n  GPT-6.3-Astra persistent · ~/demo\n  ← for agents · ? for shortcuts      ';
+  for (const mode of ['NORMAL','REPLACE']) assert.equal(codexBoxState(base+mode,{text:'draft'}),'noprompt');
+  assert.equal(codexWritableComposer(base+'INSERT'),true);
+});

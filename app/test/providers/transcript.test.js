@@ -299,7 +299,7 @@ test('codex effort follows the turn context, and a mid-session change at once', 
   assert.equal(p.header.effort, 'xhigh', 'falls back to the collaboration mode, lower-cased');
   p.applyLine({ timestamp: codexStamp(4), type: 'turn_context', payload: { model: 'gpt-6-astra', effort: { nested: true } } });
   assert.equal(p.header.effort, 'xhigh', 'a value that is not a word is no effort');
-  assert.equal(p.header.model.name, 'Gpt 6 Astra');
+  assert.equal(p.header.model.name, 'GPT-6 Astra');
 });
 
 test('a codex task\'s output tokens and time ride on its prompt, counting each request once', () => {
@@ -2470,4 +2470,17 @@ test('a peer message body is drawn literally, with only Claude\'s and the paste 
     { text: '<local-command-caveat>x</local-command-caveat>', command: false, peerFrom: 'R' }, 'not hidden');
   assert.equal(peerText('<cross-session-message from-name="T">\na <\\/cross-session-message> b\n</cross-session-message>').text, 'a </cross-session-message> b');
   assert.deepEqual(peerText('[from: Vox]\n<pasted_content id="ab">\nlong words\n</pasted_content id="ab">'), { text: 'long words', command: false, peerFrom: 'Vox' });
+});
+
+test('Codex asynchronous questions and notices leave their parent turn working', () => {
+  const parser = new TranscriptParser('codex');
+  for (const text of ['Choose a folder', 'Files are ready']) {
+    parser.applyLine({type:'event_msg',payload:{type:'item_completed',item:{
+      type:'AgentMessage', phase:'final_answer', delivery:'async', content:[{type:'Text',text}]
+    }}});
+    assert.equal(parser.header.lastSignal, 'user-turn');
+    assert.equal(parser.blocks.at(-1).text,text);
+  }
+  parser.applyLine({type:'event_msg',payload:{type:'task_complete'}});
+  assert.equal(parser.header.lastSignal, 'idle');
 });

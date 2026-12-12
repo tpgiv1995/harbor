@@ -1,4 +1,5 @@
 'use strict';
+const { rolloutName, openRollout } = require('./rollout-reader.js');
 
 // Codex/cursor panes get their real session id from evidence, not a guess.
 //
@@ -126,7 +127,7 @@ async function findCodexRollout(sessionId, { home = os.homedir(), codexHome = nu
       for (const day of days) {
         const dir = path.join(root, year, month, day);
         const names = await fsp.readdir(dir).catch(() => []);
-        const name = names.find((item) => item.endsWith(`${sessionId}.jsonl`));
+        const name = rolloutName(names, sessionId);
         if (name) return path.join(dir, name);
       }
     }
@@ -164,7 +165,7 @@ function codexLineage(payload = {}) {
 async function readCodexRolloutMeta(rolloutPath, { history = false } = {}) {
   let handle = null;
   try {
-    handle = await fsp.open(rolloutPath, 'r');
+    handle = await openRollout(rolloutPath);
     const chunks = [];
     let position = 0;
     let sawNewline = false;

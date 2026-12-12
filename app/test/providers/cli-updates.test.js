@@ -1296,3 +1296,97 @@ test('codex 0.167.0 verbatim notes cover the reviewed contracts', () => {
     assert.deepEqual(tagLine('codex', line).flags, [], line);
   }
 });
+
+test('Codex 0.168 through 0.177 release notes identify the Harbor contracts to verify', () => {
+  for (const [expected, line] of [
+    ["models", "Browse model providers under Sessions → Model providers and choose the default for new chats. (#59541, #59722)"],
+    ["models", "Hide unsupported Persistent reasoning options on Bedrock and Vertex AI, and Fast mode on Vertex AI. (#67276)"],
+    ["visibility", "Enable `features.tui_workspace` to view a side conversation beside the main chat. Drag the divider to resize the panes or press `leader z` to zoom the focused pane. (#58992, #59527, #59595)"],
+    ["visibility", "The opt-in terminal workspace supports multiple side-chat tabs. Switch between them with the keyboard or mouse, and reopen saved local side chats after restarting Codex. (#59784, #60152, #60181)"],
+    ["visibility", "Added custom MCP status line selection and authoring through `/statusline` when `tui_extensions_statusline` is enabled. (#61979, #61988, #62037)"],
+    ["visibility", "Follow thread links from search results and transcripts to open saved conversations and nested agents in the terminal. (#62332)"],
+    ["visibility", "Use `PageUp` and `PageDown` to read and submit answer choices that are taller than the terminal’s answer area. (#62209)"],
+    ["visibility", "Custom status lines can align items left, center, or right, or spread them across the terminal width. (#62569, #62637)"],
+    ["visibility", "Review `/diff` beside your chat and open file citations with the entire cited line range highlighted. Supported terminals also preview local Markdown images directly in replies. (#64258, #64211, #64254)"],
+    ["visibility", "Configure Unicode keyboard shortcuts and explore modifier combinations and action labels in the shortcut guide. (#65112, #65176)"],
+    ["visibility", "Search archived chats from the Agents overview, browse their history, and press `R` to restore them. (#65659, #66184, #66360)"],
+    ["visibility", "Compatible terminals can reopen saved local Codex conversations when restoring a pane. (#66383)"],
+    ["visibility", "Switch between conversations, side chats, and Command Center tasks while preserving live output and editor state. (#66555, #66565, #66586, #66599)"],
+    ["visibility", "Use numeric counts such as `3w` and `2dd` in Vim mode, alongside new `P`, `X`, and `S` bindings. (#66562, #66588)"],
+    ["composer", "**Yes, clear context and implement** now hands the full approved plan to the fresh session and keeps the current session open if the handoff fails. (#60763)"],
+    ["composer", "Press `Tab` to complete arguments for supported slash commands. For example, `/mcp lo` completes to `/mcp login`. (#62343)"],
+    ["composer", "Restore Ctrl+C and Ctrl+D on non-ASCII keyboard layouts in supported terminals. (#65162)"],
+    ["composer", "Switching between threads no longer drops parts of streaming replies or sends pending input to the wrong conversation. (#65646, #66239, #66510)"],
+    ["composer", "Preserve plugin mentions when recalling, editing, and resubmitting prompts. (#66559)"],
+    ["runtime", "Attach recordings when using an audio-capable model. Codex skips confirmed rejected recordings on later turns and uses clip duration to keep more short recordings in context. (#59234, #59268)"],
+    ["runtime", "Enable `features.image_generation_animation` to generate or edit animated GIFs with optional frame count and timing controls. (#59073)"],
+    ["runtime", "Idle local MCP servers on Windows leave filesystem I/O available to the rest of Codex. (#59726)"],
+    ["runtime", "Codex warns when `features.multi_agent` is explicitly configured and points to `agents.enabled` for disabling subagent tools. (#59479)"],
+    ["runtime", "The terminal no longer stays busy waiting for MCP servers that a shared app server did not report. (#60280, #60622)"],
+    ["runtime", "Plugin marketplace upgrades can reuse Git objects already on disk, reducing repeat downloads. (#60528)"],
+    ["runtime", "Added experimental support for using identically named MCP servers across environments. (#60905)"],
+    ["runtime", "Fixed MCP OAuth credential races during cancellation, login, and logout. (#60849, #60981)"],
+    ["runtime", "Fixed enterprise MCP sign-in for identity providers that issue ID tokens without refresh tokens. (#62129)"],
+    ["runtime", "Optional stdio MCP servers with cached tool lists now start on their first tool call by default. (#62366)"],
+    ["runtime", "Code Mode now uses gRPC for all host connections. The `code_mode_host_grpc` setting is deprecated. (#62476)"],
+    ["runtime", "Codex shares MCP connections by default and supports older local servers that require `initialize` as their first request. (#62552)"],
+    ["runtime", "Supported synchronous command and MCP tool hooks can set `onFailure` to `block`. A failed `PreToolUse` check then prevents the tool from running. (#62831)"],
+    ["runtime", "Smaller npm packages reduce the download size when installing or updating Codex. (#62643)"],
+    ["runtime", "Remote plugin installs and updates verify the digest and signature of signed archives before extracting files. (#63487, #63489)"],
+    ["runtime", "The CLI now ships with ripgrep 16.0.0 for file searches. (#63811)"],
+    ["runtime", "Legacy MCP servers can connect again when they reject discovery requests over HTTP or stdio. (#65734, #65753, #65754, #65755)"],
+    ["runtime", "Windows plugin installations now handle deeply nested repository paths. (#65786)"],
+    ["runtime", "Improved startup performance by loading configured plugins concurrently and skipping redundant skill discovery. (#66256, #66483)"],
+    ["runtime", "Allow five minutes for loading project instructions, preventing premature timeouts on slow environments. (#66604)"],
+    ["rollout", "Choose Auto, Concise, Detailed, or None for reasoning summaries in new chats under **Sessions** in `/config`. OpenAI models default to Auto in the terminal. (#62904, #62905)"],
+    ["sandbox", "Preserve directories supplied with `--add-dir` when starting local conversations and respect workspace changes made by other clients. (#65084, #65087)"],
+    ["provider-limits", "Codex reports provider errors as soon as they arrive in a response stream and identifies which API spend limit was reached. (#62329, #62356)"],
+    ["provider-limits", "View rate limits reported by custom model providers in `/status`. (#65091)"],
+  ]) assert.ok(tagLine('codex', line).flags.some(f => f.id === expected), line);
+  for (const line of ['Explain how to select WebSocket transport for SSH tunnels', 'Use numeric counts in the benchmark', 'Release notes for external package authors']) {
+    assert.deepEqual(tagLine('codex', line).flags, []);
+  }
+});
+
+test('Codex notes continue past a full page of prereleases', async t => {
+  const fixture = await makeHome();
+  t.after(() => fsp.rm(fixture.root, {recursive:true,force:true}));
+  const other = fakeFetch();
+  const fetchImpl = (url, init) => {
+    if (!String(url).includes('api.github.com')) return other(url, init);
+    const params = new URL(url).searchParams;
+    const releases = params.get('page') === '2' ? CODEX_RELEASES :
+      Array.from({length:Number(params.get('per_page'))}, () => CODEX_RELEASES[0]);
+    return jsonResponse(releases);
+  };
+  const state = await checkerFor(fixture, {fetchImpl}).check();
+  assert.deepEqual(state.providers.codex.notes.sections.map(s => s.version), ['0.153.2','0.153.1']);
+});
+
+test('Codex notes recover published tags missing from the paginated list and skip unpublished tags', async t => {
+  const fixture = await makeHome();
+  t.after(() => fsp.rm(fixture.root, { recursive: true, force: true }));
+  const root = 'https://api.github.com/repos/openai/codex/releases';
+  const retrieved = { tag_name: 'rust-v0.153.0', body: '- Recovered stable release.' };
+  const fetchImpl = fakeFetch({
+    [root + '?per_page=40']: jsonResponse([CODEX_RELEASES[1], CODEX_RELEASES[4]]),
+    [root + '/tags/rust-v0.153.0']: jsonResponse(retrieved),
+    [root + '/tags/rust-v0.153.1']: jsonResponse({}, { ok: false, status: 404 }),
+  });
+  const { providers } = await checkerFor(fixture, { fetchImpl }).check();
+  const { sections } = providers.codex.notes;
+  assert.deepEqual(sections.map(s => s.version), ['0.153.2', '0.153.0']);
+  assert.deepEqual(sections[1].lines, ['Recovered stable release.']);
+});
+
+test('Codex notes retain listed releases and retry incomplete tag lookups', async t => {
+  const fixture = await makeHome();
+  t.after(() => fsp.rm(fixture.root, { recursive: true, force: true }));
+  const root = 'https://api.github.com/repos/openai/codex/releases';
+  const fetchImpl = fakeFetch({
+    [root + '/tags/rust-v0.153.0']: jsonResponse({}, { ok: false, status: 429 }),
+  });
+  const { providers } = await checkerFor(fixture, { fetchImpl }).check();
+  assert.equal(providers.codex.notes.paginated, false);
+  assert.deepEqual(providers.codex.notes.sections.map(s => s.version), ['0.153.2', '0.153.1']);
+});

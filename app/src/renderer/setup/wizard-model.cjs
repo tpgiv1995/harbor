@@ -520,7 +520,7 @@ function validateDefaults(state) {
     const discovered = state.modelRegistry?.[state.defaults.provider];
     const allowed = discovered?.effortsByModel?.[state.defaults.model] || discovered?.efforts
       || (state.defaults.provider === 'codex'
-        ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+        ? ['low', 'medium', 'high', 'xhigh']
         : ['default', ...EFFORT_LEVELS]);
     if (!allowed.includes(state.defaults.effort)) {
       errors.push(err('defaults.effort', 'Pick an effort level this provider supports.'));

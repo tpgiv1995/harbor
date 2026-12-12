@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { providerIdentity, useProfiles, profileStyle, ProfileBadge } from './providers.js';
-import { sessionModelOptions, sessionEffortOptions } from './session-model-options.cjs';
+import { sessionModelOptions, sessionEffortOptions, optionsForPlan, effortLabel } from './session-model-options.cjs';
 import { showPlanChoice } from '../shared/plan-options.cjs';
 import { watchProviderOptions, SESSION_PROVIDER_KEYS } from './provider-options.cjs';
 import { folderLabel as labelFolder } from './folder-label.cjs';
@@ -116,7 +116,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
   const previousProvider = useRef(runningProvider);
   const [account, setAccount] = useState(request.account || defaultProfileId);
   const [model, setModel] = useState(
-    request.model || currentModel(request.header, request.session?.model),
+    request.model || currentModel(request.header, request.session?.model, runningProvider === 'claude' ? 'opus' : 'default'),
   );
   const [effort, setEffort] = useState(
     request.effort || currentEffort(request.header, request.session?.effort) || 'high',
@@ -170,7 +170,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
     setAccount(next.defaultProfile || null);
   }, [provider, options, account]);
 
-  const providerOptions = options?.providers?.[provider];
+  const providerOptions = optionsForPlan(options, provider, account);
   const providerProfiles = options?.profilesByProvider?.[provider]
     || profiles.filter((profile) => (profile.provider || 'claude') === provider);
   // Family aliases always; the pinned dated ids only when asked for. The alias
@@ -180,6 +180,10 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
     providerOptions, provider, showVersions, caps, model,
   }), [providerOptions, provider, showVersions, caps, model]);
   const { levels: effortLevels, effort: selectedEffort } = sessionEffortOptions({ providerOptions, model, effort });
+  useEffect(() => {
+    if ((request.session && request.pane) || provider !== 'codex' || !providerOptions || providerOptions.models.some(row => row.value === model)) return;
+    setModel('default');
+  }, [request.session, request.pane, provider, providerOptions, model]);
   const effortIndex = Math.max(0, effortLevels.indexOf(selectedEffort));
   // Reconfiguring THIS session (switch its model/effort) vs launching a new
   // one. True for ANY existing same-provider Claude session, including one
@@ -194,6 +198,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
     runningProvider,
     sessionId: request.session?.id,
     paneId: request.pane?.paneId,
+    drivable: request.drivable !== false,
   });
   // Harbor is DRIVING this session only when there is a live pane it may type
   // into: a read-only worker, an externally-controlled pane, or an external
@@ -234,13 +239,14 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
         // Switch only what the user actually changed. The parent adopts an
         // outside session (or resumes a dead one) as part of the switch, once.
         const next = pendingSwitch({
+          provider,
           header: request.header,
           launchedModel: request.session?.model,
           launchedEffort: request.session?.effort,
           model,
           effort: selectedEffort,
         });
-        if (next.model || next.effort) await onReconfigure(next);
+        if ((next.model || next.effort) && await onReconfigure(next) === false) throw Error('The session did not accept the change.');
       } else {
         await onStart({ account, provider, model, effort: selectedEffort, folder, sessionId: request.session?.id });
       }
@@ -301,7 +307,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
 
           <section className="cap-sec">
             <div className="cap-sec-h">Model</div>
-            <ModelSelect options={modelOptions} value={model} onChange={setModel} disabled={!providerOptions} />
+            <ModelSelect options={reconfiguring && provider === 'codex' ? modelOptions.filter(row => row.value !== 'default') : modelOptions} value={model} onChange={setModel} disabled={!providerOptions} />
             {provider === 'claude' && caps?.models?.versions?.length ? <button type="button" className="cap-more" onClick={() => setShowVersions((value) => !value)}>{showVersions ? 'Hide pinned versions ▴' : 'Show pinned versions ▾'}</button> : null}
           </section>
 
@@ -314,7 +320,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
               setEffort(effortLevels[Math.min(effortLevels.length - 1, Math.max(0, effortIndex + step))]);
             }}>
               {effortLevels.map((value, index) => (
-                <button type="button" key={value} role="radio" aria-checked={index === effortIndex} tabIndex={index === effortIndex ? 0 : -1} className={index === effortIndex ? 'on' : ''} onClick={() => setEffort(value)}>{value}</button>
+                <button type="button" key={value} role="radio" aria-checked={index === effortIndex} tabIndex={index === effortIndex ? 0 : -1} className={index === effortIndex ? 'on' : ''} onClick={() => setEffort(value)}>{effortLabel(value)}</button>
               ))}
             </div>
             {provider === 'claude' && caps?.effort?.note ? <div className="cap-note">{caps.effort.note}</div> : null}
@@ -353,7 +359,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
             silently launching a second session was a footgun. */}
         <div className="config-folder" title={folder || undefined}>{reconfiguring
           ? 'Changes apply to this session'
-          : request.session?.id && provider === runningProvider && provider !== 'claude'
+          : request.session?.id && provider === runningProvider && ['cursor', 'gemini'].includes(provider)
             ? `${providerIdentity(provider).label} switches model inside its own TUI; this starts a NEW session in ${folderLabel}`
             : `Start in ${folderLabel}`}</div>
         {launchError ? <div className="config-launch-error" role="alert">{launchError}</div> : null}

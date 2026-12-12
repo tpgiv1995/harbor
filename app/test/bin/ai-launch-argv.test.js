@@ -259,7 +259,7 @@ test('codex >= 0.156.0 panes run without the shared server and keep the inline t
     ['0.156.0', ''], ['0.157.0', ''], ['0.158.0', bundledAcks],
     ['0.163.0', ' -c features.cli_daybreak=false' + bundledAcks],
     ['0.167.0', ' -c features.cli_daybreak=false -c check_for_update_on_startup=false -c \'tui.terminal_title=["thread-id"]\'' + bundledAcks],
-    ['1.0.0', ' -c features.cli_daybreak=false -c check_for_update_on_startup=false -c \'tui.terminal_title=["thread-id"]\'' + bundledAcks],
+    ['1.0.0', ' --disable cli_daybreak -c check_for_update_on_startup=false -c \'tui.terminal_title=["thread-id"]\'' + bundledAcks],
   ]) {
     assert.equal(
       argv(['--provider', 'codex', '--model', 'gpt-6-sol', '--effort', 'high'], { HARBOR_CODEX_VERSION: version }),
@@ -769,4 +769,11 @@ test('the installed claude CLI really does accept --session-id at launch', (t) =
   if (claudeBinaryMissing()) return t.skip('claude CLI is not on PATH; this spec verifies --session-id against the real installed binary, not a description of it');
   const help = execFileSync('claude', ['--help'], { encoding: 'utf8' });
   assert.match(help, /--session-id <uuid>/, 'claude --help advertises --session-id');
+});
+
+test('current Codex panes disable Daybreak with the dedicated feature flag', () => {
+  const { codexPaneControls } = require('../../../bin/harbor-bin.cjs');
+  const args = codexPaneControls({ version: [0, 177, 3] });
+  assert.equal(args[args.indexOf('--disable') + 1], 'cli_daybreak');
+  assert(codexPaneControls({ version: [0, 167, 0] }).includes('features.cli_daybreak=false'));
 });

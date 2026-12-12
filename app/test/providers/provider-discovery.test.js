@@ -148,3 +148,18 @@ test('Codex debug models refresh is bounded, home-specific and skipped for match
     await disabled.refresh({ version: 'future', force: true });
   }
 });
+
+test('a newer desktop cache cannot offer models the installed CLI has never advertised', async t => {
+  const home = await fixture(t), codexHome = path.join(home,'.codex');
+  await fs.mkdir(codexHome);
+  await fs.writeFile(path.join(codexHome,'models_cache.json'), JSON.stringify({client_version:'0.177.1', models:[
+    {slug:'gpt-6.3-astra',visibility:'list',supported_reasoning_levels:['persistent']},
+  ]}));
+  const deps={env:{HARBOR_CLI_UPDATES_FILE:path.join(home,'versions.json')},homedir:()=>home};
+  await fs.writeFile(deps.env.HARBOR_CLI_UPDATES_FILE, JSON.stringify({providers:{codex:{installed:'0.167.0'}}}));
+  const options = newSessionOptions({profiles:[]},deps).providers.codex;
+  assert.deepEqual(options.models.map(m=>m.value), ['default']);
+  assert.equal(options.efforts.includes('persistent'),false);
+  await fs.writeFile(deps.env.HARBOR_CLI_UPDATES_FILE, JSON.stringify({providers:{codex:{installed:'0.177.3'}}}));
+  assert.equal(newSessionOptions({profiles:[]},deps).providers.codex.models[1].value,'gpt-6.3-astra');
+});

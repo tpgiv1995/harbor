@@ -21,6 +21,7 @@ const { readSessionBeacon, readOwnerProcessAlive } = require('./session-owner.js
 const { processAliveFromEvidence } = require('../../shared/session-run-state.cjs');
 const { pastTense, progressive } = require('./plain-english.js');
 const { imageStore } = require('./image-store.js');
+const { rolloutName, openRollout, rolloutStat, rolloutStream } = require('./rollout-reader.js');
 const { readCodexInheritedHistory } = require('./codex-inherited-history.js');
 const { UUID_RE: GEMINI_ID_RE, geminiStoreRoot, geminiTranscriptPath, unwrapUserRequest } = require('./gemini-store.js');
 const { readGeminiRows, geminiChosenModel } = require('./gemini-model-catalog.js');
@@ -131,6 +132,7 @@ function modelName(modelId) {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
+    .replace(/^Gpt (?=\d)/, 'GPT-')
     // Split version segments read as a version, not two numbers: "Opus 4 5"
     // becomes "Opus 4.5", and "Fable 5 1" becomes "Fable 5.1".
     .replace(/(\d) (\d)/, '$1.$2');
@@ -378,7 +380,7 @@ async function findProviderTranscript({ provider, sessionId, cwd, home = os.home
       for (const day of days.sort().reverse()) {
         const dir = path.join(root, year, month, day);
         const names = await fsp.readdir(dir).catch(() => []);
-        const name = names.find((item) => item.endsWith(`${sessionId}.jsonl`));
+        const name = rolloutName(names, sessionId);
         if (name) return path.join(dir, name);
       }
     }
@@ -405,7 +407,7 @@ const TAIL_SIGNAL_MAX_BYTES = 16 * 1024 * 1024;
 const TAIL_RECORDS_MAX_BYTES = 64 * 1024 * 1024;
 
 async function readTailLines(filePath, { minLines = 1, startBytes = MAX_INITIAL_BYTES, maxBytes = TAIL_RECORDS_MAX_BYTES } = {}) {
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await openRollout(filePath);
   try {
     const { size } = await handle.stat();
     let span = Math.min(size, startBytes, maxBytes);
@@ -1958,6 +1960,7 @@ class TranscriptParser {
     if (obj.type === 'event_msg' && payload.type === 'thread_settings_applied') {
       // A mid-session change (`/model --reasoning=max`) lands here at once; the
       // next turn_context only repeats it when the next task starts.
+      if (payload.thread_settings?.model) this.header.model = modelDisplay(payload.thread_settings.model);
       const effort = codexEffort(payload.thread_settings?.reasoning_effort);
       if (effort) this.header.effort = effort;
     } else if (obj.type === 'event_msg' && payload.type === 'token_count') {
@@ -1996,7 +1999,7 @@ class TranscriptParser {
           // Codex narrates mid-turn ("phase": "commentary"); only its final
           // answer ends the turn (2026-10-29: 13 of 15 messages in one real
           // session were commentary, so the window read idle while it worked).
-          this.header.lastSignal = user ? 'user-turn' : (item.phase === 'commentary' ? 'user-turn' : 'idle');
+          this.header.lastSignal = user ? 'user-turn' : (item.phase === 'commentary' || item.delivery === 'async' ? 'user-turn' : 'idle');
         }
       } else if (item.type === 'CommandExecution' && this.codexCodeMode) {
         // ONE ROW PER COMMAND (2026-10-29, Pat: "cant see any agent work").
@@ -2221,7 +2224,7 @@ class LineBuffer {
 // available without parsing every old text/tool event.
 async function readPrefixImageBlocks(filePath, endOffset, provider = 'claude') {
   if (endOffset <= 0) return [];
-  const stream = fs.createReadStream(filePath, { start: 0, end: endOffset - 1, encoding: 'utf8' });
+  const stream = rolloutStream(filePath, { start: 0, end: endOffset - 1, encoding: 'utf8' });
   const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
   const images = [];
   for await (const line of lines) {
@@ -2342,7 +2345,7 @@ async function advancePrefixScan(state, filePath, from, to) {
   prefixScanStats.scans += 1;
   prefixScanStats.bytesStreamed += to - from;
   const { provider, conversation, order, source, images } = state;
-  const stream = fs.createReadStream(filePath, { start: from, end: to - 1, encoding: 'utf8' });
+  const stream = rolloutStream(filePath, { start: from, end: to - 1, encoding: 'utf8' });
   const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
   for await (const line of lines) {
     state.lineNo += 1;
@@ -2533,7 +2536,7 @@ async function buildPrefixSeed(key, filePath, endOffset, provider, maxUserBlocks
   let fileMtimeMs = -1;
   if (useCache) {
     try {
-      handle = await fsp.open(filePath, 'r');
+      handle = await openRollout(filePath);
       const stat = await handle.stat();
       identity = stat.ino ? `${stat.dev}:${stat.ino}` : '';
       fileSize = stat.size;
@@ -2648,7 +2651,7 @@ const OPENING_CHUNK_BYTES = 256 * 1024;
 async function initialTailOffset(filePath, size) {
   let end = Math.max(0, size - MAX_INITIAL_BYTES);
   if (!end) return 0;
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await openRollout(filePath);
   try {
     while (end > 0) {
       const start = Math.max(0, end - 64 * 1024);
@@ -2663,7 +2666,7 @@ async function initialTailOffset(filePath, size) {
 }
 
 async function readOpeningBlock(filePath, provider = 'claude', limitBytes = OPENING_SCAN_BYTES) {
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await openRollout(filePath);
   const parser = new TranscriptParser(provider);
   let carry = Buffer.alloc(0);
   let position = 0;
@@ -2718,7 +2721,7 @@ async function readOpeningBlock(filePath, provider = 'claude', limitBytes = OPEN
 async function readChunkEndingAt(filePath, provider, endOffset, chunkSize) {
   const start = Math.max(0, endOffset - chunkSize);
   if (start >= endOffset) return { blocks: [], reachedStart: true };
-  const handle = await fsp.open(filePath, 'r');
+  const handle = await openRollout(filePath);
   let buffer;
   try {
     buffer = Buffer.alloc(endOffset - start);
@@ -3114,7 +3117,22 @@ function createTranscriptProvider(options = {}) {
   const readNew = async (entry) => {
     let handle;
     try {
-      handle = await fsp.open(entry.path, 'r');
+      // Resume materializes the archive as its plain sibling; keep the same logical offset.
+      const original = entry.path;
+      if (original.endsWith('.jsonl.zst')) {
+        const plain = original.slice(0, -4);
+        if (await fsp.access(plain).then(() => true, () => false)) entry.path = plain;
+      }
+      try {
+        handle = await openRollout(entry.path);
+      } catch (error) {
+        if (entry.provider !== 'codex' || error.code !== 'ENOENT' || !entry.path.endsWith('.jsonl')) throw error;
+        const archive = entry.path + '.zst';
+        await fsp.access(archive);
+        entry.path = archive;
+        handle = await openRollout(archive);
+      }
+      if (original !== entry.path && open.get(entry.sessionId) === entry) armWatch(entry);
       const stat = await handle.stat();
       entry.lastMtimeMs = stat.mtimeMs;
       if (stat.size < entry.offset) {
@@ -3542,7 +3560,7 @@ function createTranscriptProvider(options = {}) {
       if (Number.isFinite(w) && w >= 50_000 && w <= 5_000_000) entry.parser.setLearnedWindow(w);
     } catch { /* nothing learned yet */ }
     try {
-      const stat = await fsp.stat(entry.path);
+      const stat = await rolloutStat(entry.path);
       if (stat.size > MAX_INITIAL_BYTES) {
         entry.offset = await initialTailOffset(entry.path, stat.size);
         entry.tailStartOffset = entry.offset;

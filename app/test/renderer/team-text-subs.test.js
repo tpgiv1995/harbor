@@ -74,3 +74,10 @@ test('a pinned moment read at its own time keeps the counts it was pinned with',
   assert.equal(subCountText(shown, pinnedMs), '2 sub-workers, 1 running');
   assert.equal(subStatus(shown[0], pinnedMs).text, 'Working');
 });
+
+test('the team chart names all seven Astra effort steps', () => {
+  const {effortStep} = require('../../src/renderer/orchestration/team-text.cjs');
+  assert.equal(effortStep('ultra'),6);
+  assert.equal(effortStep('persistent'),7);
+  assert.equal(effortStep('unknown'),null);
+});

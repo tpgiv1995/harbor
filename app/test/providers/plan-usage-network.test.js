@@ -671,3 +671,15 @@ test('plan-usage-network keeps both Cursor pools in the last good reading', asyn
   assert.deepEqual(plan(lost, 'cursor').lastGood, { monthlyPct: 8.17, at: new Date(NOW).toISOString(), autoPct: 0.51, apiPct: 100, resetsAt: Number(end) / 1000 });
   f.clean(lost);
 });
+
+test('plan-usage-network names a Cursor sign-in that a newer build moved into the OS secret store', async (t) => {
+  const f = fixture(t);
+  // 2026.11.22 and 2026.12.10 leave this marker in auth.json and keep the sign-in in auth.dpapi.
+  f.put('AppData/Roaming/Cursor/auth.json', { storedIn: 'os-secret-store' });
+  const row = plan(await f.provider().getPlans(), 'cursor');
+  assert.equal(row.signedOut, true);
+  assert.equal(row.unavailable, true);
+  assert.match(row.reason, /secret store/);
+  assert.match(row.reason, /AGENT_CLI_CREDENTIAL_STORE=file/);
+  assert.equal(f.calls.length, 0, 'no endpoint is asked about a sign-in Harbor cannot read');
+});

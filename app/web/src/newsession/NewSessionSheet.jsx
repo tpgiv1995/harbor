@@ -2,7 +2,7 @@ import React, {
   useCallback, useEffect, useMemo, useState,
 } from 'react';
 import { CONNECTION } from '../rpc/client.js';
-import { sessionEffortOptions } from '../../../src/renderer/session-model-options.cjs';
+import { sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
 import './newsession.css';
 import { providerPlans, selectedPlan, showPlanChoice } from '../../../src/shared/plan-options.cjs';
 import { folderLabel, groupFolderCandidates } from '../../../src/shared/project-root.cjs';
@@ -116,7 +116,7 @@ export function NewSessionSheet({
     () => Object.keys(options?.providers || {}),
     [options],
   );
-  const providerOptions = options?.providers?.[provider];
+  const providerOptions = optionsForPlan(options, provider, account);
   const modelOptions = providerOptions?.models || [];
   const { levels: effortLevels, effort: selectedEffort } = sessionEffortOptions({ providerOptions, model, effort });
   const profileOptions = providerPlans(options, provider);
@@ -449,7 +449,7 @@ export function NewSessionSheet({
                     className={`newsession-effort${selectedEffort === level ? ' on' : ''}`}
                     onClick={() => setEffort(level)}
                   >
-                    {level}
+                    {effortLabel(level)}
                   </button>
                 ))}
               </div>

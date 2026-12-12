@@ -416,7 +416,7 @@ test('bash double-quote escapes and literal single quotes link Windows cwd', () 
 test('astra-run reads as its default model, an ASTRA_MODEL prefix, or an explicit --model', () => {
   const { dispatchFor } = require('../../src/main/providers/delegations.js');
   const model = (command) => dispatchFor({ command }, 'C:/dev/project').model;
-  assert.equal(model('node C:/tools/astra-run/astra-run.mjs --cd "C:\\dev\\project" "Review"'), 'gpt-6.2-astra');
+  assert.equal(model('node C:/tools/astra-run/astra-run.mjs --cd "C:\\dev\\project" "Review"'), 'gpt-6.3-astra');
   assert.equal(model('ASTRA_MODEL=gpt-6.2-sol node C:/tools/astra-run/astra-run.mjs "Review"'), 'gpt-6.2-sol');
   assert.equal(model('ASTRA_MODEL=gpt-6.2-sol node C:/tools/astra-run/astra-run.mjs --model gpt-6.1-terra "Review"'), 'gpt-6.1-terra');
   assert.equal(model('codex exec "Review"'), null);

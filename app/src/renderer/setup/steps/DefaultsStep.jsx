@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import model from '../wizard-model.cjs';
 import { Field, Segmented, errorFor } from './controls.jsx';
 import { watchProviderOptions } from '../../provider-options.cjs';
-import { sessionModelOptions, sessionEffortOptions } from '../../session-model-options.cjs';
+import { sessionModelOptions, sessionEffortOptions, effortLabel } from '../../session-model-options.cjs';
 
 // Step 7. New-session defaults, then the review.
 //
@@ -142,7 +142,7 @@ export function DefaultsStep({ state, patch, baseConfig, errors, showErrors, onP
           <Field label="Effort" error={errorFor(shown, 'defaults.effort')}>
             <Segmented
               name="Default effort"
-              options={efforts}
+              options={efforts.map(value => ({ value, label: effortLabel(value) }))}
               value={state.defaults.effort}
               onChange={(value) => set({ effort: value })}
             />
