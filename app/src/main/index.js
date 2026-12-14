@@ -74,6 +74,7 @@ const {
   parseSecondInstanceArgs,
   buildSecondInstancePayload,
 } = require('./lifecycle.js');
+const { createControlIntents, isControlIntent } = require('./control-intent.js');
 const { createNotifier } = require('./notify.js');
 const { canReceivePush, planRendererRecovery } = require('./renderer-recovery.js');
 const { createBootRecovery } = require('./boot-recovery.js');
@@ -355,6 +356,7 @@ let systemMemory = null; // the commit meter (providers/system-memory.js)
 let askInbox = null; // questions arriving through bin/harbor-ask-hook (providers/ask-inbox.js)
 let sessionStorePolicy = null;
 let pendingNewSessionIntent = null;
+const controlIntents = createControlIntents(); // queues until bound to the send engine
 
 function setAppBadgeCount(count) {
   // On Windows the taskbar badge IS the overlay icon the renderer draws
@@ -385,7 +387,9 @@ function setAppBadgeCount(count) {
 // caller-minted id at launch, so its fresh pane opens on that real id. Codex
 // cannot receive an id at launch, so it still opens on a provisional pane key
 // and upgrades when the first message materializes its rollout.
-async function launchNewSession({ account, cwd, provider = 'claude', model, effort = 'default', command = null, prompt = null, stageSlot }) {
+async function launchNewSession({
+  account, cwd, provider = 'claude', model, effort = 'default', command = null, prompt = null, stageSlot, onRevealed = null,
+}) {
   // A Gemini profile may name its own profile root (agy keeps its store under
   // <root>\.gemini); its new conversation is looked for there, never in the
   // default profile.
@@ -431,6 +435,7 @@ async function launchNewSession({ account, cwd, provider = 'claude', model, effo
       // command materialized the transcript, the window's id upgraded from
       // pane:<id> to the real session id, and his draft was keyed to the old one.
       // Nothing here should ever write into a session Pat is already typing into.
+      let commandError = null;
       if (command) {
         try {
           const ready = await sessionSend.waitForClaudeReady(fresh.paneId);
@@ -438,15 +443,19 @@ async function launchNewSession({ account, cwd, provider = 'claude', model, effo
           const sent = await sessionSend.send({ sessionId, text: command, pane: fresh, provider });
           if (!sent?.ok) throw new Error(sent?.reason || `could not send ${command}`);
         } catch (error) {
+          commandError = error;
           sendToRenderer('send:status', {
             sessionId, phase: 'error', detail: `Preset command failed: ${error.message}`,
           });
         }
       }
+      onRevealed?.({ sessionId, paneId: fresh.paneId, error: commandError });
     },
     refreshHistory: () => sidebarBridge?.refreshHistory?.() || Promise.resolve(),
-  }).catch((error) => {
+  }).then(() => onRevealed?.({ error: new Error('the new pane did not appear') }), (error) => {
+    // (onRevealed keeps its first answer: a pane that was revealed already said so.)
     console.error('new-session window reveal failed:', error.message);
+    onRevealed?.({ error });
   });
   return result;
 }
@@ -2373,7 +2382,8 @@ if (!e2eMode && !gotSingleInstanceLock) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
     }
-    if (parsed.action === 'new-session') {
+    if (isControlIntent(parsed)) controlIntents.handle(parsed); // strict: never the default-profile fallback
+    else if (parsed.action === 'new-session') {
       const intent = { account: configuredProfileId(parsed.home), cwd: parsed.cwd };
       if (launchActions) runNewSessionIntent(intent);
       else pendingNewSessionIntent = intent; // chord landed during startup
@@ -2839,6 +2849,15 @@ app.whenReady().then(async () => {
   });
   sessionSend.emitter.on('status', (payload) => {
     sendToRenderer('send:status', payload);
+  });
+  controlIntents.bind({
+    profiles: () => harborConfig?.profiles || [],
+    newSessionOptions: () => (harborConfig ? newSessionOptions(harborConfig) : null),
+    launchNewSession,
+    listPanes: async () => { const res = await sendClient.snapshot(); return (res?.snapshot || res || {}).panes || []; },
+    isDelegated: (id) => sidebarBridge.isDelegated(id),
+    send: (payload) => sessionSend.send(payload),
+    log: (message) => lifecycle.note('control-intent', { message }),
   });
   const takeoverOwner = createTakeoverOwner({
     ownerProbe: sessionOwnerProbe,
@@ -3386,7 +3405,8 @@ app.whenReady().then(async () => {
 
   // Cold-start chord (R10): when Ctrl/Alt+Copilot LAUNCHES the app (no prior
   // instance to forward to), our own argv carries the intent; act on it now.
-  if (!e2eMode && secondInstancePayload?.action === 'new-session') {
+  if (!e2eMode && isControlIntent(secondInstancePayload)) controlIntents.handle(secondInstancePayload);
+  else if (!e2eMode && secondInstancePayload?.action === 'new-session') {
     runNewSessionIntent({
       account: configuredProfileId(secondInstancePayload.home),
       cwd: secondInstancePayload.cwd,
