@@ -196,3 +196,33 @@ test('the periodic heartbeat never writes synchronously, and a stopped inbox lea
   assert.equal(fs.existsSync(proto.heartbeatPath(dir)), false, 'a beat landing after stop() is removed again');
   assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), [], 'no temporary files are left');
 });
+
+test('the poll and the folder watcher never list the folder synchronously, and still pick up a request', async () => {
+  // 2026-12-19: this listing ran every second on the main thread of BOTH
+  // Harbor processes, and the folder is the one NTFS holds while it flushes a
+  // full journal (the heartbeat is replaced in it every 5 s). The phone server
+  // froze 5-27 s at those moments, mostly with no phone connected. After the
+  // first (synchronous) scan in start(), a synchronous listing throws.
+  const dir = tmpDir();
+  const inbox = createAskInbox({ dir, ownsSession: (id) => (id === 'sess-async' ? { paneId: 'pane-a', workspaceId: null } : null), pollMs: 25, heartbeatMs: 3_600_000 });
+  const realReaddirSync = fs.readdirSync;
+  let syncListings = 0;
+  try {
+    inbox.start();
+    fs.readdirSync = (...args) => {
+      if (String(args[0]) === dir) { syncListings += 1; throw new Error('synchronous listing of the asks folder'); }
+      return realReaddirSync(...args);
+    };
+    request(dir, 'toolu_async', 'sess-async');
+    const deadline = Date.now() + 3000;
+    while (!inbox.list().length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+    await inbox.settle();
+    assert.equal(syncListings, 0, 'no poll or watcher scan listed the folder synchronously');
+    assert.equal(inbox.list()[0]?.id, 'toolu_async', 'the background listing still found and claimed the request');
+    assert.ok(fs.existsSync(proto.filesFor(dir, 'toolu_async').claim), 'claimed');
+  } finally {
+    fs.readdirSync = realReaddirSync;
+    inbox.stop();
+  }
+  await inbox.settle();
+});

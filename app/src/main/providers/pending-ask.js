@@ -80,6 +80,48 @@ function continuityMarks(handle, completeTo) {
   return { identity, head: head.toString('latin1'), before: before.toString('latin1') };
 }
 
+// The same two reads through fs.promises, for callers on a main thread
+// (2026-12-19). A synchronous open or stat of a transcript Claude is extending
+// waits for the writer's lock, and on Pat's C: that lock is held for 5 to 27 s
+// whenever NTFS flushes a full journal or a shadow copy holds writes
+// (docs/claude/performance.md, 2026-12-06). The phone polls this every 700 ms
+// per open window, so the phone server's main thread sat in it, and every
+// phone's link dropped with it. A blocked read here parks a pool thread instead.
+async function readTailInfoAsync(filePath, bytes) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - bytes);
+    const length = size - start;
+    if (length <= 0) return { text: '', completeTo: size };
+    const buffer = Buffer.alloc(length);
+    const { bytesRead: got } = await handle.read(buffer, 0, length, start);
+    const view = got < length ? buffer.subarray(0, got) : buffer;
+    const lastNewline = view.lastIndexOf(0x0a);
+    const text = view.toString('utf8');
+    const completeTo = lastNewline >= 0 ? start + lastNewline + 1 : start;
+    return {
+      text: start > 0 ? text.slice(text.indexOf('\n') + 1) : text,
+      completeTo,
+      marks: await continuityMarksAsync(handle, completeTo),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function continuityMarksAsync(handle, completeTo) {
+  const { dev, ino } = await handle.stat({ bigint: true });
+  const identity = `${dev}:${ino}`;
+  const headLength = Math.min(MARK_BYTES, completeTo);
+  const head = Buffer.alloc(headLength);
+  if (headLength) await handle.read(head, 0, headLength, 0);
+  const beforeLength = Math.min(MARK_BYTES, completeTo);
+  const before = Buffer.alloc(beforeLength);
+  if (beforeLength) await handle.read(before, 0, beforeLength, completeTo - beforeLength);
+  return { identity, head: head.toString('latin1'), before: before.toString('latin1') };
+}
+
 const ASK_NEEDLE = Buffer.from('"AskUserQuestion"');
 
 // The complete lines appended since `from`: whether any of them names an
@@ -109,6 +151,29 @@ function readAppendedInfo(filePath, from, cap, marks = null) {
   }
 }
 
+async function readAppendedInfoAsync(filePath, from, cap, marks = null) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const { size } = await handle.stat();
+    const length = size - from;
+    if (length < 0 || length > cap) return null;
+    if (marks) {
+      const now = await continuityMarksAsync(handle, from);
+      if (now.identity !== marks.identity || now.head !== marks.head || now.before !== marks.before) return null;
+    }
+    if (length === 0) return { mentionsAsk: false, completeTo: from, marks };
+    const buffer = Buffer.alloc(length);
+    const { bytesRead: got } = await handle.read(buffer, 0, length, from);
+    const lastNewline = buffer.subarray(0, got).lastIndexOf(0x0a);
+    if (lastNewline < 0) return { mentionsAsk: false, completeTo: from, marks };
+    const complete = buffer.subarray(0, lastNewline + 1);
+    const completeTo = from + lastNewline + 1;
+    return { mentionsAsk: complete.indexOf(ASK_NEEDLE) >= 0, completeTo, marks: await continuityMarksAsync(handle, completeTo) };
+  } finally {
+    await handle.close();
+  }
+}
+
 function createPendingAskReader(options = {}) {
   const tailBytes = options.tailBytes ?? TAIL_BYTES;
   // An injected readTail returns text only, so its reads cannot be continued
@@ -123,7 +188,16 @@ function createPendingAskReader(options = {}) {
     const info = fs.statSync(p, { bigint: true });
     return { size: Number(info.size), mtimeMs: String(info.mtimeNs), identity: `${info.dev}:${info.ino}` };
   });
+  // The awaited twins. An injected sync reader stands in for its twin, so a
+  // test that injects `stat` or `readTail` sees the same reads either way.
+  const statAsync = options.statAsync ?? (options.stat ? async (p) => stat(p) : async (p) => {
+    const info = await fs.promises.stat(p, { bigint: true });
+    return { size: Number(info.size), mtimeMs: String(info.mtimeNs), identity: `${info.dev}:${info.ino}` };
+  });
+  const readTailAsync = options.readTailAsync ?? (options.readTail ? async (p, bytes) => readTail(p, bytes) : readTailInfoAsync);
+  const readAppendedAsync = options.readAppendedAsync ?? (options.readAppended ? async (...args) => readAppended(...args) : readAppendedInfoAsync);
   const cache = new Map(); // path -> { size, mtimeMs, ask, completeTo, marks }
+  const inFlight = new Map(); // path -> the read every concurrent caller shares
 
   const parse = (text) => {
     // One pass, newest-last: remember every AskUserQuestion and every answered
@@ -196,7 +270,42 @@ function createPendingAskReader(options = {}) {
     }
   };
 
-  return { read, forget: (filePath) => cache.delete(filePath) };
+  // `read` without holding the caller's thread: the same decisions on the same
+  // cache, every file operation awaited. Callers on a main thread (the phone
+  // server's and the desktop's question polls) use this one. One read per file
+  // at a time: polls that arrive while it runs share its answer, so a file held
+  // by NTFS parks one pool thread, not one per poll.
+  const readAsync = (filePath) => {
+    if (!filePath) return Promise.resolve(null);
+    const running = inFlight.get(filePath);
+    if (running) return running;
+    const pending = (async () => {
+      try {
+        const info = await statAsync(filePath);
+        const hit = cache.get(filePath);
+        if (hit && hit.size === info.size && hit.mtimeMs === info.mtimeMs && hit.identity === info.identity) return hit.ask;
+        if (hit && !hit.ask && hit.completeTo != null && hit.marks && info.size > hit.size && info.size >= hit.completeTo) {
+          const appended = await readAppendedAsync(filePath, hit.completeTo, tailBytes, hit.marks);
+          if (appended && !appended.mentionsAsk) {
+            cache.set(filePath, { size: info.size, mtimeMs: info.mtimeMs, identity: info.identity, ask: null, completeTo: appended.completeTo, marks: appended.marks });
+            return null;
+          }
+        }
+        const tail = await readTailAsync(filePath, tailBytes);
+        const ask = parse(tail.text);
+        cache.set(filePath, { size: info.size, mtimeMs: info.mtimeMs, identity: info.identity, ask, completeTo: tail.completeTo, marks: tail.marks });
+        return ask;
+      } catch {
+        return null;
+      }
+    })();
+    inFlight.set(filePath, pending);
+    // Never rejects (the catch above), so this cleanup cannot go unhandled.
+    pending.then(() => { if (inFlight.get(filePath) === pending) inFlight.delete(filePath); });
+    return pending;
+  };
+
+  return { read, readAsync, forget: (filePath) => cache.delete(filePath) };
 }
 
-module.exports = { createPendingAskReader, TAIL_BYTES, readTailInfo, readAppendedInfo };
+module.exports = { createPendingAskReader, TAIL_BYTES, readTailInfo, readAppendedInfo, readTailInfoAsync, readAppendedInfoAsync };

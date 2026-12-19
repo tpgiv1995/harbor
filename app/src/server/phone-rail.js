@@ -106,21 +106,55 @@ function withContext(session, contextPct) {
 // Reads the statusline tee for one session. Small JSON files, a handful of
 // live sessions per projection, cached for a few seconds so a burst of pushes
 // does not re-read them.
-function createContextReader(contextDir, { ttlMs = 5000, now = () => Date.now() } = {}) {
+//
+// NEVER A SYNCHRONOUS READ (2026-12-19). The projection runs on the server's
+// main thread every 2 s while any session is live, and every live session's
+// statusline rewrites its tee file every few seconds: the "file replaced over
+// and over" whose folder NTFS holds for 5 to 27 s while it flushes a full
+// journal (docs/claude/performance.md, 2026-12-06). A readFileSync there froze
+// the phone server and dropped every phone with it. So a lookup answers from
+// the cache at once and a stale entry is refreshed in the background, one file
+// at a time; the next push carries the new number. `settle()` waits for the
+// refreshes queued so far (tests).
+function createContextReader(contextDir, {
+  ttlMs = 5000,
+  now = () => Date.now(),
+  readFile = (file) => fs.promises.readFile(file, 'utf8'),
+} = {}) {
   const cache = new Map();
-  return (sessionId) => {
+  const wanted = new Set();
+  let pumping = null;
+  const pump = () => {
+    if (pumping) return pumping;
+    pumping = (async () => {
+      while (wanted.size) {
+        const sessionId = wanted.values().next().value;
+        wanted.delete(sessionId);
+        let pct = null;
+        try {
+          const raw = JSON.parse(await readFile(path.join(contextDir, `${sessionId}.json`)));
+          const value = raw?.used_percentage ?? raw?.context_window?.used_percentage;
+          if (Number.isFinite(value)) pct = Math.max(0, Math.min(100, Math.round(value)));
+        } catch { pct = null; }
+        cache.set(sessionId, { pct, at: now() });
+      }
+    })().finally(() => {
+      pumping = null;
+      if (wanted.size) pump();
+    });
+    return pumping;
+  };
+  const reader = (sessionId) => {
     if (!contextDir || !sessionId || /[\\/]/.test(sessionId)) return null;
     const hit = cache.get(sessionId);
-    if (hit && now() - hit.at < ttlMs) return hit.pct;
-    let pct = null;
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(contextDir, `${sessionId}.json`), 'utf8'));
-      const value = raw?.used_percentage ?? raw?.context_window?.used_percentage;
-      if (Number.isFinite(value)) pct = Math.max(0, Math.min(100, Math.round(value)));
-    } catch { pct = null; }
-    cache.set(sessionId, { pct, at: now() });
-    return pct;
+    if (!hit || now() - hit.at >= ttlMs) {
+      wanted.add(sessionId);
+      pump();
+    }
+    return hit ? hit.pct : null;
   };
+  reader.settle = async () => { while (pumping) await pumping; };
+  return reader;
 }
 
 module.exports = { projectRail, createContextReader, DEFAULT_DAYS, SEARCH_LIMIT };

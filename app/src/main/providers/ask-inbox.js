@@ -117,6 +117,33 @@ function createAskInbox(options = {}) {
     if (closed) return;
     let names;
     try { names = fs.readdirSync(dir); } catch { return; }
+    scanNames(names);
+  }
+
+  // The poll and the folder watcher list the folder WITHOUT BLOCKING
+  // (2026-12-19). This listing runs every second in every Harbor process (the
+  // desktop and the phone server both keep an inbox), and the folder is the one
+  // whose heartbeat the desktop replaces every 5 s and whose request files every
+  // hook creates and deletes: the shape NTFS holds for 5 to 27 s while it
+  // flushes a full journal (docs/claude/performance.md, 2026-12-06). Both
+  // processes froze together at those moments, the phone server most often with
+  // no phone connected, when this listing was nearly all its main thread did.
+  // One listing in flight; a change that lands during it asks for one more.
+  let listing = null;
+  let listAgain = false;
+  function scanSoon() {
+    if (closed) return;
+    if (listing) { listAgain = true; return; }
+    listing = fs.promises.readdir(dir)
+      .then((names) => { if (!closed) scanNames(names); }, () => { /* folder gone; the next poll retries */ })
+      .catch((error) => log(`ask-inbox: scan failed: ${error?.message || error}`))
+      .finally(() => {
+        listing = null;
+        if (listAgain && !closed) { listAgain = false; scanSoon(); }
+      });
+  }
+
+  function scanNames(names) {
     const seen = new Set();
     let changed = false;
     for (const name of names) {
@@ -303,10 +330,10 @@ function createAskInbox(options = {}) {
       heartbeatTimer.unref?.();
     }
     try {
-      watcher = watchPath(dir, () => scan());
+      watcher = watchPath(dir, () => scanSoon());
       watcher.on('error', () => { /* the poll covers a watcher that dies */ });
     } catch { watcher = null; }
-    pollTimer = setInterval(scan, pollMs);
+    pollTimer = setInterval(scanSoon, pollMs);
     pollTimer.unref?.();
     scan();
   }
@@ -326,7 +353,9 @@ function createAskInbox(options = {}) {
     }
   }
 
-  return { emitter, dir, start, stop, scan, list, answer, decline, normalizeQuestions };
+  // `settle()` waits for a background listing to finish (tests).
+  const settle = async () => { while (listing) await listing; };
+  return { emitter, dir, start, stop, scan, scanSoon, settle, list, answer, decline, normalizeQuestions };
 }
 
 module.exports = { createAskInbox, normalizeQuestions };

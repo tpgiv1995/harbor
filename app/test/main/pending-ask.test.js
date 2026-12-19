@@ -295,3 +295,69 @@ test('a same-size, same-mtime file swapped in is read again', () => {
   assert.equal(fs.statSync(file).size, Buffer.byteLength(`${filler}\n`));
   assert.equal(reader.read(file)?.toolId, 'same-stamp');
 });
+
+// 2026-12-19: the phone server polled read() every 700 ms per open window on
+// its main thread, and a synchronous open or stat of a transcript Claude is
+// extending waits out the writer's lock (5 to 27 s while NTFS flushes a full
+// journal or a shadow copy holds writes). readAsync is the same reader, awaited.
+const SYNC_CALLS = ['openSync', 'readSync', 'fstatSync', 'statSync', 'readFileSync', 'closeSync'];
+async function withoutSyncFs(fn) {
+  const real = {};
+  const calls = [];
+  for (const name of SYNC_CALLS) {
+    real[name] = fs[name];
+    fs[name] = (...args) => { calls.push(name); throw new Error(`synchronous ${name}`); };
+  }
+  try { return { value: await fn(), calls }; } finally { Object.assign(fs, real); }
+}
+
+test('readAsync answers exactly what read answers, through a busy session and a replacement', async () => {
+  const file = writeTranscript([chatter(0)]);
+  const sync = createPendingAskReader();
+  const awaited = createPendingAskReader();
+  const both = async (label) => {
+    const want = sync.read(file);
+    const { value: got, calls } = await withoutSyncFs(() => awaited.readAsync(file));
+    assert.deepEqual(calls, [], `${label}: no synchronous file call`);
+    assert.deepEqual(got, want, label);
+    return got;
+  };
+  assert.equal(await both('a session with no question'), null);
+  fs.appendFileSync(file, JSON.stringify(chatter(1)) + '\n');
+  assert.equal(await both('chatter appended'), null);
+  const line = JSON.stringify(assistantAsk('toolu_async', QUESTIONS)) + '\n';
+  const cut = line.indexOf('AskUserQuestion') + 4;
+  fs.appendFileSync(file, line.slice(0, cut));
+  assert.equal(await both('a half-written question'), null);
+  fs.appendFileSync(file, line.slice(cut));
+  assert.equal((await both('the question completes'))?.toolId, 'toolu_async');
+  assert.equal((await both('an unchanged file'))?.toolId, 'toolu_async');
+  fs.appendFileSync(file, JSON.stringify(toolResult('toolu_async')) + '\n');
+  assert.equal(await both('answered'), null);
+  await new Promise((r) => setTimeout(r, 12));
+  const replacement = [
+    { type: 'user', message: { role: 'user', content: 'a different session' } },
+    assistantAsk('ask-replaced', QUESTIONS),
+    chatter(10), chatter(11), chatter(12), chatter(13), chatter(14),
+  ];
+  fs.writeFileSync(file, replacement.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.equal((await both('a larger replacement'))?.toolId, 'ask-replaced');
+  assert.equal(await createPendingAskReader().readAsync(path.join(path.dirname(file), 'missing.jsonl')), null, 'a missing file is null, never a throw');
+});
+
+test('polls that arrive while a readAsync runs share it', async () => {
+  const file = writeTranscript([assistantAsk('toolu_shared', QUESTIONS)]);
+  let stats = 0;
+  const reader = createPendingAskReader({
+    statAsync: async (p) => {
+      stats += 1;
+      const info = await fs.promises.stat(p, { bigint: true });
+      return { size: Number(info.size), mtimeMs: String(info.mtimeNs), identity: `${info.dev}:${info.ino}` };
+    },
+  });
+  const answers = await Promise.all([1, 2, 3, 4, 5].map(() => reader.readAsync(file)));
+  assert.equal(stats, 1, 'five concurrent polls cost one read');
+  assert.ok(answers.every((a) => a?.toolId === 'toolu_shared'));
+  assert.equal((await reader.readAsync(file))?.toolId, 'toolu_shared');
+  assert.equal(stats, 2, 'a poll after it settled reads again');
+});

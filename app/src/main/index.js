@@ -334,7 +334,7 @@ const askTranscript = createAskTranscriptResolver({
 async function liveAskFor(sessionId) {
   const transcriptPath = await askTranscript.resolve(sessionId);
   if (!transcriptPath) return null;
-  return pendingAskReader.read(transcriptPath);
+  return pendingAskReader.readAsync(transcriptPath);
 }
 let sessionSend = null;
 let capabilitiesProvider = null;

@@ -85,19 +85,56 @@ test('project order and shape are kept, and empty projects drop out', () => {
   assert.equal(out.model.grouping, 'project');
 });
 
-test('live rows carry the statusline tee percentage, and only a real one', () => {
+test('live rows carry the statusline tee percentage, and only a real one', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-rail-ctx-'));
   try {
     fs.writeFileSync(path.join(dir, 'row-40.json'), JSON.stringify({ used_percentage: 61.6 }));
     fs.writeFileSync(path.join(dir, 'row-41.json'), '{not json');
     fs.writeFileSync(path.join(dir, 'row-0.json'), JSON.stringify({ used_percentage: 12 }));
-    const out = projectRail(history(), {}, { now: NOW, contextPct: createContextReader(dir) });
+    const reader = createContextReader(dir);
+    projectRail(history(), {}, { now: NOW, contextPct: reader }); // queues the reads; the next push carries them
+    await reader.settle();
+    const out = projectRail(history(), {}, { now: NOW, contextPct: reader });
     const byId = new Map(out.model.projects.flatMap((p) => p.sessions).map((s) => [s.id, s]));
     assert.equal(byId.get('row-40').contextPct, 62);
     assert.equal('contextPct' in byId.get('row-41'), false, 'an unreadable tee is no number, never a guess');
     assert.equal('contextPct' in byId.get('row-42'), false, 'no tee, no number');
     assert.equal('contextPct' in byId.get('row-0'), false, 'only live rows are stamped');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the statusline tee is never read synchronously: a projection answers from the cache at once', async () => {
+  // 2026-12-19: the projection runs on the phone server's main thread every 2 s
+  // while any session is live, and each live statusline rewrites its tee file
+  // every few seconds, the shape NTFS holds for 5-27 s while it flushes a full
+  // journal. A readFileSync there froze the server and dropped every phone.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-rail-ctx-'));
+  const realReadFileSync = fs.readFileSync;
+  let syncReads = 0;
+  try {
+    fs.writeFileSync(path.join(dir, 'row-40.json'), JSON.stringify({ used_percentage: 30 }));
+    let at = 0;
+    const reader = createContextReader(dir, { ttlMs: 5000, now: () => at });
+    fs.readFileSync = (...args) => {
+      if (String(args[0]).startsWith(dir)) { syncReads += 1; throw new Error('synchronous tee read'); }
+      return realReadFileSync(...args);
+    };
+    const first = projectRail(history(), {}, { now: NOW, contextPct: reader });
+    const row = (out) => out.model.projects.flatMap((p) => p.sessions).find((s) => s.id === 'row-40');
+    assert.equal('contextPct' in row(first), false, 'the first projection does not wait for the disk');
+    await reader.settle();
+    assert.equal(row(projectRail(history(), {}, { now: NOW, contextPct: reader })).contextPct, 30);
+    fs.writeFileSync(path.join(dir, 'row-40.json'), JSON.stringify({ used_percentage: 75 }));
+    assert.equal(row(projectRail(history(), {}, { now: NOW, contextPct: reader })).contextPct, 30, 'fresh for ttlMs: no re-read');
+    at = 6000;
+    assert.equal(row(projectRail(history(), {}, { now: NOW, contextPct: reader })).contextPct, 30, 'stale: the last number while the refresh runs');
+    await reader.settle();
+    assert.equal(row(projectRail(history(), {}, { now: NOW, contextPct: reader })).contextPct, 75, 'the refresh lands on the next push');
+    assert.equal(syncReads, 0, 'no synchronous read of a tee file');
+  } finally {
+    fs.readFileSync = realReadFileSync;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a malformed state projects to an empty rail instead of throwing', () => {

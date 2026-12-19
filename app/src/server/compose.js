@@ -337,7 +337,7 @@ async function composeServer(options = {}) {
   });
   const liveAskFor = async (sessionId) => {
     const transcriptPath = await askTranscript.resolve(sessionId);
-    return transcriptPath ? pendingAsk.read(transcriptPath) : null;
+    return transcriptPath ? pendingAsk.readAsync(transcriptPath) : null;
   };
   const usage = options.usage || createUsageProvider({
     profiles: config.profiles,
