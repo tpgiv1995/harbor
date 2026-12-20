@@ -132,4 +132,50 @@ function resetTooltip({
   return parts.join(' · ');
 }
 
-module.exports = { resetBadge, resetTooltip, usageText, ageText, clockText, relativeText };
+// A PLAN'S LOGIN HAS ITS OWN END DATE, AND EVERY PLAN SURFACE SAYS IT FROM HERE
+// (2026-12-19, Pat: "my plans are expiring like within 24 hours"). Claude ends
+// every CLI login a fixed time after sign-in, about four weeks (the sign-in
+// answer's `refresh_token_expires_in`, which the CLI saves as
+// `refreshTokenExpiresAt`), and using the plan does not move it: the refresh
+// token changes on every renewal while the end date never does. Pat's newer
+// plans were all signed in between Nov 15 and Nov 24, so from Dec 13 one or two
+// of them ended every day, each found only when a session answered "Login
+// reached its time limit · Please run /login". The CLI warns three days ahead
+// ("Your login expires in N days"), but only in its own terminal status area,
+// which Harbor's conversation windows never show, and the rail drew an ended
+// plan exactly like one whose last usage read had failed ("0%+"). `login` is
+// usage.js's `{ endsAt, ended, workingUntil }`; the window matches the CLI's.
+const LOGIN_WARN_MS = 3 * 24 * 60 * 60 * MS;
+
+function whenText(ms) {
+  const date = new Date(ms);
+  return `${WEEKDAYS[date.getDay()]} ${MONTHS[date.getMonth()]} ${date.getDate()} at ${clockText(date)}`;
+}
+
+// null when there is nothing to say; otherwise the state ('ended' or
+// 'ending'), the short form a rail row has room for, and the full sentence.
+function loginNotice(login, nowMs = Date.now()) {
+  if (!login || typeof login !== 'object') return null;
+  const endsAt = typeof login.endsAt === 'number' && Number.isFinite(login.endsAt) ? login.endsAt : null;
+  if (login.ended || (endsAt !== null && endsAt <= nowMs)) {
+    const at = endsAt !== null && endsAt <= nowMs ? ` on ${whenText(endsAt)}` : '';
+    const workingUntil = typeof login.workingUntil === 'number' && login.workingUntil > nowMs ? login.workingUntil : null;
+    return {
+      state: 'ended',
+      short: 'Signed out · run /login',
+      text: [
+        `Signed out: this plan's login ended${at}. Claude ends every login about four weeks after sign-in, however much the plan is used.`,
+        workingUntil ? `Sessions on it keep working until about ${resetBadge(workingUntil / MS, { window: 'fiveHour', nowMs })}, then stop.` : null,
+        'Start a session on this plan and run /login.',
+      ].filter(Boolean).join(' '),
+    };
+  }
+  if (endsAt === null || endsAt - nowMs > LOGIN_WARN_MS) return null;
+  return {
+    state: 'ending',
+    short: `Login ends ${resetBadge(endsAt / MS, { window: 'fiveHour', nowMs })} · /login`,
+    text: `Login ends ${whenText(endsAt)} (${relativeText(endsAt, nowMs)}). Claude ends every login about four weeks after sign-in, however much the plan is used. Run /login in a session on this plan before then to start a new four weeks.`,
+  };
+}
+
+module.exports = { resetBadge, resetTooltip, usageText, ageText, clockText, relativeText, loginNotice, LOGIN_WARN_MS };

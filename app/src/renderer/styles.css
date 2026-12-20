@@ -791,6 +791,26 @@ button { font-family: inherit; }
 .plan-pick-use.hi { color: var(--warn); }
 .plan-pick-use.max { color: var(--err-text); }
 .plan-pick-use.stale { opacity: .6; }
+/* A plan's login end (usage-reset.cjs loginNotice, 2026-12-19): one ending
+   within three days gets an amber dot after its name (the time is in the
+   tooltip; as text it squeezed the names to "Te…"); an ended one says
+   "signed out" across both usage columns (32 + 7 + 32px). */
+.plan-pick-login {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-right: auto;
+  border-radius: 50%;
+  background: var(--warn);
+}
+/* The name stops growing so the dot sits right after it; the dot's auto
+   margin then keeps the usage columns where every other row has them. */
+.plan-pick.login-ending .rail-menu-label { flex: 0 1 auto; }
+.plan-pick-use.plan-pick-out {
+  flex: 0 0 71px;
+  color: var(--err-text);
+}
+.plan-pick.login-ended .plan-pick-badge { opacity: .55; }
 
 .plan-pick-sep {
   height: 1px;
@@ -1789,6 +1809,23 @@ button { font-family: inherit; }
    chart fades a stale plan, so it never draws like a live reading. */
 .rm-g.stale b { opacity: .6; }
 .rm-g.stale s { opacity: .4; }
+/* A plan's login end (usage-reset.cjs loginNotice, 2026-12-19). Claude ends
+   every login about four weeks after sign-in, and the rail drew an ended plan
+   exactly like a failed usage read ("0%+"). An ended plan's row says
+   "Signed out · run /login" across both meter columns; one ending within three
+   days keeps its meters and gains an amber line under them, spanning the same
+   columns, so the meter columns still line up down the pane. */
+.rm-login {
+  grid-column: 2 / -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 10px var(--font-mono);
+  color: var(--warn);
+}
+.rm-row.login-ended .rm-login { color: var(--err-text); }
+.rm-row.login-ended .rm-b { opacity: .55; }
 
 /* Below 276px the 5-hour reset steps aside to its tooltip rather than letting
    the row clip: a 5-hour window resets again the same day, while the weekly

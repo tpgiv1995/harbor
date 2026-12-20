@@ -6,6 +6,9 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { cursorAuthFile } = require('../../shared/cursor-auth.cjs');
 const { resolveGeminiConfig, AGY_NO_UPDATE_ENV } = require('./gemini-config.js');
+// The rail's own wording for a plan's login end (usage-reset.cjs), so the
+// title-bar menu, the rail and the phone say it the same way.
+const { loginNotice } = require('../../renderer/sidebar/usage-reset.cjs');
 
 const STALE_MS = 180_000;
 const COOLDOWN_MS = 60_000;
@@ -648,7 +651,13 @@ function createPlanUsageProvider({
           resetsAt: sample[`${kind}ResetsAt`] || null,
           rolled: !!sample[`${kind}Rolled`],
         }));
-      let reason = sample?.reason || null;
+      // A plan whose login has ended shows no numbers, only that it is signed
+      // out and what to do (usage.js loginFromCredentials, 2026-12-19); one
+      // ending within three days keeps its numbers and gains the warning line
+      // the menu already draws for Cursor's sign-in.
+      const notice = loginNotice(sample?.login, time);
+      if (notice?.state === 'ended') windows.length = 0;
+      let reason = notice?.state === 'ended' ? notice.text : (sample?.reason || null);
       if (!reason) {
         if (!windows.length) reason = 'No Claude plan windows reported.';
         else if (!stamp(sample.updatedAt)) reason = 'Usage sample has no timestamp.';
@@ -667,6 +676,11 @@ function createPlanUsageProvider({
         stale: !!windows.length && (!stamp(sample?.updatedAt) || time - stamp(sample.updatedAt) > STALE_MS),
         unavailable: !windows.length,
         reason,
+        // Only when there is a login to speak of, so a plan without one keeps
+        // exactly the shape it always had.
+        ...(finite(sample?.login?.endsAt) ? { signInExpiresAt: sample.login.endsAt } : {}),
+        ...(notice?.state === 'ended' ? { signedOut: true } : {}),
+        ...(notice?.state === 'ending' ? { signInNotice: notice.text } : {}),
       };
     }));
     const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlan()]);

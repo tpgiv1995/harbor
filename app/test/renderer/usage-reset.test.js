@@ -7,6 +7,8 @@ const {
   resetTooltip,
   clockText,
   relativeText,
+  loginNotice,
+  LOGIN_WARN_MS,
 } = require('../../src/renderer/sidebar/usage-reset.cjs');
 
 // Pat, 2026-07-27: "i need to be able to see the time that the weekly limits
@@ -123,4 +125,43 @@ test('ageText picks the coarsest honest unit', () => {
   assert.equal(ageText('2026-11-23T05:00:00Z', nowMs), '13h ago');
   assert.equal(ageText('2026-11-21T10:00:00Z', nowMs), '2d ago');
   assert.equal(ageText('nonsense', nowMs), 'at an unknown time');
+});
+
+// 2026-12-19, Pat: "my plans are expiring like within 24 hours". Claude ends
+// every login about four weeks after sign-in, the CLI warns three days ahead
+// only in its own terminal, and the rail drew an ended plan as "0%+".
+test('loginNotice: nothing to say for no login, or one ending more than three days out', () => {
+  const now = new Date(2026, 11, 19, 21, 30).getTime();
+  assert.equal(loginNotice(null, now), null);
+  assert.equal(loginNotice({ endsAt: null, ended: false }, now), null);
+  assert.equal(loginNotice({ endsAt: now + LOGIN_WARN_MS + 60 * 1000, ended: false }, now), null);
+  assert.equal(LOGIN_WARN_MS, 3 * 24 * 60 * 60 * 1000, 'the CLI warns three days ahead; Harbor matches it');
+});
+
+test('loginNotice: a login ending within three days names when, in short and in full', () => {
+  const now = new Date(2026, 11, 19, 21, 30).getTime();
+  const tonight = new Date(2026, 11, 19, 23, 8).getTime();
+  const sunday = new Date(2026, 11, 21, 9, 13).getTime();
+  const soon = loginNotice({ endsAt: tonight, ended: false }, now);
+  assert.equal(soon.state, 'ending');
+  assert.equal(soon.short, 'Login ends 11:08pm · /login', 'same day: the time alone');
+  assert.match(soon.text, /^Login ends Saturday Dec 19 at 11:08pm \(in 1h 38m\)\./);
+  assert.match(soon.text, /Run \/login in a session on this plan/);
+  const later = loginNotice({ endsAt: sunday, ended: false }, now);
+  assert.equal(later.short, 'Login ends 12/21 9:13am · /login', 'another day: the date too');
+});
+
+test('loginNotice: an ended login says signed out, when it ended, and how long sessions still work', () => {
+  const now = new Date(2026, 11, 19, 21, 30).getTime();
+  const flagged = loginNotice({ endsAt: new Date(2026, 11, 18, 19, 35).getTime(), ended: true }, now);
+  assert.equal(flagged.state, 'ended');
+  assert.equal(flagged.short, 'Signed out · run /login');
+  assert.match(flagged.text, /^Signed out: this plan's login ended on Friday Dec 18 at 7:35pm\./);
+  assert.doesNotMatch(flagged.text, /keep working/);
+  // Past its end date before the CLI has noticed: the last access token still answers for a while.
+  const byDate = loginNotice({ endsAt: now - 30 * 60 * 1000, ended: false, workingUntil: new Date(2026, 11, 19, 22, 43).getTime() }, now);
+  assert.equal(byDate.state, 'ended');
+  assert.match(byDate.text, /Sessions on it keep working until about 10:43pm, then stop\./);
+  // Ended with no date known (an old login, or one the CLI blanked): no invented date.
+  assert.match(loginNotice({ endsAt: null, ended: true }, now).text, /^Signed out: this plan's login ended\. /);
 });

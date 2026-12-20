@@ -4,7 +4,7 @@ import { planName } from '../../../src/shared/plan-options.cjs';
 import { useUsage } from './use-usage.js';
 import './plan.css';
 
-const { resetBadge, resetTooltip, usageText, ageText } = resetFormat;
+const { resetBadge, resetTooltip, usageText, ageText, loginNotice } = resetFormat;
 // Each card is named from the configured plan list (`profiles`, the list the
 // New session sheet offers), so it reads "Claude C" and "Ren 2" as the desktop
 // does. A fixed two-name table here (Personal, Team) title-cased every other id
@@ -34,11 +34,16 @@ export function PlanSheet({ open, onClose, client, session, profiles }) {
       <header className="mobile-sheet-head"><div><span>Accounts</span><h2 id="plan-title">Plans</h2></div><button type="button" onClick={onClose} aria-label="Close">×</button></header>
       <div className="mobile-sheet-scroll">
         {error ? <p className="sheet-error" role="alert">{error}</p> : null}
-        <div className="plan-list">{ids.map((id) => { const data = usage[id] || {}; const active = current === id; return <article className={`plan-card${active ? ' active' : ''}`} key={id}>
+        <div className="plan-list">{ids.map((id) => { const data = usage[id] || {}; const active = current === id; const notice = loginNotice(data.login); return <article className={`plan-card${active ? ' active' : ''}${notice ? ` login-${notice.state}` : ''}`} key={id}>
           <header><div><strong>{planName(profiles, id)}</strong>{active ? <span>This session</span> : null}</div><small>{data.email || emails[id] || 'Email unavailable'}</small></header>
+          {/* A plan's login end (usage-reset.cjs loginNotice, 2026-12-19): an
+              ended plan's old numbers mean nothing, so only the notice shows. */}
+          {notice ? <p className={`plan-login ${notice.state}`}>{notice.text}</p> : null}
+          {notice?.state === 'ended' ? null : <>
           <Meter label="5 hour" value={data.fiveHourPct} resetsAt={data.fiveHourResetsAt} rolled={data.fiveHourRolled} kind="fiveHour" data={data} />
           <Meter label="Weekly" value={data.weeklyPct} resetsAt={data.weeklyResetsAt} rolled={data.weeklyRolled} kind="weekly" data={data} />
           {data.stale ? <p className="plan-stale">Last read {ageText(data.updatedAt)}; it may be higher now.</p> : null}
+          </>}
         </article>; })}</div>
         <p className="plan-footnote">Choose a plan when starting a session. A live session stays attached to the account that owns it.</p>
       </div>

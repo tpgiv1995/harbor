@@ -14,7 +14,7 @@ import {
   resumeCommandForProfile, railLaunchPlan, railPrimaryPlan, planForKey, RAIL_DEFAULT_WIDTH, profileStyle,
 } from '../profiles.cjs';
 import { ViewSwitch } from '../ViewSwitch.jsx';
-import { resetBadge, resetTooltip, usageText } from './usage-reset.cjs';
+import { resetBadge, resetTooltip, usageText, loginNotice } from './usage-reset.cjs';
 import { collapseForView, planCollapseAll } from './collapse-policy.cjs';
 import { railStatus } from './rail-status.cjs';
 import RenameField, { PencilIcon } from '../RenameField.jsx';
@@ -308,7 +308,13 @@ function RailMeters({ profiles: allProfiles, usage = {} }) {
       {profiles.map((profile) => {
         const account = profile.id;
         const data = usage[account];
+        // A login that has ended or ends within three days (usage-reset.cjs
+        // loginNotice, 2026-12-19). An ended plan's old numbers mean nothing
+        // until it is signed in again, so the row says so in their place; an
+        // ending one keeps its meters and gains a line under them.
+        const notice = loginNotice(data?.login);
         const tooltip = [
+          notice?.text || null,
           `${profile.label}${data?.email ? `: ${data.email}` : ''}`,
           typeof data?.cost === 'number' ? `last session $${data.cost.toFixed(2)}` : null,
           data?.updatedAt ? `${data?.stale ? 'last read' : 'updated'} ${formatRelative(data.updatedAt)}` : null,
@@ -319,13 +325,15 @@ function RailMeters({ profiles: allProfiles, usage = {} }) {
         const weeklyBadge = resetBadge(data?.weeklyResetsAt, { window: 'weekly' });
         return (
           <div
-            className="rm-row"
+            className={`rm-row${notice ? ` login-${notice.state}` : ''}`}
             key={account}
             title={tooltip}
             data-account={account}
+            data-login={notice?.state || undefined}
             style={profileStyle(profile)}
           >
             <ProfileBadge profileId={account} profiles={profiles} className="rm-b" title={profile.label} />
+            {notice?.state === 'ended' ? <span className="rm-login" title={notice.text}>{notice.short}</span> : <>
             <MeterBar
               pct={data?.fiveHourPct}
               title={resetTooltip({
@@ -351,6 +359,8 @@ function RailMeters({ profiles: allProfiles, usage = {} }) {
               reset={weeklyBadge ? `↻${weeklyBadge}` : ''}
               stale={data?.stale}
             />
+            {notice ? <span className="rm-login" title={notice.text}>{notice.short}</span> : null}
+            </>}
           </div>
         );
       })}
@@ -1367,17 +1377,19 @@ export function Sidebar({ onOpenSession, onCloseSession, onNewSession, openSessi
             const level = (pct) => (typeof pct !== 'number' ? '' : pct >= 100 ? ' max' : pct >= 75 ? ' hi' : '');
             const shown = (pct) => usageText(pct, { stale: data?.stale });
             const dim = (pct) => (data?.stale && typeof pct === 'number' && Number.isFinite(pct) ? ' stale' : '');
+            const notice = loginNotice(data?.login);
             return (
               <button
                 key={profile.id}
                 type="button"
                 role="menuitem"
                 data-plan={profile.id}
-                className={`rail-menu-item plan-pick${current ? ' current' : ''}`}
+                className={`rail-menu-item plan-pick${current ? ' current' : ''}${notice ? ` login-${notice.state}` : ''}`}
                 style={profileStyle(profile)}
                 title={[
                   `New ${profile.label} session${planPicker?.folder ? ` in ${planPicker.folder}` : ''} (${profile.letter})`,
                   email || null,
+                  notice?.text || null,
                   resetTooltip({ window: 'fiveHour', pct: data?.fiveHourPct, resetsAt: data?.fiveHourResetsAt, rolled: data?.fiveHourRolled, stale: data?.stale, updatedAt: data?.updatedAt, staleReason: data?.staleReason, nextReadAt: data?.nextReadAt, }),
                   resetTooltip({ window: 'weekly', pct: data?.weeklyPct, resetsAt: data?.weeklyResetsAt, rolled: data?.weeklyRolled, stale: data?.stale, updatedAt: data?.updatedAt, staleReason: data?.staleReason, nextReadAt: data?.nextReadAt, }),
                 ].filter(Boolean).join('\n')}
@@ -1386,8 +1398,14 @@ export function Sidebar({ onOpenSession, onCloseSession, onNewSession, openSessi
                 <span className="rail-menu-mark" aria-hidden="true">{current ? '✓' : ''}</span>
                 <span className="profile-badge plan-pick-badge" aria-hidden="true">{profile.letter}</span>
                 <span className="rail-menu-label">{profile.label}</span>
+                {/* A dot, not the time: in a 256px menu the time squeezed the plan
+                    names to "Te…" and "Ap…". The time is in the row's tooltip and
+                    on the rail meters below. */}
+                {notice?.state === 'ending' ? <span className="plan-pick-login" role="img" aria-label={notice.short} /> : null}
+                {notice?.state === 'ended' ? <span className="plan-pick-use plan-pick-out">signed out</span> : <>
                 <span className={`plan-pick-use${level(data?.fiveHourPct)}${dim(data?.fiveHourPct)}`}>{shown(data?.fiveHourPct)}</span>
                 <span className={`plan-pick-use${level(data?.weeklyPct)}${dim(data?.weeklyPct)}`}>{shown(data?.weeklyPct)}</span>
+                </>}
               </button>
             );
           })}

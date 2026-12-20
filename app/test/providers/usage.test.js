@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const {
   createUsageProvider,
+  loginFromCredentials,
   usageFromStatuslinePayload,
 } = require('../../src/main/providers/usage.js');
 
@@ -552,4 +553,71 @@ test('renewTokenWithCli runs /usage locally, windowless, without the API key, an
 
   const missing = await renewTokenWithCli('/users/x/.claude-ocean', { ...base, resolveBin: async () => null });
   assert.deepEqual(missing, { ok: false, reason: 'the Claude CLI was not found' });
+});
+
+// 2026-12-19: Claude ends every CLI login about four weeks after sign-in
+// (refreshTokenExpiresAt), and renewing the access token never moves it. The
+// rail could not tell an ended plan from a failed usage read.
+test('loginFromCredentials reads the end date, an ended login, and the hours a just-ended one still works', () => {
+  const now = Date.parse('2026-12-20T03:30:00Z');
+  const live = { claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: now + 3600e3, refreshTokenExpiresAt: Date.parse('2027-01-15T19:28:26Z') } };
+  assert.deepEqual(loginFromCredentials(live, now), { endsAt: Date.parse('2027-01-15T19:28:26Z'), ended: false });
+  // What the CLI writes when the end passes: both tokens blanked, loginEnded set.
+  const blanked = { claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0, refreshTokenExpiresAt: Date.parse('2026-12-19T01:35:07Z'), loginEnded: 'time_limit' } };
+  assert.deepEqual(loginFromCredentials(blanked, now), { endsAt: Date.parse('2026-12-19T01:35:07Z'), ended: true, endedReason: 'time_limit' });
+  // Past the end before the CLI has tried to renew: ended, but the access token answers until it lapses.
+  const pastEnd = { claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: now + 3600e3, refreshTokenExpiresAt: now - 60e3 } };
+  assert.deepEqual(loginFromCredentials(pastEnd, now), { endsAt: now - 60e3, ended: true, workingUntil: now + 3600e3 });
+  assert.equal(loginFromCredentials(null, now), null);
+  assert.equal(loginFromCredentials({ mcpOAuth: {} }, now), null);
+});
+
+function loginFixture({ creds, fetches = [], startIso = '2026-12-20T03:30:00.000Z' }) {
+  const files = new Map([[path.join('/tee', 'usage-planc.json'), JSON.stringify(OLD_TEE)]]);
+  if (creds !== undefined) files.set(path.join('/planc', '.credentials.json'), JSON.stringify(creds));
+  let nowMs = Date.parse(startIso);
+  const renewals = [];
+  const provider = createUsageProvider({
+    homes: { planc: '/planc' },
+    teeDir: '/tee',
+    readFile: async (file) => { if (!files.has(file)) { const e = new Error('missing'); e.code = 'ENOENT'; throw e; } return files.get(file); },
+    now: () => new Date(nowMs),
+    fetchRemoteUsage: async () => fetches.shift() ?? null,
+    renewLapsedToken: async (home) => { renewals.push(home); return { ok: false, reason: 'refused' }; },
+  });
+  return { provider, files, renewals, advance: (ms) => { nowMs += ms; } };
+}
+
+test('every usage read carries the plan\'s login, and a new sign-in shows within a minute', async () => {
+  const ended = { claudeAiOauth: { accessToken: '', refreshToken: '', expiresAt: 0, refreshTokenExpiresAt: Date.parse('2026-12-19T01:35:07Z'), loginEnded: 'time_limit' } };
+  const { provider, files, advance } = loginFixture({ creds: ended });
+  const before = await provider.getUsage('planc');
+  assert.equal(before.login.ended, true);
+  assert.equal(typeof before.weeklyPct, 'number', 'the usage fields are untouched; the surfaces decide what to draw');
+  // Pat signs in again: the file changes, and the cached read gives way within the minute.
+  files.set(path.join('/planc', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: Date.parse('2026-12-20T11:30:00Z'), refreshTokenExpiresAt: Date.parse('2027-01-17T03:31:00Z') } }));
+  advance(30 * 1000);
+  assert.equal((await provider.getUsage('planc')).login.ended, true, 'read again inside the minute');
+  advance(31 * 1000);
+  const after = await provider.getUsage('planc');
+  assert.deepEqual(after.login, { endsAt: Date.parse('2027-01-17T03:31:00Z'), ended: false });
+});
+
+test('a home whose credentials cannot be read reports no login at all, never "signed out"', async () => {
+  const { provider } = loginFixture({});
+  const result = await provider.getUsage('planc');
+  assert.equal(Object.hasOwn(result, 'login'), false);
+  assert.equal(typeof result.weeklyPct, 'number');
+});
+
+test('an ended login is not sent to the CLI for renewal; a live one with a lapsed token is', async () => {
+  const endedByDate = { claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: Date.parse('2026-12-20T01:00:00Z'), refreshTokenExpiresAt: Date.parse('2026-12-20T02:54:03Z') } };
+  const ended = loginFixture({ creds: endedByDate, fetches: [LAPSED] });
+  await ended.provider.getUsage('planc');
+  await ended.provider.settleRenewals();
+  assert.deepEqual(ended.renewals, [], 'asked the CLI to renew a login past its end');
+  const live = loginFixture({ creds: { claudeAiOauth: { ...endedByDate.claudeAiOauth, refreshTokenExpiresAt: Date.parse('2027-01-15T00:00:00Z') } }, fetches: [LAPSED] });
+  await live.provider.getUsage('planc');
+  await live.provider.settleRenewals();
+  assert.deepEqual(live.renewals, ['/planc']);
 });

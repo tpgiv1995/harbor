@@ -71,6 +71,34 @@ async function readEmail(home, readFile) {
   }
 }
 
+// WHEN THE PLAN'S LOGIN ITSELF ENDS (2026-12-19). Claude ends every CLI login a
+// fixed time after sign-in, about four weeks: the sign-in answer carries
+// `refresh_token_expires_in`, the CLI saves it as `refreshTokenExpiresAt`, and
+// renewing the access token never moves it (the daily credential backups show
+// the refresh token changing every day under an unchanged end date). When the
+// end passes, the CLI's next renewal is refused and it blanks both tokens and
+// writes `loginEnded: "time_limit"`; until then the last access token still
+// works for its remaining hours (`workingUntil`). Read-only, the FILE only:
+// the macOS Keychain fallback is left out on purpose, because this runs on
+// every usage read and a Keychain prompt a minute is not acceptable; a Mac's
+// plans simply report no login date. null when the file cannot be read, so a
+// fixture home or a read error is never drawn as "signed out".
+function loginFromCredentials(creds, nowMs) {
+  const oauth = creds?.claudeAiOauth;
+  if (!oauth || typeof oauth !== 'object') return null;
+  const endsAt = finiteNumber(oauth.refreshTokenExpiresAt) ? oauth.refreshTokenExpiresAt : null;
+  const dead = oauth.loginEnded != null || oauth.refreshToken === '' || (!oauth.refreshToken && !oauth.accessToken);
+  const login = { endsAt, ended: dead || (endsAt !== null && endsAt <= nowMs) };
+  if (oauth.loginEnded != null) login.endedReason = String(oauth.loginEnded);
+  if (login.ended && !dead && finiteNumber(oauth.expiresAt) && oauth.expiresAt > nowMs) login.workingUntil = oauth.expiresAt;
+  return login;
+}
+
+// One read per plan per minute at most, per process (desktop and phone server):
+// fifteen plans cost fifteen reads of a ~2 KB file a minute in each, and a new
+// sign-in shows on the rail within a minute.
+const LOGIN_READ_TTL_MS = 60 * 1000;
+
 // The statusline tee (installed 2026-07-17 in ~/.claude/statusline-command.sh)
 // persists the freshest payload per account here on every statusline render.
 
@@ -370,6 +398,24 @@ function createUsageProvider(options = {}) {
   const renewQueue = [];
   let renewActive = 0;
   let renewDisabled = null;
+  const loginReads = new Map();
+
+  // The plan's login end date (loginFromCredentials), re-read at most once a
+  // minute. The end-vs-now judgement is redone on every call, so a login
+  // crosses into "ended" on time even between reads.
+  async function readLogin(account, nowMs) {
+    const cached = loginReads.get(account);
+    let creds = cached && nowMs - cached.at < LOGIN_READ_TTL_MS ? cached.creds : undefined;
+    if (creds === undefined) {
+      try {
+        creds = JSON.parse(await readFile(path.join(homes[account], '.credentials.json'), 'utf8'));
+      } catch {
+        creds = null;
+      }
+      loginReads.set(account, { at: nowMs, creds });
+    }
+    return loginFromCredentials(creds, nowMs);
+  }
 
   const stampMs = (sample) => {
     const parsed = sample?.updatedAt ? Date.parse(sample.updatedAt) : NaN;
@@ -500,6 +546,8 @@ function createUsageProvider(options = {}) {
       }
       const waitUntil = Math.max(remoteWaitUntil.get(account) || 0, finiteNumber(stored?.waitUntil) ? stored.waitUntil : 0);
 
+      const login = await readLogin(account, nowMs);
+      const withLogin = (value) => (login ? { ...value, login } : value);
       const age = chosen ? nowMs - stampMs(chosen) : Infinity;
       if (age > staleAfterMs && typeof fetchRemoteUsage === 'function'
         && nowMs >= waitUntil
@@ -507,7 +555,8 @@ function createUsageProvider(options = {}) {
         lastRemoteAttempt.set(account, nowMs);
         const fetched = await Promise.resolve(fetchRemoteUsage(homes[account])).catch(() => null);
         if (fetched?.unavailable) remoteUnavailable.set(account, fetched);
-        if (fetched?.tokenLapsed) await scheduleRenew(account, nowMs, stored);
+        // A login past its end cannot be renewed; asking the CLI would only be refused.
+        if (fetched?.tokenLapsed && !login?.ended) await scheduleRenew(account, nowMs, stored);
         if (finiteNumber(fetched?.retryAfterMs)) {
           const until = nowMs + fetched.retryAfterMs;
           remoteWaitUntil.set(account, until);
@@ -522,12 +571,12 @@ function createUsageProvider(options = {}) {
         }
       }
 
-      if (!chosen) return { ...(remoteUnavailable.get(account) || { unavailable: true, reason: NO_SAMPLE_REASON }), email };
-      const result = usageFromStatuslinePayload(chosen.payload, {
+      if (!chosen) return withLogin({ ...(remoteUnavailable.get(account) || { unavailable: true, reason: NO_SAMPLE_REASON }), email });
+      const result = withLogin(usageFromStatuslinePayload(chosen.payload, {
         email: chosen.email || email,
         updatedAt: chosen.updatedAt,
         nowMs,
-      });
+      }));
       if (result.unavailable || nowMs - stampMs(chosen) <= SHOWN_STALE_MS) return result;
       // Old enough that the number is only a floor: say so, and say why no
       // newer reading exists, so the meter never passes for current.
@@ -577,6 +626,7 @@ module.exports = {
   createUsageProvider,
   fetchOauthUsage,
   keychainServicesFor,
+  loginFromCredentials,
   parseRetryAfter,
   renewTokenWithCli,
   RENEW_COOLDOWN_MS,

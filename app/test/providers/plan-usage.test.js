@@ -149,3 +149,29 @@ test('plan-usage never samples a sessions store that two Codex homes share', asy
   assert.equal(byEmail['solo@example.com'].source, 'rollout');
   assert.equal(byEmail['solo@example.com'].windows[0].usedPct, 53);
 });
+
+// 2026-12-19: a Claude plan's login end reaches the title-bar plans menu
+// through the same signedOut / signInNotice fields Cursor's sign-in uses.
+test('plan-usage: an ended Claude login is signed out with no numbers; one ending within three days keeps them and warns', async (t) => {
+  const { root } = fixture(t);
+  const samples = {
+    ended: { fiveHourPct: 0, weeklyPct: 98, updatedAt: new Date(NOW).toISOString(), login: { endsAt: NOW - 3600e3, ended: true, endedReason: 'time_limit' } },
+    ending: { fiveHourPct: 12, weeklyPct: 25, updatedAt: new Date(NOW).toISOString(), login: { endsAt: NOW + 4 * 3600e3, ended: false } },
+    fine: { fiveHourPct: 1, weeklyPct: 2, updatedAt: new Date(NOW).toISOString(), login: { endsAt: NOW + 20 * 86400e3, ended: false } },
+    none: { fiveHourPct: 1, weeklyPct: 2, updatedAt: new Date(NOW).toISOString() },
+  };
+  const provider = createPlanUsageProvider({ home: root, env: { HARBOR_E2E: '1' }, io, now: () => NOW,
+    profiles: Object.keys(samples).map((id) => ({ id, provider: 'claude' })),
+    usageProvider: { getUsage: async (id) => samples[id] } });
+  const plans = Object.fromEntries((await provider.getPlans()).plans.filter((p) => p.provider === 'claude').map((p) => [p.id, p]));
+  assert.equal(plans.ended.signedOut, true);
+  assert.equal(plans.ended.unavailable, true);
+  assert.deepEqual(plans.ended.windows, []);
+  assert.match(plans.ended.reason, /^Signed out: this plan's login ended on /);
+  assert.equal(plans.ending.signedOut, undefined);
+  assert.equal(plans.ending.windows.length, 2);
+  assert.match(plans.ending.signInNotice, /^Login ends .* \(in 4h\)\./);
+  assert.equal(plans.fine.signInNotice, undefined);
+  assert.equal(plans.fine.signInExpiresAt, NOW + 20 * 86400e3);
+  for (const key of ['signedOut', 'signInNotice', 'signInExpiresAt']) assert.equal(Object.hasOwn(plans.none, key), false, `a plan with no login gained ${key}`);
+});
