@@ -118,6 +118,12 @@ export function NewSessionSheet({
   );
   const providerOptions = optionsForPlan(options, provider, account);
   const modelOptions = providerOptions?.models || [];
+  // Pinned Claude versions, below the family rows. A new session is a launch
+  // (--model), so a version the installed CLI runs but its alias does not name
+  // yet (Opus 5.6 on CLI 2.1.321) can only be started from here.
+  const versionOptions = provider === 'claude'
+    ? (providerOptions?.modelVersions || []).filter((v) => v?.id && !modelOptions.some((row) => row.value === v.id))
+    : [];
   const { levels: effortLevels, effort: selectedEffort } = sessionEffortOptions({ providerOptions, model, effort });
   const profileOptions = providerPlans(options, provider);
   const plan = selectedPlan(options, provider, account);
@@ -212,7 +218,8 @@ export function NewSessionSheet({
 
   useEffect(() => {
     if (!open || !providerOptions) return;
-    if (!providerOptions.models?.some((row) => row.value === model)) {
+    const pinned = provider === 'claude' && providerOptions.modelVersions?.some((v) => v?.id === model);
+    if (!pinned && !providerOptions.models?.some((row) => row.value === model)) {
       setModel(providerOptions.defaultModel || providerOptions.models?.[0]?.value || 'default');
     }
     if (selectedEffort !== effort) setEffort(selectedEffort);
@@ -435,6 +442,11 @@ export function NewSessionSheet({
               {modelOptions.map((row) => (
                 <option key={row.value} value={row.value}>{row.label || row.value}</option>
               ))}
+              {versionOptions.length ? (
+                <optgroup label="Pinned versions">
+                  {versionOptions.map((v) => <option key={v.id} value={v.id}>{v.label || v.id}</option>)}
+                </optgroup>
+              ) : null}
             </select>
           </fieldset>
 
@@ -460,7 +472,7 @@ export function NewSessionSheet({
         </div>
 
         <footer className="newsession-foot">
-          <p className="newsession-summary">{providerLabel(provider, provider)}{plan && showPlanChoice(provider, profileOptions) ? ` · ${plan.label || plan.id}` : ''} · {modelOptions.find(row => row.value === model)?.label || model}{folder ? ` · ${folderLabel(folder)}` : ''}</p>
+          <p className="newsession-summary">{providerLabel(provider, provider)}{plan && showPlanChoice(provider, profileOptions) ? ` · ${plan.label || plan.id}` : ''} · {modelOptions.find(row => row.value === model)?.label || versionOptions.find(v => v.id === model)?.label || model}{folder ? ` · ${folderLabel(folder)}` : ''}</p>
           <button
             type="submit"
             className="btn-primary newsession-start"

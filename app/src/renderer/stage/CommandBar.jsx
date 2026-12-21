@@ -1405,7 +1405,7 @@ export function CommandBar({
                       role="menuitem"
                       className={`cap-row${isCurModelId(m.id) ? ' current' : ''}`}
                       title={m.description || m.id}
-                      onClick={() => runSwitch(onModelSwitch, m.id)}                      disabled={!drivable}
+                      onClick={() => runSwitch(onModelSwitch, m.id)}                      disabled={!drivable || m.disabled}
                     >
                       <span className="cap-row-lbl">{m.label}</span>
                       <span className="cap-row-tag">cached</span>
@@ -1426,7 +1426,9 @@ export function CommandBar({
                   <button type="button" className="cap-more" onClick={() => setShowVersions((v) => !v)}>
                     {showVersions ? 'Hide versions ▴' : 'All versions ▾'}
                   </button>
-                  {showVersions ? caps.models.versions.map((v) => (
+                  {/* A switch here types /model into the running session, so a version the
+                      installed CLI only launches (switchable: false) is left out. */}
+                  {showVersions ? caps.models.versions.filter((v) => v.switchable !== false).map((v) => (
                     <button
                       key={v.id}
                       type="button"

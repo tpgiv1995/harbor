@@ -173,12 +173,6 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
   const providerOptions = optionsForPlan(options, provider, account);
   const providerProfiles = options?.profilesByProvider?.[provider]
     || profiles.filter((profile) => (profile.provider || 'claude') === provider);
-  // Family aliases always; the pinned dated ids only when asked for. The alias
-  // is what a launch should carry (it resolves to the current flagship), so it
-  // leads the list.
-  const modelOptions = useMemo(() => sessionModelOptions({
-    providerOptions, provider, showVersions, caps, model,
-  }), [providerOptions, provider, showVersions, caps, model]);
   const { levels: effortLevels, effort: selectedEffort } = sessionEffortOptions({ providerOptions, model, effort });
   useEffect(() => {
     if ((request.session && request.pane) || provider !== 'codex' || !providerOptions || providerOptions.models.some(row => row.value === model)) return;
@@ -200,6 +194,13 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
     paneId: request.pane?.paneId,
     drivable: request.drivable !== false,
   });
+  // Family aliases always; the pinned dated ids only when asked for. The alias
+  // is what a launch should carry (it resolves to the current flagship), so it
+  // leads the list. Reconfiguring types /model into the session, so a version
+  // the installed CLI only launches (switchable: false) is left out there.
+  const modelOptions = useMemo(() => sessionModelOptions({
+    providerOptions, provider, showVersions, caps, model, liveSwitch: reconfiguring,
+  }), [providerOptions, provider, showVersions, caps, model, reconfiguring]);
   // Harbor is DRIVING this session only when there is a live pane it may type
   // into: a read-only worker, an externally-controlled pane, or an external
   // live session all carry a pane while `drivable` is false. Every surface in
@@ -308,7 +309,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
           <section className="cap-sec">
             <div className="cap-sec-h">Model</div>
             <ModelSelect options={reconfiguring && provider === 'codex' ? modelOptions.filter(row => row.value !== 'default') : modelOptions} value={model} onChange={setModel} disabled={!providerOptions} />
-            {provider === 'claude' && caps?.models?.versions?.length ? <button type="button" className="cap-more" onClick={() => setShowVersions((value) => !value)}>{showVersions ? 'Hide pinned versions ▴' : 'Show pinned versions ▾'}</button> : null}
+            {provider === 'claude' && (caps?.models?.versions?.length || providerOptions?.modelVersions?.length) ? <button type="button" className="cap-more" onClick={() => setShowVersions((value) => !value)}>{showVersions ? 'Hide pinned versions ▴' : 'Show pinned versions ▾'}</button> : null}
           </section>
 
           {effortLevels.length ? <section className="cap-sec">

@@ -41,7 +41,9 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
       return [{ key: 'models', title: null, rows: (providerOptions?.models || []).map(normalize).filter((r) => r.value && (provider !== 'codex' || r.value !== 'default')) }];
     }
     const families = (caps?.models?.families || []).map(normalize).filter((r) => r.value);
-    const versions = (caps?.models?.versions || []).map(normalize).filter((r) => r.value);
+    // This sheet switches the RUNNING session (/model), so a version the
+    // installed CLI only launches (switchable: false) is left out.
+    const versions = (caps?.models?.versions || []).filter((r) => r.switchable !== false).map(normalize).filter((r) => r.value);
     return [
       { key: 'families', title: 'Latest', note: 'Tracks the current release', rows: families },
       { key: 'versions', title: 'Pinned versions', note: 'Stays on exactly this build', rows: versions },

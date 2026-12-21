@@ -53,7 +53,16 @@ const BUILTIN_COMMANDS = [
 // finds over this seed, so a new model release lands in the menus on the next
 // refresh without a code change (built after Opus 5 shipped 2026-07-24 and
 // Harbor's hand-pinned list missed it).
+//
+// `beyondAlias: true` marks an id the installed CLI runs by full name before
+// its binary knows it (2026-12-21, Opus 5.6 and Sonnet 5.6 on CLI 2.1.321: the
+// CLI's served model catalog and server pricing carry them, so `--model
+// claude-opus-5-6` ran with 1M context and xhigh/max effort), while the family
+// alias still starts the older model (`opus` launched claude-opus-5-5). Such an
+// id is offered under the versions list but never labels the family row until
+// a scan finds it in the binary, which is when the alias moves too.
 const MODEL_VERSION_SEED = [
+  { id: 'claude-opus-5-6', label: 'Opus 5.6', family: 'opus', beyondAlias: true },
   { id: 'claude-opus-5-5', label: 'Opus 5.5', family: 'opus' },
   { id: 'claude-opus-5', label: 'Opus 5', family: 'opus' },
   { id: 'claude-opus-4-8', label: 'Opus 4.8', family: 'opus' },
@@ -61,6 +70,7 @@ const MODEL_VERSION_SEED = [
   { id: 'claude-opus-4-6', label: 'Opus 4.6', family: 'opus' },
   { id: 'claude-opus-4-5', label: 'Opus 4.5', family: 'opus' },
   { id: 'claude-opus-4-1', label: 'Opus 4.1', family: 'opus' },
+  { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', family: 'sonnet', beyondAlias: true },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', family: 'sonnet' },
   { id: 'claude-sonnet-5', label: 'Sonnet 5', family: 'sonnet' },
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', family: 'sonnet' },
@@ -155,6 +165,7 @@ let activeModelCatalog;
 function configureModelCatalog(config = legacyConfig()) {
   activeModelCatalog = createModelCatalog({
     seedIds: MODEL_VERSION_SEED.map((m) => m.id),
+    beyondAliasIds: MODEL_VERSION_SEED.filter((m) => m.beyondAlias).map((m) => m.id),
     cacheFile: process.env.HARBOR_MODEL_CACHE_FILE
       || path.join(config.paths.cacheDir, 'claude-models.json'),
   });
@@ -469,9 +480,13 @@ function createCapabilitiesProvider(deps = {}) {
     const cache = Array.isArray(claudeJson?.additionalModelOptionsCache)
       ? claudeJson.additionalModelOptionsCache
       : [];
+    // `disabled` rides along: the server can push placeholder rows an older CLI
+    // must not switch to (2026-12-21 on 2.1.321: "cc-update-required-1",
+    // "Opus 5.6 (disabled)", "Update to 2.1.354+ to use Opus 5.6"); a click
+    // would type `/model cc-update-required-1` into the session.
     result.models.cached = cache
       .filter((o) => o && typeof o.value === 'string')
-      .map((o) => ({ id: o.value, label: o.label || o.value, description: o.description || null }));
+      .map((o) => ({ id: o.value, label: o.label || o.value, description: o.description || null, disabled: o.disabled === true }));
 
     // (4) Fast mode: subscription (OAuth) auth cannot use /fast; an API-authed
     // home can. Honest disabled row rather than a dead toggle.

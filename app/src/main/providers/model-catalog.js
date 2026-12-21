@@ -198,27 +198,52 @@ function buildVersions(ids) {
   return versions;
 }
 
-function buildFamilies(versions) {
+// A family row is the bare alias (`opus`), so its label must name the model
+// the alias STARTS, not the newest id Harbor can launch by full name. The two
+// came apart on 2026-12-21: CLI 2.1.321 runs `--model claude-opus-5-6` from
+// its served model catalog, yet resolves `opus` from its built-in table to
+// claude-opus-5-5 (probed both). `aliasIds`, when given, is the set the alias
+// can resolve to: the ids the installed binary itself names. A family with no
+// id in that set falls back to its newest id.
+function buildFamilies(versions, aliasIds = null) {
   return FAMILIES
     .map((family) => {
-      const flagship = versions.find((v) => v.family === family);
-      return flagship ? { alias: family, label: flagship.label, family } : null;
+      const inFamily = versions.filter((v) => v.family === family);
+      if (!inFamily.length) return null;
+      const flagship = (aliasIds && inFamily.find((v) => aliasIds.has(v.id))) || inFamily[0];
+      return { alias: family, label: flagship.label, family };
     })
     .filter(Boolean);
 }
 
 // The catalog: seeded synchronously from the static list, refreshed
 // asynchronously from the installed CLI. current() is always answerable.
-function createModelCatalog({ seedIds, cacheFile } = {}) {
+// `beyondAliasIds` are seed ids the CLI runs by full id before its binary names
+// them. Until a scan shows the binary naming one, it never labels a family row
+// and its version row says `switchable: false`: the CLI launches it
+// (`--model`, a resume, the saved default) but refuses `/model <id>` inside a
+// running session ("Model 'claude-opus-5-6' is not available. Not supported
+// in this version of Claude Code", 2.1.321, driven 2026-12-21), so the menus
+// that type /model into a live pane must not offer it.
+function createModelCatalog({ seedIds, beyondAliasIds, cacheFile } = {}) {
   const seed = new Set(seedIds || []);
+  const beyondAlias = new Set(beyondAliasIds || []);
+  const seedCliKnown = new Set([...seed].filter((id) => !beyondAlias.has(id)));
   let ids = new Set(seed);
-  let versions = buildVersions(ids);
-  let families = buildFamilies(versions);
+  let cliKnown = seedCliKnown;
+  let versions;
+  let families;
+  const rebuild = () => {
+    versions = buildVersions(ids).map((v) => ({ ...v, switchable: cliKnown.has(v.id) }));
+    families = buildFamilies(versions, cliKnown);
+  };
+  rebuild();
 
   const apply = (nextIds) => {
-    ids = new Set([...seed, ...nextIds].filter(isLaunchableId));
-    versions = buildVersions(ids);
-    families = buildFamilies(versions);
+    const scanned = new Set([...nextIds].filter(isLaunchableId));
+    ids = new Set([...seed, ...scanned].filter(isLaunchableId));
+    cliKnown = new Set([...seedCliKnown, ...scanned]);
+    rebuild();
   };
 
   const readCache = async () => {

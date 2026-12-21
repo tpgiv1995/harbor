@@ -12,11 +12,15 @@ function effortLabel(value) {
   return value;
 }
 
-function sessionModelOptions({ provider, providerOptions, caps, model, showVersions }) {
+// liveSwitch: the pick is typed as /model into a running session. A version
+// marked switchable: false is one the installed CLI launches but refuses there
+// (Opus 5.6 on CLI 2.1.321, "Not supported in this version of Claude Code").
+function sessionModelOptions({ provider, providerOptions, caps, model, showVersions, liveSwitch = false }) {
   const rows = [...(providerOptions?.models || [])];
   const versions = caps?.models?.versions || providerOptions?.modelVersions || [];
   if (provider === 'claude' && showVersions) {
     for (const item of versions) {
+      if (liveSwitch && item.switchable === false) continue;
       if (!rows.some(row => row.value === item.id)) rows.push({ value: item.id, label: item.label, hint: item.id });
     }
   }

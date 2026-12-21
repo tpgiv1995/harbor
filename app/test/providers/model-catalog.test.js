@@ -200,22 +200,64 @@ test('an id split across chunk boundaries still extracts (overlap guard)', async
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test('capabilities: Opus 5.5 is in the seed and leads the opus family', () => {
-  const { MODEL_VERSION_SEED, newSessionOptions } = require('../../src/main/providers/capabilities.js');
-  const opusSeed = MODEL_VERSION_SEED.filter((m) => m.family === 'opus');
-  assert.equal(opusSeed[0].id, 'claude-opus-5-5');
-  assert.equal(opusSeed[0].label, 'Opus 5.5');
-  const options = newSessionOptions({ profiles: [] }, { env: {}, homedir: () => '/harbor-test-no-home' });
-  const opusRow = options.providers.claude.models.find((m) => m.value === 'opus');
-  assert.equal(opusRow.label, 'Opus 5.5', 'the opus alias row is labeled with the flagship');
+// Opus 5.6 and Sonnet 5.6 shipped 2026-12-21. CLI 2.1.321 runs them by full id
+// (served model catalog), but its `opus` / `sonnet` aliases still start 5.5, so
+// the seed marks them beyondAlias: offered as versions, never the family label.
+const seedCatalog = (MODEL_VERSION_SEED, extra = {}) => createModelCatalog({
+  seedIds: MODEL_VERSION_SEED.map((m) => m.id),
+  beyondAliasIds: MODEL_VERSION_SEED.filter((m) => m.beyondAlias).map((m) => m.id),
+  ...extra,
 });
 
-test('capabilities: Sonnet 5.5 survives a failed discovery and leads the sonnet family', async () => {
+test('capabilities: Opus 5.6 is offered as a version while the opus row names what the alias starts', () => {
   const { MODEL_VERSION_SEED, newSessionOptions } = require('../../src/main/providers/capabilities.js');
-  const sonnetSeed = MODEL_VERSION_SEED.filter((m) => m.family === 'sonnet');
+  const opusSeed = MODEL_VERSION_SEED.filter((m) => m.family === 'opus');
+  assert.deepEqual(opusSeed.slice(0, 2).map((m) => [m.id, m.label, Boolean(m.beyondAlias)]), [
+    ['claude-opus-5-6', 'Opus 5.6', true],
+    ['claude-opus-5-5', 'Opus 5.5', false],
+  ]);
+  const options = newSessionOptions({ profiles: [] }, { env: {}, homedir: () => '/harbor-test-no-home' });
+  const opusRow = options.providers.claude.models.find((m) => m.value === 'opus');
+  assert.equal(opusRow.label, 'Opus 5.5', 'the opus alias row names the model the alias starts');
+  assert.equal(options.providers.claude.modelVersions.find((v) => v.family === 'opus').id, 'claude-opus-5-6',
+    'Opus 5.6 leads the versions list');
+});
+
+// Two-sided: the SAME seed labels the family 5.5 against a 2.1.321-shaped
+// binary (names opus-5-5, not 5-6) and 5.6 once the binary names 5-6, the
+// release where the alias moves; and without the mark it would have lied.
+test('a beyondAlias seed id labels its family only once the scanned binary names it', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'model-catalog-beyond-'));
+  const oldBin = path.join(dir, 'claude-old');
+  const newBin = path.join(dir, 'claude-new');
+  await fs.writeFile(oldBin, '"claude-opus-5-5" "claude-sonnet-5-5" "claude-opus-5"');
+  await fs.writeFile(newBin, '"claude-opus-5-6" "claude-opus-5-5" "claude-sonnet-5-6" "claude-sonnet-5-5"');
+  const seed = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5'];
+  const label = (catalog, family) => catalog.families().find((f) => f.family === family).label;
+
+  const marked = createModelCatalog({ seedIds: seed, beyondAliasIds: ['claude-opus-5-6', 'claude-sonnet-5-6'] });
+  assert.equal(label(marked, 'opus'), 'Opus 5.5', 'before any scan');
+  assert.equal((await marked.refresh({ env: { HARBOR_CLAUDE_BIN: oldBin } })).ok, true);
+  assert.equal(label(marked, 'opus'), 'Opus 5.5', 'old binary: alias still starts 5.5');
+  assert.equal(label(marked, 'sonnet'), 'Sonnet 5.5');
+  assert.equal(marked.versions().find((v) => v.family === 'opus').id, 'claude-opus-5-6', '5.6 still offered by id');
+  assert.equal((await marked.refresh({ env: { HARBOR_CLAUDE_BIN: newBin } })).ok, true);
+  assert.equal(label(marked, 'opus'), 'Opus 5.6', 'new binary names 5.6: the alias label moves');
+  assert.equal(label(marked, 'sonnet'), 'Sonnet 5.6');
+
+  const unmarked = createModelCatalog({ seedIds: seed });
+  assert.equal((await unmarked.refresh({ env: { HARBOR_CLAUDE_BIN: oldBin } })).ok, true);
+  assert.equal(label(unmarked, 'opus'), 'Opus 5.6', 'without the mark the row would name a model the alias does not start');
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('capabilities: Sonnet 5.5 survives a failed discovery and still names the sonnet alias', async () => {
+  const { MODEL_VERSION_SEED, newSessionOptions } = require('../../src/main/providers/capabilities.js');
+  const sonnetSeed = MODEL_VERSION_SEED.filter((m) => m.family === 'sonnet' && !m.beyondAlias);
   assert.equal(sonnetSeed[0].id, 'claude-sonnet-5-5');
   assert.equal(sonnetSeed[0].label, 'Sonnet 5.5');
-  const catalog = createModelCatalog({ seedIds: MODEL_VERSION_SEED.map((m) => m.id) });
+  assert.ok(MODEL_VERSION_SEED.some((m) => m.id === 'claude-sonnet-5-6' && m.beyondAlias), 'Sonnet 5.6 is offered by id');
+  const catalog = seedCatalog(MODEL_VERSION_SEED);
   const missing = path.join(os.tmpdir(), 'harbor-missing-sonnet-binary', 'claude');
   assert.equal((await catalog.refresh({ env: { HARBOR_CLAUDE_BIN: missing } })).ok, false);
   assert.deepEqual(catalog.families().find((m) => m.family === 'sonnet'), {
@@ -236,7 +278,7 @@ test('capabilities: Haiku 5.5 survives a failed discovery and leads the haiku fa
   assert.equal(haikuSeed[0].id, 'claude-haiku-5-5');
   assert.equal(haikuSeed[0].label, 'Haiku 5.5');
   assert.ok(haikuSeed.some((m) => m.id === 'claude-haiku-4-5'), 'Haiku 4.5 stays offered');
-  const catalog = createModelCatalog({ seedIds: MODEL_VERSION_SEED.map((m) => m.id) });
+  const catalog = seedCatalog(MODEL_VERSION_SEED);
   const missing = path.join(os.tmpdir(), 'harbor-missing-haiku-binary', 'claude');
   assert.equal((await catalog.refresh({ env: { HARBOR_CLAUDE_BIN: missing } })).ok, false);
   assert.deepEqual(catalog.families().find((m) => m.family === 'haiku'), {

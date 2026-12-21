@@ -12,6 +12,22 @@ test('fresh launch labels the renderer default while keeping other pinned versio
   assert.equal(rows.some(row => row.value === 'claude-opus-4-7'), false);
 });
 
+// 2026-12-21, CLI 2.1.321: `--model claude-opus-5-6` launches, `/model claude-opus-5-6` in a
+// running session is refused ("Not supported in this version of Claude Code"). A new
+// session offers 5.6; a reconfigure, which types /model, does not, but still names a
+// session that is already on 5.6.
+test('a launch-only version is offered to new sessions and left out of a live switch', () => {
+  const providerOptions = newSessionOptions({ profiles: [], providers: {} }, { env: {}, homedir: () => '/harbor-test-no-home' }).providers.claude;
+  const launch = sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus', showVersions: true });
+  assert.ok(launch.some(row => row.value === 'claude-opus-5-6' && row.label === 'Opus 5.6'));
+  assert.ok(launch.some(row => row.value === 'claude-sonnet-5-6'));
+  const live = sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus', showVersions: true, liveSwitch: true });
+  assert.equal(live.some(row => row.value === 'claude-opus-5-6' || row.value === 'claude-sonnet-5-6'), false);
+  assert.ok(live.some(row => row.value === 'claude-opus-5-5'), 'versions the CLI knows stay switchable');
+  const onFiveSix = sessionModelOptions({ provider: 'claude', providerOptions, model: 'claude-opus-5-6', showVersions: true, liveSwitch: true });
+  assert.deepEqual(onFiveSix[0], { value: 'claude-opus-5-6', label: 'Opus 5.6', hint: 'current' });
+});
+
 test('model switch constrains both displayed and submitted effort to that model', () => {
   const providerOptions = { efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     defaultEffort: 'medium', effortsByModel: { older: ['low', 'medium', 'high', 'xhigh'] } };
