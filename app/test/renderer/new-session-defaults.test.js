@@ -14,7 +14,7 @@ test('a fresh renderer uses the completed setup defaults', () => {
 });
 test('without config defaults the pin is only used when Claude is enabled', () => {
   assert.deepEqual(resolve({ options: { providers } }), {
-    provider: 'claude', model: 'claude-opus-5-5', effort: 'high', account: 'personal',
+    provider: 'claude', model: 'claude-opus-5-6', effort: 'xhigh', account: 'personal',
   });
   assert.deepEqual(resolve({ options: { providers: { codex: providers.codex } } }), {
     provider: 'codex', model: 'default', effort: 'medium', account: 'codex',

@@ -23,7 +23,12 @@ const PROFILES = [
 test('new session options source Claude family aliases and provider defaults', () => {
   const options = newSessionOptions({ profiles: PROFILES });
   assert.deepEqual(options.accounts, ['personal', 'team', 'lab']);
-  assert.deepEqual(options.providers.claude.models.map((model) => model.value), ['default', 'fable', 'opus', 'sonnet', 'haiku']);
+  // A family whose newest launchable model is ahead of its alias (Opus 5.6 and
+  // Sonnet 5.6 on CLI 2.1.321) launches that model by full id; the rest stay aliases.
+  assert.deepEqual(options.providers.claude.models.map((model) => model.value),
+    ['default', 'fable', 'claude-opus-5-6', 'claude-sonnet-5-6', 'haiku']);
+  assert.deepEqual(options.providers.claude.models.map((model) => model.liveValue || model.value),
+    ['default', 'fable', 'opus', 'sonnet', 'haiku']);
   assert.equal(options.providers.claude.defaultModel, 'default');
   // Codex models are DISCOVERED from a configured codex home's
   // models_cache.json; with no codex profile here there is nothing to read, so

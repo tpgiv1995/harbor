@@ -1,7 +1,7 @@
 'use strict';
 
-// Pat's default since 2026-09-28: Opus 5.5 at effort high (xhigh is picked per session for hard work).
-const FALLBACK = { provider: 'claude', model: 'claude-opus-5-5', effort: 'high' };
+// Pat's default since 2026-12-21: Opus 5.6 at effort xhigh (was Opus 5.5 at high from 2026-09-28).
+const FALLBACK = { provider: 'claude', model: 'claude-opus-5-6', effort: 'xhigh' };
 
 // 2026-09-19: a fresh renderer uses setup's defaults. Reading an older saved
 // choice never migrates or rewrites it; only an explicit save may replace it.

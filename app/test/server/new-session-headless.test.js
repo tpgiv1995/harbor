@@ -116,7 +116,9 @@ test('headless new-session options and candidate folders are available without a
   const withGemini = (await call(h.url, 'new-session:options')).result;
   assert.deepEqual(Object.keys(withGemini.providers), ['claude', 'codex', 'cursor', 'gemini']);
   assert.equal(withGemini.providers.gemini.bin, stand);
-  assert.equal(options.providers.claude.models.some(({ value }) => value === 'opus'), true);
+  // The Opus favourite launches the newest Opus the CLI runs (claude-opus-5-6 by full id on
+  // CLI 2.1.321) and keeps the alias for a live switch.
+  assert.equal(options.providers.claude.models.some(({ value, liveValue }) => (liveValue || value) === 'opus'), true);
   assert.deepEqual(await h.composed.router.call('new-session:folder'), [h.recent, h.older]);
 });
 

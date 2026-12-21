@@ -15,8 +15,11 @@ function effortLabel(value) {
 // liveSwitch: the pick is typed as /model into a running session. A version
 // marked switchable: false is one the installed CLI launches but refuses there
 // (Opus 5.6 on CLI 2.1.321, "Not supported in this version of Claude Code").
+// A family row that launches a full id the CLI refuses in a running session
+// carries liveValue/liveLabel: the alias, and the model the alias starts.
 function sessionModelOptions({ provider, providerOptions, caps, model, showVersions, liveSwitch = false }) {
-  const rows = [...(providerOptions?.models || [])];
+  const rows = (providerOptions?.models || [])
+    .map((row) => (liveSwitch && row.liveValue ? { value: row.liveValue, label: row.liveLabel } : row));
   const versions = caps?.models?.versions || providerOptions?.modelVersions || [];
   if (provider === 'claude' && showVersions) {
     for (const item of versions) {
@@ -25,8 +28,11 @@ function sessionModelOptions({ provider, providerOptions, caps, model, showVersi
     }
   }
   if (model && !rows.some(row => row.value === model)) {
+    // A saved bare alias whose favourite now launches a full id ('opus' while the
+    // Opus row is claude-opus-5-6) keeps its own row, named for what it starts.
+    const alias = (providerOptions?.models || []).find(row => row.liveValue === model);
     const known = [...(caps?.models?.cached || []), ...versions].find(item => item.id === model);
-    rows.unshift({ value: model, label: known?.label || model, hint: 'current' });
+    rows.unshift({ value: model, label: alias?.liveLabel || known?.label || model, hint: 'current' });
   }
   return rows;
 }

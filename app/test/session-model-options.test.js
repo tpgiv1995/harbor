@@ -21,9 +21,14 @@ test('a launch-only version is offered to new sessions and left out of a live sw
   const launch = sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus', showVersions: true });
   assert.ok(launch.some(row => row.value === 'claude-opus-5-6' && row.label === 'Opus 5.6'));
   assert.ok(launch.some(row => row.value === 'claude-sonnet-5-6'));
+  assert.equal(launch.filter(row => row.value === 'claude-opus-5-6').length, 1, 'the favourite is not repeated under versions');
   const live = sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus', showVersions: true, liveSwitch: true });
   assert.equal(live.some(row => row.value === 'claude-opus-5-6' || row.value === 'claude-sonnet-5-6'), false);
+  assert.deepEqual(live.find(row => row.value === 'opus'), { value: 'opus', label: 'Opus 5.5' },
+    'a live switch offers the alias under the model it starts');
   assert.ok(live.some(row => row.value === 'claude-opus-5-5'), 'versions the CLI knows stay switchable');
+  assert.deepEqual(sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus' })[0],
+    { value: 'opus', label: 'Opus 5.5', hint: 'current' }, 'a saved bare alias is named for what it starts, never shown raw');
   const onFiveSix = sessionModelOptions({ provider: 'claude', providerOptions, model: 'claude-opus-5-6', showVersions: true, liveSwitch: true });
   assert.deepEqual(onFiveSix[0], { value: 'claude-opus-5-6', label: 'Opus 5.6', hint: 'current' });
 });

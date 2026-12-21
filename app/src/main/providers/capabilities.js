@@ -220,13 +220,25 @@ function newSessionOptions(rawConfig, deps = {}) {
   const catalogsByProfile = Object.fromEntries((config.profiles || [])
     .filter(profile => profile.provider === 'codex' && catalogs.has(profile.configHome))
     .map(profile => [profile.id, catalogs.get(profile.configHome)]));
+  // The family rows (the favourites at the top of the model list) launch the
+  // NEWEST model the installed CLI runs. Normally that is the bare alias; when
+  // the newest is a beyondAlias id the alias does not start yet (Opus 5.6 and
+  // Sonnet 5.6 on CLI 2.1.321, Pat 2026-12-21: "sonnet 5.6 as preference over
+  // sonnet 5.5"), the row carries the full id, plus the alias as liveValue for
+  // a switch inside a running session, where the CLI refuses the full id.
+  const claudeVersions = modelCatalog.versions();
   const registry = {
       claude: {
         defaultModel: 'default',
-        modelVersions: modelCatalog.versions(),
+        modelVersions: claudeVersions,
         models: [
           { value: 'default', label: 'Account default' },
-          ...modelCatalog.families().map(({ alias, label }) => ({ value: alias, label })),
+          ...modelCatalog.families().map(({ alias, label, family }) => {
+            const newest = claudeVersions.find((v) => v.family === family);
+            return newest && newest.switchable === false
+              ? { value: newest.id, label: newest.label, liveValue: alias, liveLabel: label }
+              : { value: alias, label };
+          }),
         ],
         efforts: ['default', ...EFFORT_LEVELS],
       },

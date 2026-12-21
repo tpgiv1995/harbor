@@ -209,7 +209,10 @@ const seedCatalog = (MODEL_VERSION_SEED, extra = {}) => createModelCatalog({
   ...extra,
 });
 
-test('capabilities: Opus 5.6 is offered as a version while the opus row names what the alias starts', () => {
+// Pat 2026-12-21: the family rows (the favourites) launch the newest model the
+// CLI runs, so the Opus and Sonnet rows start 5.6 by full id; a live switch
+// falls back to the alias (liveValue), which names what /model opus starts.
+test('capabilities: the opus and sonnet favourites launch 5.6 by full id, the alias kept for a live switch', () => {
   const { MODEL_VERSION_SEED, newSessionOptions } = require('../../src/main/providers/capabilities.js');
   const opusSeed = MODEL_VERSION_SEED.filter((m) => m.family === 'opus');
   assert.deepEqual(opusSeed.slice(0, 2).map((m) => [m.id, m.label, Boolean(m.beyondAlias)]), [
@@ -217,8 +220,14 @@ test('capabilities: Opus 5.6 is offered as a version while the opus row names wh
     ['claude-opus-5-5', 'Opus 5.5', false],
   ]);
   const options = newSessionOptions({ profiles: [] }, { env: {}, homedir: () => '/harbor-test-no-home' });
-  const opusRow = options.providers.claude.models.find((m) => m.value === 'opus');
-  assert.equal(opusRow.label, 'Opus 5.5', 'the opus alias row names the model the alias starts');
+  const rows = options.providers.claude.models;
+  assert.deepEqual(rows.find((m) => m.label === 'Opus 5.6'),
+    { value: 'claude-opus-5-6', label: 'Opus 5.6', liveValue: 'opus', liveLabel: 'Opus 5.5' });
+  assert.deepEqual(rows.find((m) => m.label === 'Sonnet 5.6'),
+    { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', liveValue: 'sonnet', liveLabel: 'Sonnet 5.5' });
+  assert.deepEqual(rows.find((m) => m.value === 'haiku'), { value: 'haiku', label: 'Haiku 5.5' },
+    'a family whose newest model the CLI knows stays the bare alias');
+  assert.equal(rows.some((m) => m.value === 'opus' || m.value === 'sonnet'), false);
   assert.equal(options.providers.claude.modelVersions.find((v) => v.family === 'opus').id, 'claude-opus-5-6',
     'Opus 5.6 leads the versions list');
 });
@@ -264,7 +273,7 @@ test('capabilities: Sonnet 5.5 survives a failed discovery and still names the s
     alias: 'sonnet', label: 'Sonnet 5.5', family: 'sonnet',
   });
   const options = newSessionOptions({ profiles: [] }, { env: {}, homedir: () => '/harbor-test-no-home' });
-  assert.equal(options.providers.claude.models.find((m) => m.value === 'sonnet').label, 'Sonnet 5.5');
+  assert.equal(options.providers.claude.models.find((m) => m.liveValue === 'sonnet').liveLabel, 'Sonnet 5.5');
   assert.equal(labelForId('claude-sonnet-5-5'), 'Sonnet 5.5');
   assert.ok(extractIdsFromText('"claude-sonnet-5-5"').has('claude-sonnet-5-5'));
 });
