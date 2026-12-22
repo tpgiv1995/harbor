@@ -29,6 +29,10 @@ test('a launch-only version is offered to new sessions and left out of a live sw
   assert.ok(live.some(row => row.value === 'claude-opus-5-5'), 'versions the CLI knows stay switchable');
   assert.deepEqual(sessionModelOptions({ provider: 'claude', providerOptions, model: 'opus' })[0],
     { value: 'opus', label: 'Opus 5.5', hint: 'current' }, 'a saved bare alias is named for what it starts, never shown raw');
+  const caps = { models: { families: [{ alias: 'opus', label: 'Opus 5.6' }], versions: [], cached: [] } };
+  const pointed = sessionModelOptions({ provider: 'claude', providerOptions, caps, model: 'claude-opus-5-6', liveSwitch: true });
+  assert.deepEqual(pointed.find(row => row.value === 'opus'), { value: 'opus', label: 'Opus 5.6' },
+    'a home that points the alias at 5.6 is offered as 5.6');
   const onFiveSix = sessionModelOptions({ provider: 'claude', providerOptions, model: 'claude-opus-5-6', showVersions: true, liveSwitch: true });
   assert.deepEqual(onFiveSix[0], { value: 'claude-opus-5-6', label: 'Opus 5.6', hint: 'current' });
 });

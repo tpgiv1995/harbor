@@ -12,7 +12,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { createModelCatalog } = require('./model-catalog.js');
+const { aliasTargetsFrom, createModelCatalog } = require('./model-catalog.js');
 const { legacyConfig } = require('../config/migrate.js');
 const { compareVersions } = require('./cli-updates.js');
 const { codexHomes, readCodexCache } = require('./codex-model-catalog.js');
@@ -399,9 +399,8 @@ function activeInstall(records) {
   return records.find((r) => r && r.installPath) || records[0];
 }
 
-async function enumeratePlugins(home) {
+async function enumeratePlugins(home, settings) {
   const installed = await readJson(path.join(home, 'plugins', 'installed_plugins.json'));
-  const settings = await readJson(path.join(home, 'settings.json'));
   const enabledMap = (settings && settings.enabledPlugins) || {};
   const plugins = [];
   const map = (installed && installed.plugins) || {};
@@ -486,6 +485,11 @@ function createCapabilitiesProvider(deps = {}) {
     if (!home) return result;
 
     const claudeJson = await readJson(path.join(home, '.claude.json'));
+    const settings = await readJson(path.join(home, 'settings.json'));
+
+    // The family rows are typed as `/model <alias>` into this session, so they
+    // name what THIS home's aliases start.
+    result.models.families = modelCatalog.families(aliasTargetsFrom(settings?.env));
 
     // (1) Live model option cache (currently carries Fable). Value -> id,
     // keeping label/description for the row.
@@ -509,7 +513,7 @@ function createCapabilitiesProvider(deps = {}) {
 
     // (6) Plugins (all installed, enabled flag from settings) + MCP server
     // names (config-declared plus plugin-provided). Names only.
-    const plugins = await enumeratePlugins(home);
+    const plugins = await enumeratePlugins(home, settings);
     result.plugins = plugins.map((p) => ({
       name: p.name,
       marketplace: p.marketplace,

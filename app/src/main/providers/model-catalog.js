@@ -205,15 +205,36 @@ function buildVersions(ids) {
 // claude-opus-5-5 (probed both). `aliasIds`, when given, is the set the alias
 // can resolve to: the ids the installed binary itself names. A family with no
 // id in that set falls back to its newest id.
-function buildFamilies(versions, aliasIds = null) {
+// `aliasTargets` ({opus: 'claude-opus-5-6'}) is what a home's settings say its
+// aliases start (aliasTargetsFrom below); it wins over both.
+function buildFamilies(versions, aliasIds = null, aliasTargets = {}) {
   return FAMILIES
     .map((family) => {
       const inFamily = versions.filter((v) => v.family === family);
       if (!inFamily.length) return null;
       const flagship = (aliasIds && inFamily.find((v) => aliasIds.has(v.id))) || inFamily[0];
-      return { alias: family, label: flagship.label, family };
+      const target = aliasTargets[family];
+      return { alias: family, label: target ? labelForId(target) : flagship.label, family };
     })
     .filter(Boolean);
+}
+
+// A home can point the aliases elsewhere with ANTHROPIC_DEFAULT_<FAMILY>_MODEL
+// in its settings.json `env` (2026-12-22: Pat's homes send opus and sonnet to
+// 5.6 on CLI 2.1.321, whose own table still says 5.5). On a subscription plan
+// a running session then REFUSES `/model opus` ("Not supported in this version
+// of Claude Code") until the same settings also list the model under
+// `modelPicker.options` with `behavesAs`; an API-key session never refused, so
+// only a real plan proves this. Both lines are followed by sessions already
+// running (driven on 2.1.321). Only a plain first-party id of the same family is
+// a target; a gateway or Bedrock name is left to the catalog's own answer.
+function aliasTargetsFrom(env) {
+  const targets = {};
+  for (const family of FAMILIES) {
+    const id = String(env?.[`ANTHROPIC_DEFAULT_${family.toUpperCase()}_MODEL`] || '').trim().replace(/\[1m\]$/i, '');
+    if (isLaunchableId(id) && familyOf(id) === family) targets[family] = id;
+  }
+  return targets;
 }
 
 // The catalog: seeded synchronously from the static list, refreshed
@@ -298,7 +319,7 @@ function createModelCatalog({ seedIds, beyondAliasIds, cacheFile } = {}) {
     refresh,
     ids: () => [...ids],
     versions: () => versions.map((v) => ({ ...v })),
-    families: () => families.map((f) => ({ ...f })),
+    families: (aliasTargets) => (aliasTargets ? buildFamilies(versions, cliKnown, aliasTargets) : families.map((f) => ({ ...f }))),
   };
 }
 
@@ -311,5 +332,6 @@ module.exports = {
   resolveClaudeBinary,
   buildVersions,
   buildFamilies,
+  aliasTargetsFrom,
   FAMILIES,
 };

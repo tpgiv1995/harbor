@@ -4580,6 +4580,16 @@ for (const fixtureName of ['claude-2.1.312-model-sonnet-120.txt', 'claude-2.1.31
   });
 }
 
+// 2026-12-22, CLI 2.1.321 with ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-6: the
+// dialog names the raw id, not "Opus 5.6" (real capture, its folder shortened).
+test('Claude /model opus is confirmed when the alias is pointed at a model the CLI has no name for', async () => {
+  const dialog = fs.readFileSync(path.join(__dirname, '../fixtures/effort-switch', 'claude-2.1.321-model-opus-pointed-120.txt'), 'utf8');
+  const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
+  afterEnterScreens(h, ['conversation\n❯', dialog, 'conversation\n❯']);
+  await createSessionSend(h.deps).send({ sessionId: 's-model-pointed', text: '/model opus', provider: 'claude', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  assert.deepEqual(h.sent.map(({ text }) => text), ['/model ', 'opus', '\r', '1', '\r']);
+});
+
 // 2026-11-19, CLI 2.1.321 (four of seven live drives): the CLI drew only the
 // echoed command, no box and no result, for longer than the old 4.5-second
 // watch, then opened the dialog, which stayed open.

@@ -287,6 +287,25 @@ test('personal session diverges: fast-mode available (API auth), no team mcp, ce
   }
 });
 
+test('the family rows of a session name what its OWN home points the aliases at', async () => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'harbor-caps-alias-'));
+  const personal = path.join(root, 'personal');
+  const team = path.join(root, 'team');
+  try {
+    await fsp.mkdir(personal, { recursive: true });
+    await fsp.mkdir(team, { recursive: true });
+    await fsp.writeFile(path.join(personal, 'settings.json'), JSON.stringify({
+      env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-6', ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-6' },
+    }));
+    const provider = providerFor({ personal, team }, null);
+    const opus = async (id) => (await provider.get(id)).models.families.find((f) => f.alias === 'opus').label;
+    assert.equal(await opus('personal-1'), 'Opus 5.6');
+    assert.equal(await opus('team-1'), 'Opus 5.5', 'a home without the setting keeps the CLI\'s own answer');
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('unattributed session still returns the static shell (families, versions, builtins)', async () => {
   const caps = await providerFor({}, null).get('unknown-1');
   assert.equal(caps.account, null);

@@ -190,8 +190,15 @@ function modelFromSetModelStdout(text) {
   const stripped = String(text || '').replace(/\[[0-9;]*m/g, '');
   const match = stripped.match(/Set model to\s+(.+?)(?:\s+and saved\b|<\/local-command-stdout>|$)/i);
   if (!match) return null;
-  const name = match[1].trim();
+  // 2.1.321 records the name in backticks ("Set model to `Fable 5.2` and
+  // saved…"), where older CLIs wrote ANSI bold. Read with its backticks it named
+  // no id, and the phone header kept the model the session had just left until
+  // the next reply (2026-12-22).
+  const name = match[1].replace(/`/g, '').trim();
   if (!name || /^default$/i.test(name)) return null;
+  // An alias pointed at a model the CLI has no name for is confirmed by raw id.
+  const rawId = /^(claude-[a-z0-9-]+)(?:\[1m\])?$/i.exec(name)?.[1];
+  if (rawId) return modelDisplay(rawId.toLowerCase());
   const family = name.toLowerCase().split(/[\s-]/)[0];
   return { id: idFromModelName(name), name, tone: FAMILY_TONE[family] || 'other' };
 }

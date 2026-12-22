@@ -7,8 +7,27 @@ const { composeServer } = require('./compose.js');
 // (daemon/interactive-priority.js).
 require('../daemon/interactive-priority.js').raiseToInteractive();
 
+// The phone's Claude model list follows the installed CLI, as the desktop's
+// does (main/index.js): once at boot, then every 6 hours. Without it this
+// process kept the list it was started with, and the phone had no Opus 5.6 half
+// a day after the desktop did (2026-12-22). A warm refresh is one stat and one
+// small cache file the desktop already keeps. The sheets ask on every open, so
+// nothing is broadcast; a failed refresh leaves the shipped list standing.
+const MODEL_REFRESH_MS = 6 * 60 * 60 * 1000;
+function startModelRefresh({ catalog = require('../main/providers/capabilities.js').modelCatalog, env = process.env, log = console.warn, everyMs = MODEL_REFRESH_MS } = {}) {
+  if (env.HARBOR_E2E === '1' || env.HARBOR_NO_MODEL_DISCOVERY === '1') return null;
+  const run = () => Promise.resolve().then(() => catalog.refresh()).then(
+    (result) => { if (!result?.ok) log(`harbor-server: model catalog: ${result?.reason}; menus stay on the shipped list`); },
+    (error) => log('harbor-server: model catalog refresh failed:', error?.message || error),
+  );
+  const timer = setInterval(run, everyMs);
+  timer.unref?.();
+  return { first: run(), stop: () => clearInterval(timer) };
+}
+
 async function main() {
   const composed = await composeServer();
+  startModelRefresh();
   const address = await composed.listen();
   console.log(`harbor-server listening on ${address.address}:${address.port}`);
   console.log(`harbor-server token: ${composed.userDataDir}/server-token`);
@@ -53,4 +72,4 @@ if (require.main === module) {
   startFromCli();
 }
 
-module.exports = { main, stampConsole, startFromCli };
+module.exports = { main, stampConsole, startFromCli, startModelRefresh };

@@ -16,10 +16,13 @@ function effortLabel(value) {
 // marked switchable: false is one the installed CLI launches but refuses there
 // (Opus 5.6 on CLI 2.1.321, "Not supported in this version of Claude Code").
 // A family row that launches a full id the CLI refuses in a running session
-// carries liveValue/liveLabel: the alias, and the model the alias starts.
+// carries liveValue/liveLabel: the alias, and the model the alias starts. The
+// session's own capabilities know better when its home points the alias
+// elsewhere (capabilities.js, aliasTargetsFrom), so their family label wins.
 function sessionModelOptions({ provider, providerOptions, caps, model, showVersions, liveSwitch = false }) {
+  const aliasLabel = (row) => caps?.models?.families?.find((f) => f.alias === row.liveValue)?.label || row.liveLabel;
   const rows = (providerOptions?.models || [])
-    .map((row) => (liveSwitch && row.liveValue ? { value: row.liveValue, label: row.liveLabel } : row));
+    .map((row) => (liveSwitch && row.liveValue ? { value: row.liveValue, label: aliasLabel(row) } : row));
   const versions = caps?.models?.versions || providerOptions?.modelVersions || [];
   if (provider === 'claude' && showVersions) {
     for (const item of versions) {
@@ -32,7 +35,7 @@ function sessionModelOptions({ provider, providerOptions, caps, model, showVersi
     // Opus row is claude-opus-5-6) keeps its own row, named for what it starts.
     const alias = (providerOptions?.models || []).find(row => row.liveValue === model);
     const known = [...(caps?.models?.cached || []), ...versions].find(item => item.id === model);
-    rows.unshift({ value: model, label: alias?.liveLabel || known?.label || model, hint: 'current' });
+    rows.unshift({ value: model, label: (alias && aliasLabel(alias)) || known?.label || model, hint: 'current' });
   }
   return rows;
 }

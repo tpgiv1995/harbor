@@ -13,6 +13,7 @@ const {
   labelForId,
   compareVersionsDesc,
   buildVersions,
+  aliasTargetsFrom,
   buildFamilies,
   resolveClaudeBinary,
 } = require('../../src/main/providers/model-catalog.js');
@@ -258,6 +259,17 @@ test('a beyondAlias seed id labels its family only once the scanned binary names
   assert.equal((await unmarked.refresh({ env: { HARBOR_CLAUDE_BIN: oldBin } })).ok, true);
   assert.equal(label(unmarked, 'opus'), 'Opus 5.6', 'without the mark the row would name a model the alias does not start');
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('a family row names the model the home points its alias at, and only a plain id of that family counts', () => {
+  const catalog = createModelCatalog({ seedIds: ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5'], beyondAliasIds: ['claude-opus-5-6'] });
+  const labels = (env) => Object.fromEntries(catalog.families(aliasTargetsFrom(env)).map((f) => [f.alias, f.label]));
+  assert.deepEqual(labels({ ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-6[1m]' }), { opus: 'Opus 5.6', sonnet: 'Sonnet 5.5' });
+  assert.deepEqual(labels(undefined), { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5' }, 'no setting: the binary decides');
+  for (const value of ['', 'us.anthropic.claude-opus-5-6-v1:0', 'claude-sonnet-5-5', 'claude-opus-5-5-20260901', 'my-gateway-model']) {
+    assert.equal(labels({ ANTHROPIC_DEFAULT_OPUS_MODEL: value }).opus, 'Opus 5.5', value);
+  }
+  assert.equal(catalog.families().find((f) => f.alias === 'opus').label, 'Opus 5.5', 'one home\'s answer never sticks to the catalog');
 });
 
 test('capabilities: Sonnet 5.5 survives a failed discovery and still names the sonnet alias', async () => {

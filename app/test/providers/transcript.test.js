@@ -503,6 +503,25 @@ test('a /model switch moves the header chip the instant the CLI confirms it', ()
   assert.equal(p.header.model.tone, 'opus', 'the most recent switch wins');
 });
 
+test('a 2.1.321 switch confirmation names the new model, by name or by raw id', () => {
+  // Real 2.1.321 records (2026-12-22): the name sits in backticks, and it is the
+  // raw id when an alias is pointed at a model the CLI has no name for. With no
+  // id parsed, the phone header fell back to the model the session had left.
+  for (const [said, id, name] of [
+    ['`Fable 5.2`', 'claude-fable-5-2', 'Fable 5.2'],
+    ['`Sonnet 5.5`', 'claude-sonnet-5-5', 'Sonnet 5.5'],
+    ['`claude-opus-5-6`', 'claude-opus-5-6', 'Opus 5.6'],
+    ['`claude-sonnet-5-6[1m]`', 'claude-sonnet-5-6', 'Sonnet 5.6'],
+  ]) {
+    const p = new TranscriptParser();
+    p.applyLine(assistantLine([{ type: 'text', text: 'working' }], { model: 'claude-haiku-5-5' }));
+    p.applyLine(userLine(`<local-command-stdout>Set model to ${said} and saved as your default for new sessions</local-command-stdout>`));
+    assert.equal(p.header.model.name, name);
+    assert.equal(p.header.model.id, id);
+    assert.equal(p.header.model.tone, name.split(' ')[0].toLowerCase());
+  }
+});
+
 test('an /effort switch moves the effort badge on its confirmation, not the next reply', () => {
   // Same invisibility as /model: /effort emits no assistant message, only a
   // "Set effort level to <LEVEL> (...)" confirmation (verified 2.1.216).
