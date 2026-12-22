@@ -172,11 +172,66 @@ test('a dead record is removed only if it is still the one the sender read', asy
 test('records nobody refreshed in two weeks are pruned', async () => {
   const env = { HARBOR_INBOX_DIR: realTmp() };
   await inbox.writeRecord({ sessionId: SID, socket: `cc-msg-${'2'.repeat(32)}`, token: TOKEN }, env);
-  const file = inbox.recordPath(SID, env);
-  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fs.writeFileSync(file, JSON.stringify({ ...old, at: new Date(Date.now() - 15 * 86_400_000).toISOString() }));
+  await inbox.writeRecord({ sessionId: SID2, socket: `cc-msg-${'4'.repeat(32)}`, token: TOKEN }, env);
+  const pipes = path.join(env.HARBOR_INBOX_DIR, 'pipes');
+  const aged = new Date(Date.now() - 15 * 86_400_000);
+  for (const file of [inbox.recordPath(SID, env), path.join(pipes, `${'2'.repeat(32)}.json`)]) fs.utimesSync(file, aged, aged);
   assert.equal(await inbox.pruneRecords(env), 1);
   assert.equal(inbox.readRecord(SID, env), null);
+  assert.ok(inbox.readRecord(SID2, env), 'a fresh one stays');
+  assert.deepEqual(fs.readdirSync(pipes).filter((name) => name.length > 30), [`${'4'.repeat(32)}.json`], 'and so does its pipe file only');
+});
+
+// 2026-12-22, "UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s": every prompt queued for the
+// registry lock while other sessions' starts read all 4,800 records under it.
+test('an unchanged prompt never waits for the registry, and a busy registry is given up on', async () => {
+  const { withLock } = require('../../src/shared/os-lock.cjs');
+  const { env } = freshInbox();
+  const record = { sessionId: SID, socket: deadPipe(), token: TOKEN };
+  await inbox.writeRecord(record, env);
+  const name = `harbor-inbox-registry:${fs.realpathSync.native(env.HARBOR_INBOX_DIR).toLowerCase()}`;
+  let release;
+  const holding = withLock(name, () => new Promise((resolve) => { release = resolve; }));
+  while (!release) await new Promise((resolve) => setTimeout(resolve, 5));
+  const started = Date.now();
+  assert.equal((await inbox.writeRecord(record, env)).reason, 'unchanged');
+  assert.ok(Date.now() - started < 100, 'answered without the lock');
+  assert.equal((await inbox.writeRecord({ ...record, socket: deadPipe() }, env, { waitMs: 150 })).reason, 'registry busy');
+  release();
+  await holding;
+});
+
+test('a start opens no other session\'s record, however many there are', async () => {
+  const { env } = freshInbox();
+  await inbox.writeRecord({ sessionId: SID, socket: deadPipe(), token: TOKEN }, env);
+  const others = Array.from({ length: 40 }, () => crypto.randomUUID());
+  for (const id of others) fs.writeFileSync(inbox.recordPath(id, env), JSON.stringify({ sessionId: id, socket: deadPipe(), token: TOKEN, at: new Date().toISOString() }));
+  const read = fs.readFileSync;
+  const opened = [];
+  fs.readFileSync = (file, ...rest) => { opened.push(path.basename(String(file), '.json')); return read(file, ...rest); };
+  try {
+    await inbox.writeRecord({ sessionId: SID2, socket: deadPipe(), token: TOKEN }, env);
+    await inbox.pruneRecordsIfDue(env);
+  } finally { fs.readFileSync = read; }
+  assert.deepEqual(opened.filter((id) => others.includes(id)), []);
+});
+
+test('a session recorded before pipes had their own files is still marked when /clear leaves it', async () => {
+  const { env } = freshInbox();
+  const pipe = deadPipe();
+  fs.mkdirSync(env.HARBOR_INBOX_DIR, { recursive: true });
+  fs.writeFileSync(inbox.recordPath(SID, env), JSON.stringify({ sessionId: SID, socket: pipe, token: TOKEN, at: new Date().toISOString() }));
+  await inbox.writeRecord({ sessionId: SID2, socket: pipe, token: TOKEN }, env);
+  assert.equal(inbox.lookup(SID, env)?.clearedInto, SID2);
+  assert.equal(inbox.readRecord(SID2, env).socket, pipe);
+});
+
+test('starts share one prune every six hours', async () => {
+  const { env } = freshInbox();
+  await inbox.writeRecord({ sessionId: SID, socket: deadPipe(), token: TOKEN }, env);
+  assert.equal(await inbox.pruneRecordsIfDue(env), 0);
+  assert.equal(await inbox.pruneRecordsIfDue(env), null);
+  assert.equal(await inbox.pruneRecordsIfDue(env, Date.now() + 7 * 60 * 60_000), 0);
 });
 
 // Round twenty-one: the pane keeps the old id for as long as it lives.

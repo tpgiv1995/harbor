@@ -66,6 +66,8 @@ const SESSION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const MAX_FRAME_CHARS = 1_000_000;
 const RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const RECORD_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
+const PRUNE_EVERY_MS = 6 * 60 * 60_000;
+const PRUNE_BATCH = 25;
 
 function inboxDir(env = process.env) {
   return env.HARBOR_INBOX_DIR || path.join(os.homedir(), '.harbor', 'inboxes');
@@ -108,26 +110,60 @@ function registryLockName(env) {
   try { real = fs.realpathSync.native(dir); } catch { /* not created yet: the resolved path */ }
   return `harbor-inbox-registry:${real.toLowerCase()}`;
 }
-function withRegistry(env, fn) {
-  return withLock(registryLockName(env), fn, { waitMs: 10_000 });
+function withRegistry(env, fn, waitMs = 10_000) {
+  return withLock(registryLockName(env), fn, { waitMs });
+}
+
+// WHICH SESSION A PIPE RUNS, IN ONE SMALL FILE PER PIPE (2026-12-22, Pat, on
+// "UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s": "have
+// gotten some of those today"). A start used to read EVERY record twice while
+// holding the lock above, once to find the session its pipe had been cleared
+// from and once to prune. At 4,800 records (two weeks of headless workers) that
+// was 0.3 s warm and 3.5 s cold per start, every other session's prompt waited
+// behind it, and a dozen sessions at once passed the hook's 10 s. Nothing that
+// runs per start or per prompt may read the whole registry.
+const pipesDir = (env) => path.join(inboxDir(env), 'pipes');
+const pipeKey = (socket) => pipeAddress(socket).slice(-32).toLowerCase();
+const ownerPath = (socket, env) => path.join(pipesDir(env), `${pipeKey(socket)}.json`);
+// Pipes recorded before those files existed: one scan, once, kept as one map.
+const legacyOwnersPath = (env) => path.join(pipesDir(env), 'legacy.json');
+function pipeOwner(socket, env) {
+  const owner = readJson(ownerPath(socket, env))?.sessionId;
+  if (owner) return owner;
+  let map = readJson(legacyOwnersPath(env));
+  if (!map) {
+    map = {};
+    for (const name of listRecords(env)) {
+      const record = readJson(path.join(inboxDir(env), name));
+      if (record && pipeAddress(record.socket)) map[pipeKey(record.socket)] = record.sessionId;
+    }
+    atomicWrite(legacyOwnersPath(env), map);
+  }
+  return map[pipeKey(socket)] || null;
 }
 
 // Writes the record only when something changed (the hook runs on every
-// prompt), atomically, so a reader never sees half a file.
-async function writeRecord(record, env = process.env) {
+// prompt), atomically, so a reader never sees half a file. An unchanged record
+// is answered without the lock: that is nearly every prompt, and it must not
+// queue behind other sessions' writes.
+async function writeRecord(record, env = process.env, { waitMs } = {}) {
+  const early = checkRecord(record, env);
+  if (early.done) return early.done;
   try {
-    return await withRegistry(env, () => writeRecordLocked(record, env));
+    return await withRegistry(env, () => writeRecordLocked(record, env), waitMs);
   } catch (error) {
     if (error?.code === 'LOCK_TIMEOUT') return { written: false, reason: 'registry busy' };
     throw error;
   }
 }
 
-function writeRecordLocked(record, env) {
+// { done } when there is nothing to write, else the record to write and where.
+function checkRecord(record, env) {
+  const refuse = (reason) => ({ done: { written: false, reason } });
   const sessionId = String(record.sessionId || '').toLowerCase();
-  if (!SESSION_RE.test(sessionId)) return { written: false, reason: 'no session id' };
-  if (!pipeAddress(record.socket)) return { written: false, reason: 'no inbox pipe' };
-  if (!TOKEN_RE.test(String(record.token || ''))) return { written: false, reason: 'no token' };
+  if (!SESSION_RE.test(sessionId)) return refuse('no session id');
+  if (!pipeAddress(record.socket)) return refuse('no inbox pipe');
+  if (!TOKEN_RE.test(String(record.token || ''))) return refuse('no token');
   const file = recordPath(sessionId, env);
   const next = {
     sessionId,
@@ -142,16 +178,23 @@ function writeRecordLocked(record, env) {
     const prev = JSON.parse(fs.readFileSync(file, 'utf8'));
     const same = ['socket', 'token', 'transcriptPath', 'cwd', 'home'].every((key) => prev[key] === next[key]);
     // Refresh the timestamp at most hourly, so an unchanged record still ages out only when unused.
-    if (same && Date.now() - Date.parse(prev.at || 0) < 60 * 60_000) return { written: false, reason: 'unchanged' };
+    if (same && Date.now() - Date.parse(prev.at || 0) < 60 * 60_000) return refuse('unchanged');
   } catch { /* no record yet */ }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return { sessionId, file, next };
+}
+
+// The record itself goes in LAST: a hook killed halfway leaves no fresh record,
+// so the next prompt does the whole change again instead of finding "unchanged".
+function writeRecordLocked(record, env) {
+  const { done, sessionId, file, next } = checkRecord(record, env); // again: it may have changed during the wait
+  if (done) return done;
+  fs.mkdirSync(pipesDir(env), { recursive: true });
   // A marker an older Harbor wrote INTO this file is kept as an entry with no
   // pipe (no resume can claim it) before the record goes over it.
   const legacy = readJson(file);
   if (legacy?.clearedInto && SESSION_RE.test(String(legacy.clearedInto))) {
     writeClears(sessionId, [...readClears(sessionId, env), { socket: null, clearedInto: legacy.clearedInto, at: legacy.at || null }], env);
   }
-  atomicWrite(file, { ...next, at: new Date().toISOString() });
   // This very process back on this session (an in-process /resume in the pane
   // that was cleared away from it): that pane holds the session again, so ITS
   // entry ends. Entries left by OTHER processes' panes stay: each of those
@@ -164,16 +207,18 @@ function writeRecordLocked(record, env) {
   // a time: any OTHER session still recorded on this pipe was cleared into this
   // one (/clear keeps the process and its inbox, and changes the session id).
   // Its record gives way to a marker entry saying so, never a route into the new one.
-  for (const name of listRecords(env)) {
-    if (name === path.basename(file)) continue;
-    const other = readJson(path.join(inboxDir(env), name));
-    // Read under the registry lock, so a resume's fresh record (a new pipe)
-    // can never be the one marked here.
-    if (!other || other.socket !== next.socket || other.sessionId === sessionId) continue;
-    const kept = readClears(other.sessionId, env).filter((entry) => entry.socket !== next.socket);
-    writeClears(other.sessionId, [...kept, { socket: next.socket, clearedInto: sessionId, at: new Date().toISOString() }], env);
-    fs.rmSync(path.join(inboxDir(env), name), { force: true });
+  // The pipe's own file names the last session recorded on it, and the record is
+  // read under the registry lock, so a resume's fresh record (a new pipe) can
+  // never be the one marked here.
+  const owner = pipeOwner(next.socket, env);
+  const other = owner && owner !== sessionId && SESSION_RE.test(owner) ? readJson(recordPath(owner, env)) : null;
+  if (other && other.socket === next.socket) {
+    const kept = readClears(owner, env).filter((entry) => entry.socket !== next.socket);
+    writeClears(owner, [...kept, { socket: next.socket, clearedInto: sessionId, at: new Date().toISOString() }], env);
+    fs.rmSync(recordPath(owner, env), { force: true });
   }
+  atomicWrite(ownerPath(next.socket, env), { sessionId });
+  atomicWrite(file, { ...next, at: new Date().toISOString() });
   return { written: true, file };
 }
 
@@ -259,21 +304,39 @@ async function dropRecord(sessionId, env = process.env, { socket = null } = {}) 
 // lives, so a marker dropped at two weeks let an agent's message to the old id
 // be typed into the new conversation. A genuine resume of the old session
 // writes a fresh record over its marker; markers are rare (one per /clear).
+// Age is the file's own time (a record is rewritten whenever it is refreshed),
+// read WITHOUT the lock; only the few old files are then removed under it, a
+// batch at a time, each checked again in case a resume just refreshed it.
 async function pruneRecords(env = process.env, now = Date.now()) {
-  try { return await withRegistry(env, () => pruneRecordsLocked(env, now)); } catch { return 0; }
+  const old = (file) => { try { return now - fs.statSync(file).mtimeMs > RECORD_MAX_AGE_MS; } catch { return false; } };
+  const files = (dir, match) => { try { return fs.readdirSync(dir).filter((name) => match.test(name)).map((name) => path.join(dir, name)); } catch { return []; } };
+  const records = listRecords(env).map((name) => path.join(inboxDir(env), name));
+  const extra = [...files(pipesDir(env), /^[0-9a-f]{32}\.json$/), ...files(inboxDir(env), /\.tmp$/), ...files(pipesDir(env), /\.tmp$/)];
+  const due = [...records.filter(old).map((file) => ({ file, record: true })), ...extra.filter(old).map((file) => ({ file }))];
+  let dropped = 0;
+  try {
+    for (let i = 0; i < due.length; i += PRUNE_BATCH) {
+      await withRegistry(env, () => {
+        for (const { file, record } of due.slice(i, i + PRUNE_BATCH)) {
+          if (!old(file)) continue;
+          if (record && SESSION_RE.test(String(readJson(file)?.clearedInto || ''))) continue;
+          try { fs.rmSync(file, { force: true }); if (record) dropped += 1; } catch { /* locked */ }
+        }
+      });
+    }
+    // Every pipe in the one-time map is gone by now; keep the file, or it would be scanned for again.
+    if (old(legacyOwnersPath(env))) await withRegistry(env, () => atomicWrite(legacyOwnersPath(env), {}));
+  } catch { /* the registry is busy: the next prune finishes */ }
+  return dropped;
 }
 
-function pruneRecordsLocked(env, now) {
-  let dropped = 0;
-  for (const name of listRecords(env)) {
-    const file = path.join(inboxDir(env), name);
-    try {
-      const { at, clearedInto } = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (clearedInto && SESSION_RE.test(String(clearedInto))) continue;
-      if (now - Date.parse(at || 0) > RECORD_MAX_AGE_MS) { fs.rmSync(file, { force: true }); dropped += 1; }
-    } catch { try { fs.rmSync(file, { force: true }); dropped += 1; } catch { /* locked */ } }
-  }
-  return dropped;
+// What the hook calls on a start: at most one prune every six hours for all
+// sessions together. The stamp goes first, so starts in the meantime skip it.
+async function pruneRecordsIfDue(env = process.env, now = Date.now()) {
+  const stamp = path.join(pipesDir(env), 'pruned');
+  try { if (now - fs.statSync(stamp).mtimeMs < PRUNE_EVERY_MS) return null; } catch { /* never pruned */ }
+  try { fs.mkdirSync(pipesDir(env), { recursive: true }); fs.writeFileSync(stamp, ''); } catch { return null; }
+  return pruneRecords(env, now);
 }
 
 // A sender label exactly as Claude would write it back: no quotes or angle
@@ -478,7 +541,7 @@ module.exports = {
   writeRecord,
   readRecord,
   dropRecord,
-  pruneRecords,
+  pruneRecords, pruneRecordsIfDue,
   cleanName,
   wrapMessage,
   newMessageId,

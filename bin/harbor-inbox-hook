@@ -11,7 +11,10 @@
 // CLAUDE_CODE_MESSAGING_TOKEN. UserPromptSubmit as well as SessionStart, so a
 // session started before this hook existed is recorded at its next prompt.
 // Writes only when something changed; never prints (no context is added) and
-// always exits 0, so a fault here can never block a prompt.
+// always exits 0, so a fault here can never block a prompt. It gives up on a
+// busy registry after 4 s and on everything after 7, well inside the 10 s the
+// settings allow it: a record missed here is written at the next prompt, while
+// running out of time shows Pat a red error (2026-12-22).
 // Why and how: app/src/shared/peer-inbox.cjs.
 
 const path = require('node:path');
@@ -34,9 +37,9 @@ process.stdin.on('end', async () => {
       cwd: hook.cwd || process.cwd(),
       home: process.env.CLAUDE_CONFIG_DIR || null,
       pid: process.ppid,
-    });
-    if (hook.hook_event_name === 'SessionStart') await inbox.pruneRecords();
+    }, process.env, { waitMs: 4000 });
+    if (hook.hook_event_name === 'SessionStart') await inbox.pruneRecordsIfDue();
   } catch { /* never block a session */ }
   process.exit(0);
 });
-setTimeout(() => process.exit(0), 9000).unref();
+setTimeout(() => process.exit(0), 7000).unref();
