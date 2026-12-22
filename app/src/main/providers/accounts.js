@@ -23,6 +23,8 @@ function createAccountsProvider({ history, homes, profiles = [], launchedHome = 
     try { return known(launchedHome ? launchedHome(id) : null); } catch { return null; }
   };
   return {
+    // Where a session of unknown plan would run; its menus name models from here.
+    defaultHome: known(fallbackDefault) ? resolvedHomes[fallbackDefault] : null,
     async resolveSession(id) {
       let meta;
       try {

@@ -1,5 +1,7 @@
 'use strict';
-// Drive the shipped renderer in the capture harness with a profile-less Codex fixture.
+// Drive the shipped renderer in the capture harness with a profile-less Codex fixture, and a Claude
+// session whose home points Sonnet at 5.6 the way Pat's do (2026-12-22, "sonnet 5.6 wasnt available in
+// dropdown picker": the running-session picker still said Sonnet 5.5, and Pinned versions left 5.6 out).
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,6 +12,7 @@ const ELECTRON = path.join(APP_DIR, 'node_modules', 'electron', 'dist', 'electro
 process.env.CAPTURE_OUTSIDE_BASE = fs.realpathSync.native(os.tmpdir());
 const { ownedRoot, captureEnv, hiddenMain, stopChild } = require('./lib/capture-runtime.cjs');
 const id = '11111111-2222-4333-8444-555555555555';
+const claudeId = '22222222-2222-4333-8444-555555555555';
 const OUT = path.join(os.tmpdir(), 'harbor-drive-model-menus');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -96,6 +99,21 @@ async function main() {
     {type:'event_msg',payload:{type:'user_message',message:'Check the model menu.'}},
   ].map(row => JSON.stringify({timestamp:new Date().toISOString(), ...row})).join('\n') + '\n';
   fs.writeFileSync(path.join(day, 'rollout-' + id + '.jsonl.zst'), require('node:zlib').zstdCompressSync(rollout));
+  const at = new Date().toISOString();
+  const claudeProject = path.join(tmp, '.claude', 'projects', 'C--projects-claude-example');
+  fs.mkdirSync(claudeProject, { recursive: true });
+  fs.writeFileSync(path.join(claudeProject, `${claudeId}.jsonl`), [
+    { type: 'user', uuid: 'u1', parentUuid: null, message: { role: 'user', content: 'Check the Claude model menu.' } },
+    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: { id: 'm1', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Ready.' }], usage: { input_tokens: 10, output_tokens: 2 } } },
+  ].map((row) => JSON.stringify({ sessionId: claudeId, cwd: 'C:/projects/claude-example', timestamp: at, ...row })).join('\n') + '\n');
+  fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({
+    env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-6', ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-6' },
+    modelPicker: { options: [
+      { model: 'claude-opus-5-6', label: 'Opus 5.6', behavesAs: 'claude-opus-5-5' },
+      { model: 'claude-sonnet-5-6', label: 'Sonnet 5.6', behavesAs: 'claude-sonnet-5-5' },
+    ] },
+  }));
   const cacheDir = path.join(tmp, 'cache');
   fs.mkdirSync(path.join(tmp,'.claude','projects'), {recursive:true});
   fs.mkdirSync(cacheDir, { recursive: true });
@@ -194,10 +212,31 @@ async function main() {
       await waitFor(cdp, texts('.cap-seg button.on') + '.includes(' + JSON.stringify(label) + ')', label);
     }
     shots.push(await cdp.shot('5-command-bar-efforts'));
+
+    // A running Claude session: the favourites and the pinned list both offer Sonnet 5.6.
+    await cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    await waitFor(cdp, '!document.querySelector(".new-session-popover")', 'the Codex dialog to close');
+    await cdp.eval('window.__harborOpenSession(' + JSON.stringify(claudeId) + ')');
+    const chip = `[...document.querySelectorAll('.mswitch')].find((el) => /haiku/i.test(el.textContent))`;
+    await waitFor(cdp, `Boolean(${chip})`, 'the Claude session model chip');
+    await cdp.eval(`${chip}.click()`);
+    await waitFor(cdp, 'document.querySelector(".new-session-popover button[type=submit]")?.textContent.trim() === "Apply"', 'the running-session dialog');
+    await cdp.eval(clickBySelector('.model-select'));
+    await waitFor(cdp, `${texts('.model-select-row-label')}.includes('Sonnet 5.6')`, 'Sonnet 5.6 in the running-session list', 10_000).catch(() => {});
+    facts.claudeRunning = await cdp.eval(texts('.model-select-row-label'));
+    shots.push(await cdp.shot('6-claude-running-models'));
+    await cdp.eval(clickBySelector('.menu-backdrop'));
+    await cdp.eval(clickByText('.cap-more', 'Show pinned versions ▾'));
+    await cdp.eval(clickBySelector('.model-select'));
+    await waitFor(cdp, 'document.querySelectorAll(".model-select-row").length > 8', 'the pinned versions');
+    facts.claudePinned = await cdp.eval(texts('.model-select-row-hint'));
+    shots.push(await cdp.shot('7-claude-running-pinned'));
     ws.close();
 
     const expectFull = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
     const problems = [];
+    for (const label of ['Opus 5.6', 'Sonnet 5.6']) if (!facts.claudeRunning.includes(label)) problems.push(`the running-session list is missing ${label}`);
+    for (const value of ['claude-opus-5-6', 'claude-sonnet-5-6']) if (!facts.claudePinned.includes(value)) problems.push(`pinned versions are missing ${value}`);
     if (facts.commandBarEfforts.join() !== expectFull.join()) problems.push("command bar effort mismatch");
     for (const label of ['Codex default', 'GPT-6.3-Astra', 'GPT-6.1-Terra']) {
       if (!facts.codexModels.includes(label)) problems.push(`codex list is missing ${label}`);

@@ -12,7 +12,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { aliasTargetsFrom, createModelCatalog } = require('./model-catalog.js');
+const { aliasTargetsFrom, createModelCatalog, pickerIdsFrom } = require('./model-catalog.js');
 const { legacyConfig } = require('../config/migrate.js');
 const { compareVersions } = require('./cli-updates.js');
 const { codexHomes, readCodexCache } = require('./codex-model-catalog.js');
@@ -482,14 +482,20 @@ function createCapabilitiesProvider(deps = {}) {
       cwd,
       ...staticShell(),
     };
-    if (!home) return result;
-
-    const claudeJson = await readJson(path.join(home, '.claude.json'));
-    const settings = await readJson(path.join(home, 'settings.json'));
+    // A session the index could not place keeps the shell below, but its model
+    // rows still follow the default plan's settings, never the bare CLI table.
+    const settingsHome = home || accounts.defaultHome;
+    const settings = settingsHome ? await readJson(path.join(settingsHome, 'settings.json')) : null;
 
     // The family rows are typed as `/model <alias>` into this session, so they
     // name what THIS home's aliases start.
     result.models.families = modelCatalog.families(aliasTargetsFrom(settings?.env));
+    // The pinned rows are typed as `/model <id>`: the ones this home teaches its
+    // CLI are offered too (Pat, 2026-12-22: Sonnet 5.6 missing from the picker).
+    result.models.versions = modelCatalog.versions(pickerIdsFrom(settings));
+    if (!home) return result;
+
+    const claudeJson = await readJson(path.join(home, '.claude.json'));
 
     // (1) Live model option cache (currently carries Fable). Value -> id,
     // keeping label/description for the row.

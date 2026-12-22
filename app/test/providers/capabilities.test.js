@@ -306,6 +306,41 @@ test('the family rows of a session name what its OWN home points the aliases at'
   }
 });
 
+test('a pinned version the CLI does not name is offered to a running session once its home teaches it', async () => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'harbor-caps-picker-'));
+  const homes = { personal: path.join(root, 'personal'), team: path.join(root, 'team') };
+  const { sessionModelOptions } = require('../../src/renderer/session-model-options.cjs');
+  try {
+    await fsp.mkdir(homes.personal, { recursive: true });
+    await fsp.mkdir(homes.team, { recursive: true });
+    await fsp.writeFile(path.join(homes.personal, 'settings.json'), JSON.stringify({
+      modelPicker: { options: [
+        { model: 'claude-sonnet-5-6', label: 'Sonnet 5.6', behavesAs: 'claude-sonnet-5-5' },
+        { model: 'claude-opus-5-6', label: 'Opus 5.6' }, // no behavesAs: the CLI still refuses it
+      ] },
+    }));
+    const provider = providerFor(homes, null);
+    const providerOptions = newSessionOptions({ profiles: PROFILES }).providers.claude;
+    const offered = async (id) => {
+      const caps = await provider.get(id);
+      return sessionModelOptions({ provider: 'claude', providerOptions, caps, model: 'haiku', showVersions: true, liveSwitch: true })
+        .filter((row) => /-5-6$/.test(row.value)).map((row) => `${row.value} ${row.label}`);
+    };
+    assert.deepEqual(await offered('personal-1'), ['claude-sonnet-5-6 Sonnet 5.6']);
+    assert.deepEqual(await offered('team-1'), [], 'a home without the setting still refuses it');
+    // Indexed, but its plan is unknown: the default plan answers for the model rows only.
+    const { createAccountsProvider } = require('../../src/main/providers/accounts.js');
+    const unplaced = createCapabilitiesProvider({ accounts: createAccountsProvider({
+      history: { sessionMeta: async (id) => ({ id, home: null, cwd: null }) }, homes, defaultAccount: 'personal',
+    }) });
+    const caps = await unplaced.get('unplaced-1');
+    assert.equal(caps.home, null);
+    assert.equal(caps.models.versions.find((v) => v.id === 'claude-sonnet-5-6').switchable, true);
+  } finally {
+    await fsp.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('unattributed session still returns the static shell (families, versions, builtins)', async () => {
   const caps = await providerFor({}, null).get('unknown-1');
   assert.equal(caps.account, null);

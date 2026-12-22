@@ -237,6 +237,19 @@ function aliasTargetsFrom(env) {
   return targets;
 }
 
+// A home can also teach its CLI a model the binary does not name: a
+// `modelPicker.options` entry whose `behavesAs` is a model the CLI knows. From
+// then on a running session takes `/model <that id>` like any other (driven on
+// a real plan 2026-12-22, CLI 2.1.321: `/model claude-sonnet-5-6` answered
+// "Set model to Sonnet 5.6" and the next reply came from it). An entry without
+// a usable `behavesAs` is still refused, so it does not count.
+function pickerIdsFrom(settings) {
+  const options = settings?.modelPicker?.options;
+  return new Set((Array.isArray(options) ? options : [])
+    .filter((o) => isLaunchableId(String(o?.model || '')) && isLaunchableId(String(o?.behavesAs || '')))
+    .map((o) => o.model));
+}
+
 // The catalog: seeded synchronously from the static list, refreshed
 // asynchronously from the installed CLI. current() is always answerable.
 // `beyondAliasIds` are seed ids the CLI runs by full id before its binary names
@@ -318,7 +331,8 @@ function createModelCatalog({ seedIds, beyondAliasIds, cacheFile } = {}) {
   return {
     refresh,
     ids: () => [...ids],
-    versions: () => versions.map((v) => ({ ...v })),
+    // `pickerIds`: what the session's own home adds (pickerIdsFrom above).
+    versions: (pickerIds) => versions.map((v) => ({ ...v, switchable: v.switchable || Boolean(pickerIds?.has(v.id)) })),
     families: (aliasTargets) => (aliasTargets ? buildFamilies(versions, cliKnown, aliasTargets) : families.map((f) => ({ ...f }))),
   };
 }
@@ -333,5 +347,6 @@ module.exports = {
   buildVersions,
   buildFamilies,
   aliasTargetsFrom,
+  pickerIdsFrom,
   FAMILIES,
 };
