@@ -182,7 +182,7 @@ test('records nobody refreshed in two weeks are pruned', async () => {
   assert.deepEqual(fs.readdirSync(pipes).filter((name) => name.length > 30), [`${'4'.repeat(32)}.json`], 'and so does its pipe file only');
 });
 
-// 2026-12-22, "UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s": every prompt queued for the
+// 2026-12-22, `UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s`: every prompt queued for the
 // registry lock while other sessions' starts read all 4,800 records under it.
 test('an unchanged prompt never waits for the registry, and a busy registry is given up on', async () => {
   const { withLock } = require('../../src/shared/os-lock.cjs');

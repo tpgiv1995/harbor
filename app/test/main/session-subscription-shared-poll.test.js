@@ -48,7 +48,7 @@ afterEach(() => mock.timers.reset());
 test('three subscriptions on one daemon cost one list request per tick; their own-interval twins cost three', async () => {
   const state = { sessions: [session('a')] };
   const shared = daemonClient(state);
-  const subs = [shared.client.subscribe(), shared.client.subscribe(), shared.client.subscribeAgentStatus()];
+  const subs = [shared.client.subscribe(), shared.client.subscribe(), shared.client.subscribe()];
   for (let i = 0; i < 4; i += 1) { tick(1000); await settle(); }
   assert.equal(shared.fake.requests, 4, 'one request per tick however many subscriptions listen');
   subs.forEach((sub) => sub.close());

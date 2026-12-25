@@ -1,5 +1,28 @@
 # Release notes
 
+## Unreleased
+
+Most of this section is Ryan Humphries's work (rhumphries09), landed from his
+pull requests.
+
+- Live sessions with no history yet show their real age in the rail instead of
+  "just now", and a Claude session the daemon starts is linked to its transcript.
+- Plan usage is asked for once at a time, backs off while a plan's reading is
+  failing, and is asked less often while Harbor's window is hidden.
+- A "needs you" that arrives right after a finish is no longer lost, and
+  notifications arrive in order.
+- Pressing Execute twice in the Orch view starts one orchestrator, and both Orch
+  starts work on Windows.
+- The update chip reads how each CLI was installed (npm, Homebrew, Claude's own
+  installer) and updates it the same way. It runs nothing for an install it does
+  not recognise and says how to update that one.
+- Sleep works on macOS: an idle session is put to sleep and wakes on the next
+  message. An optional cap on live sessions is in `docs/CONFIGURATION.md`.
+- `setup/macos/install.sh` builds and installs Harbor.app on a Mac with one
+  command.
+- Transcript readers skip the copies of its API requests that Claude Code 2.1.300
+  stores, and Files no longer lists paths that only its system prompt mentions.
+
 ## 0.2.0 (2026-11-27)
 
 Gemini joins Claude Code, Codex and Cursor as Harbor's fourth provider.

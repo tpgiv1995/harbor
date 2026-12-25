@@ -25,6 +25,7 @@ const peerInbox = require('../shared/peer-inbox.cjs');
 const { mergeAsk, normalizeAsk, currentQuestionIndex, isReviewMenu, answeredFromStrip, CHAT_ROW_RE } = require('./ask-question.js');
 const { readCodexRolloutCwd: codexRolloutCwd } = require('./providers/provider-session-link.js');
 const { readTranscriptTailRecords } = require('./providers/transcript.js');
+const { isApiRequestRecordLine } = require('./providers/claude-request-records.js');
 const { planResumeNudge } = require('./resume-nudge.js');
 const { stripInvisible, dropAllInvisible } = require('../shared/invisible-chars.cjs');
 const { resolveContextDir } = require('./isolation.js');
@@ -615,8 +616,8 @@ function codexPromptBox(screen) {
     // A submitted message waiting on startup is not a box (codexStartupEcho).
     if (codexStartupLayout(lines)?.prompt === i) return null;
     let end = footer && lines.length - 1 > i ? lines.length - 1 : lines.length;
-    // A ROW UNDER THE STATUS LINE (measured 2026-11-01: "⚠ 1 · f2" right-aligned
-    // below "GPT-6-Luna low · <folder>") made the last line unrecognisable, so
+    // A ROW UNDER THE STATUS LINE (measured 2026-11-01: `⚠ 1 · f2` right-aligned
+    // below `GPT-6-Luna low · <folder>`) made the last line unrecognisable, so
     // the status line itself was read as part of the message and no long send
     // into that pane could ever match. The box ends at the first blank row that
     // is followed by the status line, wherever that sits.
@@ -1670,7 +1671,9 @@ function createSessionSend(deps) {
     };
     if (!expected && !(images > 0)) return false;
     for (const line of String(chunk || '').split('\n')) {
-      if (!line.trim()) continue;
+      // The CLI writes a request copy right after taking the message; it can
+      // run to megabytes and never confirms anything.
+      if (!line.trim() || isApiRequestRecordLine(line)) continue;
       try {
         const obj = JSON.parse(line);
         if (obj.type === 'queue-operation'

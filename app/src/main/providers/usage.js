@@ -110,6 +110,22 @@ const LOGIN_READ_TTL_MS = 60 * 1000;
 // endpoint directly with that home's own token.
 const STALE_AFTER_MS = 3 * 60 * 1000;
 const REMOTE_COOLDOWN_MS = 60 * 1000; // per-account floor between endpoint hits
+// With the window hidden or minimised nobody reads the meters, so a sample may
+// get this old before the endpoint is asked again; showing the window reads at
+// once. The desktop app reports it through setActivity(); a provider that is
+// told nothing (the phone server, tests) counts as visible. A visible window
+// keeps STALE_AFTER_MS for EVERY plan, also one with no pane open here: headless
+// workers spend plans that have no pane.
+const HIDDEN_STALE_AFTER_MS = 30 * 60 * 1000;
+// A read that keeps failing (network, a 5xx, a bad answer, the Keychain) used to
+// be repeated on the cooldown, so a failing plan was asked more often than a
+// healthy one. Each failure in a row doubles the wait, up to the same quarter
+// hour a 429 is given, and a success resets it. A 429 keeps its own wait below,
+// and a missing or lapsed sign-in is a local file read that costs nothing, so
+// neither backs off: a new sign-in must show within a minute.
+const FAILURE_BACKOFF_BASE_MS = 60 * 1000;
+const FAILURE_BACKOFF_MAX_MS = 15 * 60 * 1000;
+const KEYCHAIN_STICKY_HINT = 'Harbor will not ask the Keychain again until you refresh the title-bar Plan usage menu.';
 
 // A READING OLDER THAN THIS IS MARKED STALE WHERE IT IS SHOWN (2026-11-23).
 // A session was started on Claude C because the rail said its week was at about
@@ -195,10 +211,23 @@ async function readClaudeCredentials(home, readFile) {
       if (error?.code !== 44) break;
     }
   }
-  // Say WHY instead of reading as "not signed in": a denied or timed-out
-  // Keychain prompt is a different fix from a missing login.
-  const why = lastError?.killed ? 'the Keychain prompt timed out' : lastError?.code === 44 ? 'no Claude Code entry in the Keychain' : `security exited ${lastError?.code ?? 'abnormally'}`;
-  return { keychainError: why };
+  return keychainFailure(lastError);
+}
+
+// Say WHY instead of reading as "not signed in": a denied or timed-out
+// Keychain prompt is a different fix from a missing login. An answer from a
+// refused or unanswered prompt (Deny, Cancel, a timeout) also carries
+// `keychainPrompt: true`: the usage provider does not ask again until the user
+// refreshes by hand, because reading again on a timer re-prompts every minute.
+// A missing item (44) or an unreadable one is not a prompt and only backs off.
+function keychainFailure(lastError) {
+  const unreadable = lastError instanceof SyntaxError;
+  const why = lastError?.killed ? 'the Keychain prompt timed out'
+    : lastError?.code === 44 ? 'no Claude Code entry in the Keychain'
+      : unreadable ? 'the Claude Code Keychain entry is not readable JSON'
+        : `security exited ${lastError?.code ?? 'abnormally'}`;
+  const prompted = Boolean(lastError) && lastError.code !== 44 && !unreadable;
+  return prompted ? { keychainError: why, keychainPrompt: true } : { keychainError: why };
 }
 
 async function fetchOauthUsage(home, { readFile = fs.promises.readFile, readCredentials, reportUnavailable = false, now = () => new Date(), fetchImpl = fetch } = {}) {
@@ -208,9 +237,9 @@ async function fetchOauthUsage(home, { readFile = fs.promises.readFile, readCred
   } catch {
     return null;
   }
-  if (creds?.keychainError) return reportUnavailable ? { unavailable: true, reason: `Could not read Claude credentials from the macOS Keychain: ${creds.keychainError}` } : null;
+  if (creds?.keychainError) return reportUnavailable ? { unavailable: true, reason: `Could not read Claude credentials from the macOS Keychain: ${creds.keychainError}`, ...(creds.keychainPrompt ? { sticky: true } : {}) } : null;
   const oauth = creds?.claudeAiOauth;
-  if (!oauth?.accessToken) return reportUnavailable ? { unavailable: true, reason: 'Claude is not signed in for usage access. Sign in with the Claude CLI, then refresh Harbor.' } : null;
+  if (!oauth?.accessToken) return reportUnavailable ? { unavailable: true, signedOut: true, reason: 'Claude is not signed in for usage access. Sign in with the Claude CLI, then refresh Harbor.' } : null;
   // An expired ACCESS token is not a sign-out: it lives about 8 hours and is
   // renewed from the refresh token beside it (the login itself runs for weeks;
   // `claude auth status` showed one valid to Dec 11 while its access token had
@@ -365,6 +394,18 @@ function createUsageProvider(options = {}) {
   const lastRemoteAttempt = new Map();
   const remoteUnavailable = new Map();
   const remoteWaitUntil = new Map();
+  // The read in flight per plan. Concurrent readers AWAIT it: the rail asks for
+  // every plan at once on mount, on focus and on each update, so two reads
+  // overlap, and the second used to see the cooldown, find no newer sample and
+  // answer from the old state while the first was still fetching. Whichever
+  // answer the renderer applied last won.
+  const remotePending = new Map();
+  // Per plan while its reads fail: { failures, backoffUntil, sticky }.
+  const remoteHealth = new Map();
+  let activity = typeof options.activity === 'function' ? options.activity : null;
+  const windowHidden = () => {
+    try { return activity?.()?.visible === false; } catch { return false; }
+  };
   // THE LAST GOOD DIRECT READ, AND ANY 429 WAIT, ARE KEPT ON DISK (2026-11-23).
   // They lived only in this process's memory, so a Harbor restart dropped the
   // rail back to whatever the statusline file last held (two days old for
@@ -470,6 +511,37 @@ function createUsageProvider(options = {}) {
     }
   }
 
+  // One read of the endpoint, and everything its answer changes.
+  async function readRemote({ account, nowMs, login, stored }) {
+    const fetched = await Promise.resolve().then(() => fetchRemoteUsage(homes[account])).catch(() => null);
+    if (fetched?.payload) {
+      remoteHealth.delete(account);
+      remoteUnavailable.delete(account);
+      remoteWaitUntil.delete(account);
+      remoteSamples.set(account, fetched);
+      await writeRemoteRecord(account, { payload: fetched.payload, updatedAt: fetched.updatedAt });
+      return fetched;
+    }
+    if (fetched?.unavailable) {
+      remoteUnavailable.set(account, fetched.sticky ? { ...fetched, reason: `${fetched.reason}. ${KEYCHAIN_STICKY_HINT}` } : fetched);
+    }
+    // A login past its end cannot be renewed; asking the CLI would only be refused.
+    if (fetched?.tokenLapsed && !login?.ended) await scheduleRenew(account, nowMs, stored);
+    if (finiteNumber(fetched?.retryAfterMs)) {
+      const until = nowMs + fetched.retryAfterMs;
+      remoteWaitUntil.set(account, until);
+      await writeRemoteRecord(account, { waitUntil: until });
+    } else if (!fetched?.tokenLapsed && !fetched?.signedOut) {
+      const failures = (remoteHealth.get(account)?.failures || 0) + 1;
+      remoteHealth.set(account, {
+        failures,
+        backoffUntil: nowMs + Math.min(FAILURE_BACKOFF_MAX_MS, FAILURE_BACKOFF_BASE_MS * 2 ** (failures - 1)),
+        sticky: Boolean(fetched?.sticky),
+      });
+    }
+    return fetched;
+  }
+
   // One renewal per plan per cooldown, shared with the other process through
   // the store, at most RENEW_CONCURRENCY CLI runs at once. Never awaited by
   // getUsage: a run takes 5 to 35 s, and the rail's read waits on every plan.
@@ -494,7 +566,7 @@ function createUsageProvider(options = {}) {
           if (result?.modelCall) renewDisabled = result.reason;
           // A renewed token is read on the very next getUsage, not after the
           // endpoint cooldown the lapsed attempt started.
-          if (result?.ok) { lastRemoteAttempt.delete(account); remoteUnavailable.delete(account); }
+          if (result?.ok) { lastRemoteAttempt.delete(account); remoteUnavailable.delete(account); remoteHealth.delete(account); }
         })
         .finally(() => { renewing.delete(account); renewActive -= 1; pumpRenewals(); });
     }
@@ -511,7 +583,15 @@ function createUsageProvider(options = {}) {
       samples.set(account, { payload, updatedAt: now().toISOString() });
     },
 
-    async getUsage(account) {
+    // The desktop app says whether its window can be seen: fn() -> { visible }.
+    setActivity(fn) {
+      activity = typeof fn === 'function' ? fn : null;
+    },
+
+    // `manual: true` is a refresh the user asked for (opening the title-bar
+    // Plan usage menu or pressing its Refresh). It clears the failure backoff
+    // and a refused Keychain prompt's stop, never a 429 wait or the cooldown.
+    async getUsage(account, { manual = false } = {}) {
       assertAccount(account);
       // A codex profile stays in the not-Claude lane on purpose (2026-10-06). A
       // per-profile `codex app-server` reader was offered for the rail, but it
@@ -548,25 +628,22 @@ function createUsageProvider(options = {}) {
       const login = await readLogin(account, nowMs);
       const withLogin = (value) => (login ? { ...value, login } : value);
       const age = chosen ? nowMs - stampMs(chosen) : Infinity;
-      if (age > staleAfterMs && typeof fetchRemoteUsage === 'function'
-        && nowMs >= waitUntil
+      const failing = remoteHealth.get(account);
+      if (manual && failing) remoteHealth.set(account, { ...failing, sticky: false, backoffUntil: 0 });
+      const staleAfter = !manual && windowHidden() ? Math.max(staleAfterMs, HIDDEN_STALE_AFTER_MS) : staleAfterMs;
+      const health = remoteHealth.get(account);
+      let read = remotePending.get(account);
+      if (!read && (age > staleAfter || (manual && failing)) && typeof fetchRemoteUsage === 'function'
+        && nowMs >= waitUntil && !health?.sticky && nowMs >= (health?.backoffUntil || 0)
         && nowMs - (lastRemoteAttempt.get(account) || 0) >= remoteCooldownMs) {
         lastRemoteAttempt.set(account, nowMs);
-        const fetched = await Promise.resolve(fetchRemoteUsage(homes[account])).catch(() => null);
-        if (fetched?.unavailable) remoteUnavailable.set(account, fetched);
-        // A login past its end cannot be renewed; asking the CLI would only be refused.
-        if (fetched?.tokenLapsed && !login?.ended) await scheduleRenew(account, nowMs, stored);
-        if (finiteNumber(fetched?.retryAfterMs)) {
-          const until = nowMs + fetched.retryAfterMs;
-          remoteWaitUntil.set(account, until);
-          await writeRemoteRecord(account, { waitUntil: until });
-        }
-        if (fetched?.payload) {
-          remoteUnavailable.delete(account);
-          remoteWaitUntil.delete(account);
-          remoteSamples.set(account, fetched);
+        read = readRemote({ account, nowMs, login, stored }).finally(() => remotePending.delete(account));
+        remotePending.set(account, read);
+      }
+      if (read) {
+        const fetched = await read;
+        if (fetched?.payload && (!chosen || stampMs(fetched) > stampMs(chosen))) {
           chosen = { payload: fetched.payload, updatedAt: fetched.updatedAt, email };
-          await writeRemoteRecord(account, { payload: fetched.payload, updatedAt: fetched.updatedAt });
         }
       }
 
@@ -618,12 +695,16 @@ module.exports = {
   NO_SAMPLE_REASON,
   NOT_CLAUDE_REASON,
   STALE_AFTER_MS,
+  HIDDEN_STALE_AFTER_MS,
   REMOTE_COOLDOWN_MS,
+  FAILURE_BACKOFF_BASE_MS,
+  FAILURE_BACKOFF_MAX_MS,
   SHOWN_STALE_MS,
   DEFAULT_RETRY_AFTER_MS,
   MAX_RETRY_AFTER_MS,
   createUsageProvider,
   fetchOauthUsage,
+  keychainFailure,
   keychainServicesFor,
   loginFromCredentials,
   parseRetryAfter,

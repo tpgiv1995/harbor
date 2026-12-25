@@ -234,6 +234,9 @@ function paneFor(session) {
     // terminal-bridge compares it with an open >_ view's size).
     cols: Number.isInteger(session.cols) ? session.cols : null,
     rows: Number.isInteger(session.rows) ? session.rows : null,
+    // The keeper's last pty activity. The rail ages a pane that has no
+    // history row yet by this (sidebar-model mergeSidebarModel).
+    last_activity_at: session.last_activity_at ?? null,
   };
 }
 
@@ -288,7 +291,6 @@ class SessionDaemonClient {
   // verb; the caller decides what that means.
   async dormantSessions() { return (await this.request('dormant'))?.sessions || {}; }
   subscribe(_subscriptions, options) { return new SessionSubscription(this, options); }
-  subscribeAgentStatus() { return new SessionSubscription(this); }
   async bootstrap(options = {}) {
     const result = await this.snapshot();
     const subscription = this.subscribe(null, options.subscriptionOptions);

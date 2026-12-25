@@ -21,8 +21,10 @@ const { resolveHarnessWatchPid } = require('./harness-watch.js');
 const { resolveScopePolicy, ensureSliceUnit, probeScopeSupport, scopeCommand } = require('./session-scope.js');
 const {
   resolveDormancyPolicy, cgroupCpuUsec, sweepDormancy, winCpuSnapshot, winProcessTreeCpuUsec,
+  posixCpuSnapshot, posixProcessTreeCpuUsec, lastTouchedAt,
   transcriptTreeFresh, providerTranscriptFresh, transcriptBackgroundWork,
 } = require('./dormancy.js');
+const { defaultConfigFile } = require('../shared/tasks-file.cjs');
 const { resolveOrphanPolicy, sweepOrphans, snapshotProcessTable } = require('./orphan-sweep.js');
 const { createProcessIntel } = require('./process-intel.js');
 const { createStateFileCache } = require('./state-cache.js');
@@ -148,6 +150,8 @@ function derivedIdentity(argv) {
   if (agent === 'claude') {
     const index = argv.indexOf('--session-id');
     if (index >= 0 && typeof argv[index + 1] === 'string' && argv[index + 1]) agentSession = argv[index + 1];
+    const joined = argv.find((arg) => typeof arg === 'string' && arg.startsWith('--session-id='));
+    if (!agentSession && joined && joined.length > '--session-id='.length) agentSession = joined.slice('--session-id='.length);
   }
   return { agent, agent_session: agentSession };
 }
@@ -156,6 +160,27 @@ function derivedIdentity(argv) {
 // re-reads a record only when its stat stamp moves. Why, with the measurements,
 // is the header of state-cache.js.
 const stateFiles = createStateFileCache();
+
+// A claude started with no session flag picks its own id, the daemon never
+// learns it, and the pane sits in the rail as an untitled "Live session" that
+// links to no transcript. Naming the id up front is what a Harbor launch
+// already does (actions/launch.js mints it). Flags that choose or own the
+// session are left alone, and so is anything after `--`.
+const CLAUDE_SESSION_FLAGS = new Set([
+  '--session-id', '--resume', '-r', '--continue', '-c', '--from-pr', '--teleport', '--remote', '--print', '-p',
+]);
+
+function withClaudeSessionId(argv) {
+  if (derivedIdentity(argv).agent !== 'claude') return argv;
+  // Only an interactive start: argv[1] is absent or a flag. A first word that
+  // is not a flag may be a subcommand (`claude update`, `doctor`, `mcp ...`),
+  // which takes no --session-id, so it is never prefixed.
+  if (argv.length > 1 && !String(argv[1]).startsWith('-')) return argv;
+  const end = argv.indexOf('--');
+  const flags = end >= 0 ? argv.slice(1, end) : argv.slice(1);
+  if (flags.some((arg) => CLAUDE_SESSION_FLAGS.has(String(arg).split('=')[0]))) return argv;
+  return [argv[0], '--session-id', randomUUID(), ...argv.slice(1)];
+}
 
 function readState(id) {
   try { return stateFiles.readJson(statePath(id)); }
@@ -417,13 +442,17 @@ async function spawnSession(params) {
   if (!Number.isInteger(params.rows) || params.rows < 1) throw new Error('spawn rows must be a positive integer');
   const id = randomUUID();
   assertSocketPathFits(keeperSocket(id));
-  const derived = derivedIdentity(params.argv);
+  // A caller that names the session itself is trusted with the argv as given.
+  const argv = Object.prototype.hasOwnProperty.call(params, 'agent_session')
+    ? params.argv
+    : withClaudeSessionId(params.argv);
+  const derived = derivedIdentity(argv);
   const agent = Object.prototype.hasOwnProperty.call(params, 'agent') ? params.agent : derived.agent;
   const agentSession = Object.prototype.hasOwnProperty.call(params, 'agent_session')
     ? params.agent_session
     : derived.agent_session;
   const config = {
-    id, argv: params.argv, cwd: params.cwd, env: params.env || {}, cols: params.cols, rows: params.rows,
+    id, argv, cwd: params.cwd, env: params.env || {}, cols: params.cols, rows: params.rows,
     agent: agent ?? null, agent_session: agentSession ?? null,
     created_at: new Date().toISOString(), state_path: statePath(id), keeper_socket: keeperSocket(id),
     // The pid this store's life is tied to (harness-watch.js), handed to the
@@ -615,7 +644,7 @@ async function dispatch(socket, record) {
     // is a real condition an operator must be able to SEE, not infer from the
     // absence of log lines.
     const dormancy = dormancyPolicy.enabled
-      ? { enabled: true, after_ms: dormancyPolicy.afterMs, background_max_ms: dormancyPolicy.backgroundMaxMs, watching: dormancyWatch.size }
+      ? { enabled: true, after_ms: dormancyPolicy.afterMs, max_live: dormancyPolicy.maxLive, background_max_ms: dormancyPolicy.backgroundMaxMs, watching: dormancyWatch.size }
       : { enabled: false };
     const jobs = jobPolicy.enabled
       ? { enabled: true, sessions: sessionJobs.size, processMemoryMax: jobPolicy.processMemoryMax || null }
@@ -990,8 +1019,49 @@ async function reconcileStaleSessions({ periodic = false } = {}) {
 // dormant session is just a clean exit rather than a third lifecycle state, is
 // in the header of dormancy.js. This function is only the plumbing: the whole
 // decision is `evaluateDormancy`, which is pure.
-const dormancyPolicy = resolveDormancyPolicy();
-const dormancyWatch = new Map(); // id -> { cpuUsec, idleChecks }
+// THE POLICY IS RE-READ EVERY SWEEP (2026-10-19). The `sessiond` block of
+// Harbor's config.json is the only knob a GUI-launched daemon can be given (see
+// resolveDormancyPolicy), and a knob that needs a daemon handover to take
+// effect is one nobody turns. The file is found by the same shared rule the app
+// and the CLI use. A RELOCATED store (a harness, a test) never reads the real
+// installation's config unless it names one with HARBOR_CONFIG_FILE: the same
+// rule config/store.js applies to a relocated userData.
+function sessiondConfigFile() {
+  if (process.env.HARBOR_CONFIG_FILE) return path.resolve(process.env.HARBOR_CONFIG_FILE);
+  if (process.env.HARBOR_SESSIOND_DIR || process.env.HARBOR_SESSIOND_SOCKET) return null;
+  return defaultConfigFile({ env: process.env });
+}
+let sessiondConfigCache = { file: null, mtimeMs: null, size: null, value: {} };
+function readSessiondConfig() {
+  const file = sessiondConfigFile();
+  if (!file) return {};
+  let stat;
+  try { stat = fs.statSync(file); } catch { sessiondConfigCache = { file, mtimeMs: null, size: null, value: {} }; return {}; }
+  if (sessiondConfigCache.file === file && sessiondConfigCache.mtimeMs === stat.mtimeMs && sessiondConfigCache.size === stat.size) {
+    return sessiondConfigCache.value;
+  }
+  let value = {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (parsed && typeof parsed.sessiond === 'object' && parsed.sessiond) value = parsed.sessiond;
+  } catch { /* an unreadable config is the app's to report; the defaults stand */ }
+  sessiondConfigCache = { file, mtimeMs: stat.mtimeMs, size: stat.size, value };
+  return value;
+}
+let dormancyPolicy = resolveDormancyPolicy(process.env, readSessiondConfig());
+function describeDormancyPolicy(policy) {
+  return policy.enabled
+    ? `idle after ${Math.round(policy.afterMs / 60000)}m, live cap ${policy.maxLive > 0 ? policy.maxLive : 'off'}`
+    : 'off';
+}
+function refreshDormancyPolicy() {
+  const next = resolveDormancyPolicy(process.env, readSessiondConfig());
+  const before = describeDormancyPolicy(dormancyPolicy);
+  const after = describeDormancyPolicy(next);
+  dormancyPolicy = next;
+  if (before !== after) log(`dormancy policy changed: ${before} -> ${after}`);
+}
+const dormancyWatch = new Map(); // id -> { cpuUsec, at, idleChecks, capChecks }
 // Tests and the unscoped fallback can opt out of requiring a per-session cgroup;
 // see the comment on cgroupCpuUsec for why requiring it is the default.
 const dormancyRequireScope = process.env.HARBOR_SESSIOND_DORMANT_REQUIRE_SCOPE !== '0';
@@ -1008,16 +1078,56 @@ const dormancyRequireScope = process.env.HARBOR_SESSIOND_DORMANT_REQUIRE_SCOPE !
 // when at least one session is past the pty-idle threshold, so a machine with
 // nothing to evaluate spawns nothing.
 let winSnapshotFailedLogged = false;
-async function resolveDormancyCpuReader(states) {
-  if (process.platform !== 'win32') {
-    return (state) => cgroupCpuUsec(state.keeper_pid, { sessionId: state.id, requireScope: dormancyRequireScope });
-  }
-  const now = Date.now();
-  const wantsCpu = states.some((state) => {
-    if (state.exit) return false;
-    const stampedAt = Date.parse(state.last_activity_at || '');
-    return Number.isFinite(stampedAt) && now - stampedAt >= dormancyPolicy.afterMs;
+let posixSnapshotFailedLogged = false;
+// Is any session close enough to a decision that its cpu is worth a process
+// snapshot? Past the idle threshold, or, with the cap on and exceeded, past
+// the cap's idle floor. A machine with nothing to evaluate spawns nothing.
+function dormancyWantsCpu(states, now = Date.now()) {
+  const live = states.filter((state) => !state.exit);
+  const capActive = dormancyPolicy.maxLive > 0 && live.length > dormancyPolicy.maxLive;
+  const floor = capActive ? Math.min(dormancyPolicy.afterMs, dormancyPolicy.capMinIdleMs) : dormancyPolicy.afterMs;
+  return live.some((state) => {
+    const touchedAt = lastTouchedAt(state);
+    // Recent output keeps a session awake whatever its cpu says, so it is no
+    // reason to take a snapshot.
+    const outputAt = Date.parse(state.last_activity_at || '');
+    return Number.isFinite(touchedAt) && now - touchedAt >= floor
+      && !(now - outputAt < Math.min(floor, dormancyPolicy.outputQuietMs));
   });
+}
+
+// macOS has no cgroups and Linux may have no scope; both read the keeper's
+// process tree from one `ps -A` per sweep (see posixProcessTreeCpuUsec). On
+// Linux a session's own scope stays the first answer, because it also counts
+// children that have already exited; the tree answers only where the scope
+// cannot, which is a per-session constant (a scope is set at spawn), so one
+// session's readings never alternate between the two sources.
+async function resolvePosixCpuReader(states) {
+  const scoped = process.platform === 'linux'
+    ? (state) => cgroupCpuUsec(state.keeper_pid, { sessionId: state.id, requireScope: dormancyRequireScope })
+    : () => null;
+  const cgroupReadings = new Map();
+  let needsTree = false;
+  for (const state of states) {
+    if (state.exit) continue;
+    const reading = scoped(state);
+    if (reading === null) needsTree = true;
+    else cgroupReadings.set(state.id, reading);
+  }
+  const table = needsTree && dormancyWantsCpu(states) ? await posixCpuSnapshot() : null;
+  if (needsTree && dormancyWantsCpu(states) && !table && !posixSnapshotFailedLogged) {
+    posixSnapshotFailedLogged = true;
+    log('dormancy: ps process-table snapshot failed; every session reads as busy until it succeeds');
+  }
+  if (table) posixSnapshotFailedLogged = false;
+  return (state) => (cgroupReadings.has(state.id)
+    ? cgroupReadings.get(state.id)
+    : posixProcessTreeCpuUsec(table, state.keeper_pid, { groupPid: state.pid }));
+}
+
+async function resolveDormancyCpuReader(states) {
+  if (process.platform !== 'win32') return resolvePosixCpuReader(states);
+  const wantsCpu = dormancyWantsCpu(states);
   const jobReadings = new Map();
   let needsFallback = false;
   if (wantsCpu) {
@@ -1098,7 +1208,7 @@ const providerTranscriptRoots = {
 const geminiContextDir = () => (process.env.HARBOR_CONTEXT_DIR
   ? path.resolve(process.env.HARBOR_CONTEXT_DIR) : path.join(os.homedir(), '.cache', 'harbor', 'context'));
 
-async function sessionWorkFresh(state) {
+async function sessionWorkFresh(state, freshMs = dormancyPolicy.afterMs) {
   const agent = state.agent === 'cursor-agent' ? 'cursor' : state.agent;
   if (agent === 'codex' || agent === 'cursor' || agent === 'gemini') {
     // Rejections (unresolved identity, transcript not found) propagate to the
@@ -1110,7 +1220,7 @@ async function sessionWorkFresh(state) {
       geminiRoots: providerTranscriptRoots.gemini,
       contextDir: geminiContextDir(),
       now: Date.now(),
-      freshMs: dormancyPolicy.afterMs,
+      freshMs,
     });
   }
   const agentSession = state.agent_session;
@@ -1125,7 +1235,7 @@ async function sessionWorkFresh(state) {
   if (transcriptTreeFresh({
     projectDir: project,
     agentSession,
-    freshMs: dormancyPolicy.afterMs,
+    freshMs,
     now: Date.now(),
   })) return true;
   // Background work the session launched and was never told had ended (the
@@ -1150,6 +1260,7 @@ async function sessionWorkFresh(state) {
 }
 
 async function runDormancySweep() {
+  refreshDormancyPolicy();
   if (!dormancyPolicy.enabled) return 0;
   // A foreign-boot state file is `reconcileStaleSessions`'s business, and its
   // keeper_pid belongs to some unrelated process this boot. Reading a cgroup
@@ -1362,7 +1473,7 @@ async function start() {
   // platform where the cgroup read could never answer and nobody could tell
   // from the log that the feature was inert (2026-08-20).
   log(dormancyPolicy.enabled
-    ? `dormancy on: sessions idle for ${Math.round(dormancyPolicy.afterMs / 60000)}m with no cpu are ended cleanly and can be resumed from the rail (cpu signal: ${process.platform === 'win32' ? (jobPolicy.enabled ? `job accounting with ${processIntel.available ? 'NT process-intel' : 'CIM'} fallback` : (processIntel.available ? 'NT process-intel tree times' : 'CIM keeper process-tree times')) : 'cgroup usage_usec'}; ${dormancyPolicy.backgroundMaxMs > 0 ? `background work it started holds a session for up to ${Math.round(dormancyPolicy.backgroundMaxMs / 60000)}m` : 'background veto off'})`
+    ? `dormancy on: sessions idle for ${Math.round(dormancyPolicy.afterMs / 60000)}m (since the last input) with no cpu are ended cleanly and can be resumed from the rail; live cap ${dormancyPolicy.maxLive > 0 ? dormancyPolicy.maxLive : 'off'} (cpu signal: ${process.platform === 'win32' ? (jobPolicy.enabled ? `job accounting with ${processIntel.available ? 'NT process-intel' : 'CIM'} fallback` : (processIntel.available ? 'NT process-intel tree times' : 'CIM keeper process-tree times')) : process.platform === 'linux' ? 'cgroup usage_usec with ps keeper process-tree fallback' : 'ps keeper process-tree cpu time'}; ${dormancyPolicy.backgroundMaxMs > 0 ? `background work it started holds a session for up to ${Math.round(dormancyPolicy.backgroundMaxMs / 60000)}m` : 'background veto off'})`
     : 'dormancy off: idle sessions are kept alive indefinitely');
   startOrphanSweep();
   startPeriodicReconcile();

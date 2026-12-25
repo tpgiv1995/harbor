@@ -650,8 +650,8 @@ function App() {
   }, []);
 
   // There is deliberately NO effect here that removes tiles whose session is
-  // missing from the model. That effect existed until 2026-09-04, "validated
-  // once real data is in", and the first model to arrive is not always real
+  // missing from the model. That effect existed until 2026-09-04, meant to
+  // run once real data was in, and the first model to arrive is not always real
   // data: a boot whose history refresh failed, a get-state that rejected, an
   // index pass that skipped a project. Each of those shrank the model for one
   // update, the cull persisted the shrink, and Pat opened Harbor to "Nothing

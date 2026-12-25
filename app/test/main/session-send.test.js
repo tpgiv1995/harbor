@@ -2308,6 +2308,16 @@ test('composerSendState reads the 2.1.295 prompt shapes it used to miss', () => 
   assert.equal(composerSendState(enterFixture('shell-mode-prompt-2.1.295.txt'), { text: '!echo something else' }), 'pending');
 });
 
+// 2026-11-02: approving a plan named the session, and CLI 2.1.316 then drew the
+// name in the prompt's top edge. Every send into the pane stopped as `nobox`
+// (seven in an hour) while the text sat in the box.
+test('a named session prompt (name drawn in the top edge) is still the composer', () => {
+  const screen = enterFixture('named-session-edge-2.1.316.txt');
+  assert.ok(composerBox(screen));
+  assert.equal(composerSendState(screen, { text: 'can you not open the console?', imageMarker: '[Image #1]' }), 'holds');
+  assert.equal(composerSendState(screen, { text: 'something else entirely' }), 'pending');
+});
+
 // 2026-10-14, from the phone: "FYI" with a screenshot sat on "sending" for
 // three minutes and was refused, and the next session's first message (also
 // with a screenshot) was refused while Claude

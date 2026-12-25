@@ -42,6 +42,8 @@ const {
 const {
   createOrchestrationActions,
   checkExecuteMutex,
+  createExecuteReservations,
+  createLruCache,
 } = require('./actions/orchestration.js');
 const { createTerminalBridge } = require('./terminal-bridge.js');
 const { deleteSessionTranscript } = require('./session-delete.js');
@@ -74,7 +76,7 @@ const {
   parseSecondInstanceArgs,
   buildSecondInstancePayload,
 } = require('./lifecycle.js');
-const { createNotifier } = require('./notify.js');
+const { createNotifier, createStatusQueue } = require('./notify.js');
 const { canReceivePush, planRendererRecovery } = require('./renderer-recovery.js');
 const { createBootRecovery } = require('./boot-recovery.js');
 const { createArtifactsProvider } = require('./providers/artifacts.js');
@@ -1487,7 +1489,7 @@ function registerIpc() {
     ))));
   });
 
-  ipcMain.handle('usage:get-plans', () => planUsageProvider.getPlans());
+  ipcMain.handle('usage:get-plans', (_event, options) => planUsageProvider.getPlans({ manual: options?.manual === true }));
   // The heavy-lifting setting (shared/provider-lean.cjs). Resolved per call so
   // a relocated profile keeps its own file (providers/provider-lean.js).
   const leanFile = () => resolveLeanFile({
@@ -1537,8 +1539,9 @@ function registerIpc() {
   // Parsed-liveness cache keyed by transcript size+mtime. Safe because the run
   // derivation degrades any signal by its AGE (WORKING_FRESH_MS in delegate.js),
   // so a cached verdict for an unchanged file can never render fresher than its
-  // own mtime allows.
-  const orchLivenessCache = new Map();
+  // own mtime allows. Bounded (LRU, 200 paths): the corpus of orch workers
+  // only grows, and a plain Map kept every transcript any poll ever read.
+  const orchLivenessCache = createLruCache();
   const ORCH_LIVENESS_CONCURRENCY = 6;
 
   async function orchHistoryRows(queues = []) {
@@ -1643,8 +1646,11 @@ function registerIpc() {
     const { summary, events, liveBatches } = await orchDeriveQueue(queue);
     const mutex = checkExecuteMutex({
       projectLabel,
+      projectRoot,
       terminalState: terminalBridge.getState(),
       queue,
+      executionCommand: orchActions?.EXECUTION_COMMAND,
+      researchCommand: orchActions?.RESEARCH_COMMAND,
     });
     return { queue: { ...queue, batches: (queue.batches || []).map((batch) => ({
       ...batch,
@@ -1772,6 +1778,9 @@ function registerIpc() {
   });
 
   let executeKickoffInFlight = false;
+  // Covers the ~1 s between a successful kickoff and the bridge's next poll
+  // reporting the new pane (see createExecuteReservations).
+  const executeReservations = createExecuteReservations();
   ipcMain.handle('orchestration:kickoff-execute', async (_event, { projectLabel, sessionId }) => {
     if (!orchActions) return ORCH_UNAVAILABLE;
     if (executeKickoffInFlight) return { blocked: true, reason: 'An execute kickoff is already in progress.' };
@@ -1780,15 +1789,24 @@ function registerIpc() {
       const projectRoot = await orchGetProjectRoot(sessionId);
       if (!projectRoot) return { error: 'Could not determine project root' };
       const queue = await delegateProvider.getQueue(projectRoot);
-      // Fresh state check with no await between it and the kickoff; the tab
-      // created by kickoffExecute is the durable reservation.
+      // Fresh state check with no await between it and the kickoff; the pane
+      // created by kickoffExecute is the durable reservation once the bridge
+      // reports it, and executeReservations covers the gap before that.
+      const terminalState = terminalBridge.getState();
       const mutex = checkExecuteMutex({
         projectLabel,
-        terminalState: terminalBridge.getState(),
+        projectRoot,
+        terminalState,
         queue,
+        executionCommand: orchActions.EXECUTION_COMMAND,
+        researchCommand: orchActions.RESEARCH_COMMAND,
       });
       if (mutex.blocked) return { blocked: true, reason: mutex.reason };
-      return await orchActions.kickoffExecute({ projectRoot, projectLabel });
+      const reserved = executeReservations.blockedReason(projectRoot, terminalState);
+      if (reserved) return { blocked: true, reason: reserved };
+      const launched = await orchActions.kickoffExecute({ projectRoot, projectLabel });
+      executeReservations.reserve(projectRoot, launched);
+      return launched;
     } finally {
       executeKickoffInFlight = false;
     }
@@ -2547,7 +2565,14 @@ app.whenReady().then(async () => {
   // notice; a toast for something the user must not be nagged into installing
   // would be the wrong pressure.
   const updatesFixture = process.env.HARBOR_CLI_UPDATES_FIXTURE || null;
-  cliUpdates = createCliUpdateChecker({ log: (message) => console.warn(message) });
+  // configuredBin: the updater must inspect and upgrade the SAME binary the
+  // launcher (bin/harbor-bin.cjs providerBin) runs, which is the wizard-saved
+  // path when there is one, not whatever PATH happens to resolve first. Read
+  // live so a setup save is seen without a restart.
+  cliUpdates = createCliUpdateChecker({
+    log: (message) => console.warn(message),
+    configuredBin: (id) => harborConfig?.providers?.[id]?.bin ?? null,
+  });
   cliUpdates.subscribe((state) => sendToRenderer('cli-updates:changed', state));
   cliUpdates.onInstalledChanged((change) => { refreshProviderModels(change).catch(console.warn); });
   if ((!e2eMode || updatesFixture) && process.env.HARBOR_NO_UPDATE_CHECK !== '1') {
@@ -2717,6 +2742,8 @@ app.whenReady().then(async () => {
       config: harborConfig,
       env: process.env,
       sessionStorePolicy,
+      // A win32 kickoff is an ordinary new session (see launchInSession).
+      host: { launchSession: (request) => launchActions.newSession(request) },
     });
   } catch (error) {
     orchActions = null;
@@ -3194,6 +3221,15 @@ app.whenReady().then(async () => {
     setBadgeCount: setAppBadgeCount,
     notify: (title, body) => platform.notify(title, body),
   });
+  // Read the append before an idle event can claim completion. The history
+  // watcher is debounced and can otherwise arrive after the toast window.
+  // Only a completion needs the fresh background verdict. Tool-transition
+  // chatter must not scan the entire delegation corpus on every status.
+  const notifierQueue = createStatusQueue({
+    scanFor: (data) => (data.agent_status === 'idle' || data.agent_status === 'done'
+      ? sidebarBridge.refreshDelegations() : null),
+    deliver: (event) => notifier.onAgentStatusChanged(event),
+  });
   sidebarBridge.emitter.on('pane-agent-status', (event) => {
     // agent_status 'unknown' means no foreground agent owns the pane: the CLI
     // exited or crashed back to the shell. A provisional session link kept
@@ -3201,54 +3237,19 @@ app.whenReady().then(async () => {
     // 2026-07-22), so the link dies with the agent.
     const data = event?.data || {};
     if (data.agent_status === 'unknown' && data.pane_id) paneLinks?.dropPane(data.pane_id);
-    // Read the append before an idle event can claim completion. The history
-    // watcher is debounced and can otherwise arrive after the toast window.
-    // Only a completion needs the fresh background verdict. Tool-transition
-    // chatter must not scan the entire delegation corpus on every status.
-    if (data.agent_status === 'idle' || data.agent_status === 'done') {
-      sidebarBridge.refreshDelegations().then(() => notifier.onAgentStatusChanged(event)).catch(() => {});
-    } else notifier.onAgentStatusChanged(event);
+    notifierQueue(event);
   });
   sidebarBridge.emitter.on('update', () => notifier.onBackgroundChanged());
   sidebarBridge.emitter.on('panes-changed', () => notifier.onBackgroundChanged());
 
-  // Agent-status watcher: the daemon only delivers pane.agent_status_changed
-  // with a per-pane subscription entry (verified live), so maintain one
-  // subscription covering the current set of live agent panes and rebuild it
-  // (debounced) whenever that set changes.
-  const agentClient = createControlClient({ env: process.env, sessionStorePolicy });
-  let agentSub = null;
-  let agentSubKey = '';
-  let agentSubTimer = null;
-  const rebuildAgentWatcher = () => {
-    clearTimeout(agentSubTimer);
-    agentSubTimer = setTimeout(() => {
-      try {
-        const paneIds = [...new Set(sidebarBridge?.getLivePaneIds() || [])].sort();
-        const key = paneIds.join(',');
-        if (key === agentSubKey) return;
-        agentSubKey = key;
-        agentSub?.close?.();
-        agentSub = null;
-        if (!paneIds.length) return;
-        agentSub = agentClient.subscribeAgentStatus(paneIds);
-        agentSub.ready().catch(() => {}); // daemon-down subscribe must not reject unhandled
-        // This subscription is the authoritative status source for both the
-        // window working state and notifications. The sidebar bridge updates
-        // the owning session, then re-emits the unchanged event to notifier.
-        agentSub.on('event', (event) => sidebarBridge?.onPaneAgentStatus(event));
-        agentSub.on('error', () => {});
-        agentSub.on('close', () => {
-          agentSubKey = '';
-          rebuildAgentWatcher(); // notifications must not stay dead until the next sidebar update
-        });
-      } catch (e) {
-        console.error('agent watcher rebuild failed:', e.message);
-      }
-    }, 2000);
-    agentSubTimer.unref?.();
-  };
-  sidebarBridge.emitter.on('panes-changed', rebuildAgentWatcher);
+  // ONE status feed. The sidebar bridge's bootstrap subscription is reconnected
+  // by the bridge and hands pane.agent_status_changed to onPaneAgentStatus ->
+  // 'pane-agent-status' -> the notifier. A second subscription per live-pane set
+  // used to feed the same door, rebuilt unseeded on each pane-set change, so it
+  // replayed every pane's events into the bridge and would deliver each status
+  // twice. The notifier is seeded from the snapshot the bridge's subscription
+  // was seeded with, at boot and on every reconnect.
+  sidebarBridge.emitter.on('daemon-snapshot', (snapshot) => notifier?.seedFromSnapshot(snapshot));
 
   terminalBridge.emitter.on('update', broadcastTerminalUpdate);
   terminalBridge.emitter.on('frame', (payload) => sendToRenderer('terminal:frame', payload));
@@ -3265,6 +3266,8 @@ app.whenReady().then(async () => {
     broadcastDaemonBanner();
   });
 
+  // Nobody reads the meters while the window is hidden (usage.js HIDDEN_STALE_AFTER_MS).
+  usageProvider.setActivity(() => ({ visible: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) }));
   usageTimer = setInterval(broadcastUsageUpdate, 60_000);
 
   // The commit meter (2026-09-04): the number Windows enforces, sampled every
@@ -3361,15 +3364,6 @@ app.whenReady().then(async () => {
   // as before. Serialized and idempotent; a pane with the ">_" view open is
   // left at the size that xterm fitted.
   if (!e2eMode) terminalBridge.startPaneSizeSweep();
-  // Seed notifier with current agent statuses so the first event is
-  // interpreted correctly (a completion right after boot must still toast).
-  try {
-    const snap = await agentClient.snapshot();
-    notifier?.seedFromSnapshot(snap.snapshot);
-  } catch {
-    // daemon may be unavailable; notifier starts cold
-  }
-  rebuildAgentWatcher();
   broadcastSidebarUpdate(sidebarBridge.getState());
   broadcastTerminalUpdate(terminalBridge.getState());
   createWindow();

@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { isApiRequestRecordBytes } = require('./claude-request-records.js');
 
 async function readCodexTitles(configHome) {
   const titles = new Map();
@@ -30,10 +31,19 @@ async function readCodexTitles(configHome) {
 // the first time it changes after this shipped, and from its offset after that;
 // the index cache version is deliberately NOT bumped, so no launch re-reads the
 // whole store.
-const TITLE_MARKS = [Buffer.from('custom-title'), Buffer.from('"summary"')];
+//
+// Three names are read: `custom-title` is the user's /rename, `summary` the
+// compaction summary, and `ai-title` the name Claude Code gives the session
+// itself (2.1.29x on). The CLI appends ai-title again as the session runs, so
+// the last one wins, and an entry cached before this existed simply picks it up
+// from the next append: nothing is read again from byte 0. A Claude Code request
+// copy (claude-request-records.js) can carry a `"summary"` key in its tool
+// schemas; it is skipped before it is decoded.
+const TITLE_MARKS = [Buffer.from('custom-title'), Buffer.from('"ai-title"'), Buffer.from('"summary"')];
 const SCAN_CHUNK = 1024 * 1024;
 
 function readClaudeTitles(file, previous = {}) {
+  const ownId = path.basename(file, '.jsonl');
   const fd = fs.openSync(file, 'r');
   try {
     const size = fs.fstatSync(fd).size;
@@ -42,11 +52,17 @@ function readClaudeTitles(file, previous = {}) {
     let offset = position;
     let custom = resume ? previous.native_title || null : null;
     let summary = resume ? previous.native_summary || null : null;
+    let aiTitle = resume ? previous.native_ai_title || null : null;
     const consume = line => {
       let record;
       try { record = JSON.parse(line); } catch { return; }
       if (record.type === 'custom-title' && typeof record.customTitle === 'string' && record.customTitle.trim()) custom = record.customTitle.trim();
       if (record.type === 'summary' && typeof record.summary === 'string' && record.summary.trim()) summary = record.summary.trim();
+      // An ai-title names its own session. One carrying another session's id
+      // is not this one's name (never observed, but a wrong name is worse
+      // than none).
+      if (record.type === 'ai-title' && typeof record.aiTitle === 'string' && record.aiTitle.trim()
+        && (record.sessionId == null || record.sessionId === ownId)) aiTitle = record.aiTitle.trim();
     };
     // `lines` holds whole lines only. Matching lines are decoded in file order,
     // so a later rename still wins over an earlier one.
@@ -57,7 +73,7 @@ function readClaudeTitles(file, previous = {}) {
           const start = at === 0 ? 0 : lines.lastIndexOf(10, at - 1) + 1;
           let end = lines.indexOf(10, at);
           if (end === -1) end = lines.length;
-          starts.set(start, end);
+          if (!isApiRequestRecordBytes(lines, start, end)) starts.set(start, end);
           at = lines.indexOf(mark, end);
         }
       }
@@ -82,7 +98,7 @@ function readClaudeTitles(file, previous = {}) {
     // A valid final record need not have a newline. Re-read it on the next
     // append so an incomplete record is never skipped permanently.
     if (pending.length) scan(pending);
-    return { native_title: custom, native_summary: summary, title_offset: offset };
+    return { native_title: custom, native_ai_title: aiTitle, native_summary: summary, title_offset: offset };
   } finally { fs.closeSync(fd); }
 }
 module.exports = { readCodexTitles, readClaudeTitles };

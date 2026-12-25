@@ -1,6 +1,7 @@
 'use strict';
 const { legacyConfig } = require('../config/migrate.js');
 const { createControlClient } = require('../session-daemon/factory.js');
+const { shellWords, canonicalCwd } = require('../providers/delegations.js');
 
 function sanitizeGoal(goal) {
   // Control characters (\r, \n, C0) could break out of the pane's prompt
@@ -63,27 +64,54 @@ function launcherCommand(launcher, {
   return `${head} ${flags.map((flag) => `${flag} `).join('')}`;
 }
 
+// THE ROLE IS IN THE ARGV, BECAUSE THAT IS THE ONLY LABEL A PANE HAS. sessiond
+// labels a tab with its joined argv (`session-daemon/client.js`
+// snapshotFromSessions), so a mutex looking for a tab LABELLED
+// `orchestrate-execution` never matched a real pane, and two Execute clicks
+// started two orchestrators against one queue. Every kickoff leads its shell
+// string with an inert env assignment naming its role, and the mutex reads the
+// label back as shell words: a goal cannot forge the marker, because a goal is
+// always inside one quoted word.
+const ROLE_ENV = 'HARBOR_ORCH_ROLE';
+const roleAssignment = (role) => `${ROLE_ENV}=${role}`;
+
 function buildResearchCommand(launcher, home, researchCommand, goal, overrides = {}) {
   const escaped = sanitizeGoal(goal).replace(/'/g, "'\\''");
-  return `${launcherCommand(launcher, overrides)}--home ${shellQuote(home)} '${researchCommand} ${escaped}'`;
+  return `${roleAssignment('research')} ${launcherCommand(launcher, overrides)}--home ${shellQuote(home)} '${researchCommand} ${escaped}'`;
 }
 
 function buildExecuteCommand(launcher, home, executionCommand, overrides = {}) {
-  return `${launcherCommand(launcher, overrides)}--home ${shellQuote(home)} ${shellQuote(executionCommand)}`;
+  return `${roleAssignment('execution')} ${launcherCommand(launcher, overrides)}--home ${shellQuote(home)} ${shellQuote(executionCommand)}`;
 }
 
-function checkExecuteMutex({ projectLabel, terminalState, queue }) {
-  const ws = (terminalState?.workspaces || []).find((w) => w.label === projectLabel);
-  if (ws) {
-    const orchTab = (terminalState?.tabs || []).find(
-      (t) => t.workspace_id === ws.workspace_id && t.label === 'orchestrate-execution',
-    );
-    if (orchTab) {
-      return {
-        blocked: true,
-        reason: 'An orchestrate-execution session is already open in this workspace.',
-      };
-    }
+function isExecutionTabLabel(label, executionCommand = '/orchestrate-execution', researchCommand = '/orchestrate-research') {
+  const words = shellWords(String(label || ''));
+  if (words.includes(roleAssignment('execution'))) return true;
+  if (words.includes(roleAssignment('research'))) return false;
+  // No role word: a win32 pane (its label is the CLI's own argv) or one started
+  // before the marker existed. The FIRST workflow command is the one
+  // the pane runs; a goal that mentions the other comes after it.
+  const first = words.find((word) => word === executionCommand || word === researchCommand);
+  return Boolean(executionCommand) && first === executionCommand;
+}
+
+function checkExecuteMutex({ projectLabel, projectRoot = null, terminalState, queue, executionCommand, researchCommand }) {
+  // EVERY workspace of the project, not the first: sessiond makes one
+  // workspace per session, so with any other pane open in the project the
+  // execution pane sat in a workspace `.find` never reached. The root is
+  // matched too, because two folders can share a label and a label can change.
+  const root = projectRoot ? canonicalCwd(projectRoot) : null;
+  const workspaceIds = new Set((terminalState?.workspaces || [])
+    .filter((w) => (projectLabel && w.label === projectLabel) || (root && w.cwd && canonicalCwd(w.cwd) === root))
+    .map((w) => w.workspace_id));
+  const orchTab = (terminalState?.tabs || []).find(
+    (t) => workspaceIds.has(t.workspace_id) && isExecutionTabLabel(t.label, executionCommand, researchCommand),
+  );
+  if (orchTab) {
+    return {
+      blocked: true,
+      reason: 'An orchestrate-execution session is already open in this workspace.',
+    };
   }
   const activeBatches = (queue?.batches || []).filter((b) => b.status === 'active');
   if (activeBatches.length > 0) {
@@ -99,18 +127,99 @@ function checkExecuteMutex({ projectLabel, terminalState, queue }) {
   return { blocked: false, reason: null };
 }
 
+// The pane kickoffExecute creates is the durable reservation, but main only
+// learns of it on the terminal bridge's next poll (~1 s). Until then the mutex
+// reads an empty project, so a second Execute in that gap started a second
+// orchestrator. A reservation per project root covers the gap: it holds until
+// the bridge shows the launched tab or pane, or until ttlMs passes (a pane
+// that never shows up must not lock Execute forever).
+const EXECUTE_RESERVATION_MS = 15_000;
+
+function createExecuteReservations({ ttlMs = EXECUTE_RESERVATION_MS, now = Date.now } = {}) {
+  const held = new Map();
+  const keyOf = (projectRoot) => canonicalCwd(projectRoot);
+  const bridgeShows = (entry, terminalState) => (
+    (entry.tabId && (terminalState?.tabs || []).some((tab) => tab.tab_id === entry.tabId))
+    || (entry.paneId && Object.values(terminalState?.layouts || {})
+      .some((layout) => (layout?.panes || []).some((pane) => pane.pane_id === entry.paneId)))
+  );
+  function blockedReason(projectRoot, terminalState) {
+    if (!projectRoot) return null;
+    const at = now();
+    for (const [key, entry] of held) {
+      if (at - entry.at >= ttlMs || bridgeShows(entry, terminalState)) held.delete(key);
+    }
+    return held.has(keyOf(projectRoot))
+      ? 'An orchestrate-execution session was just started in this workspace and is still opening.'
+      : null;
+  }
+  function reserve(projectRoot, launched = {}) {
+    if (!projectRoot) return;
+    held.set(keyOf(projectRoot), { at: now(), tabId: launched?.tab_id || null, paneId: launched?.pane_id || null });
+  }
+  return { blockedReason, reserve, size: () => held.size };
+}
+
+// The Orch view's parsed-liveness cache (index.js) is keyed by transcript
+// path, and the corpus of orch workers only grows, so a plain Map kept one
+// entry for every worker transcript any poll ever read. Least recently used,
+// capped.
+const ORCH_LIVENESS_CACHE_MAX = 200;
+
+function createLruCache(max = ORCH_LIVENESS_CACHE_MAX) {
+  const map = new Map();
+  return {
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const value = map.get(key);
+      map.delete(key);
+      map.set(key, value);
+      return value;
+    },
+    set(key, value) {
+      map.delete(key);
+      map.set(key, value);
+      while (map.size > max) map.delete(map.keys().next().value);
+      return this;
+    },
+    has: (key) => map.has(key),
+    get size() { return map.size; },
+  };
+}
+
 function createOrchestrationActions(options = {}) {
   const config = options.config || legacyConfig();
   const launcher = options.launcher || config.orchestration?.launcher;
-  const profile = (config.profiles || []).find((item) => item.isDefault) || config.profiles?.[0];
+  // Both workflow commands are Claude's; a default that is a Codex, Cursor or
+  // Gemini plan cannot run them.
+  const plans = (config.profiles || []).filter((item) => !item?.provider || item.provider === 'claude');
+  const profile = plans.find((item) => item.isDefault) || plans[0];
   if (!launcher || !profile?.configHome) throw new TypeError('orchestration requires a launcher and profile');
   const controlClient = options.controlClient || createControlClient({
     env: options.env || process.env,
     sessionStorePolicy: options.sessionStorePolicy,
   });
 
-  async function launchInSession({ projectRoot, command, tabLabel }) {
-    const created = await controlClient.createWorkspace({ cwd: projectRoot, command });
+  // WIN32 HAS NO LOGIN SHELL TO HAND A STRING TO. The daemon client runs a
+  // string as `[$SHELL || '/bin/bash', '-lc', string]`; SHELL is unset for an
+  // app started from Explorer and there is no /bin/bash, so neither kickoff
+  // could start a pane on Windows. There a kickoff is an ordinary new session
+  // with the workflow command as its opening prompt, through the launch path
+  // every other session takes: `bin/ai` hands the CLI to the daemon itself,
+  // so no console host sits between the pane and the CLI. A launcher the user
+  // supplied is given to the daemon as an argv.
+  const { platform = process.platform, launchSession = null } = options.host || {};
+  async function launchInSession({ projectRoot, command, prompt, tabLabel }) {
+    if (platform === 'win32' && launcherFlags(launcher).length) {
+      if (!launchSession) throw new Error('this Harbor cannot start a session here');
+      const launched = await launchSession({ account: profile.id, cwd: projectRoot, provider: 'claude', prompt });
+      return {
+        tab_id: null, pane_id: null, sessionId: launched?.sessionId || null, command: prompt, cwd: projectRoot, tabLabel, account: profile.id,
+      };
+    }
+    const created = await controlClient.createWorkspace(platform === 'win32'
+      ? { cwd: projectRoot, argv: [launcher, '--home', profile.configHome, prompt] }
+      : { cwd: projectRoot, command });
     const paneId = created?.pane_id || created?.id;
     if (!paneId) throw new Error(`session daemon spawn returned no pane_id (got: ${JSON.stringify(created)})`);
     return {
@@ -131,7 +240,10 @@ function createOrchestrationActions(options = {}) {
     const command = buildResearchCommand(
       launcher, profile.configHome, config.orchestration.researchCommand, trimmedGoal,
     );
-    return launchInSession({ projectRoot, command, tabLabel: 'orchestrate-research' });
+    return launchInSession({
+      projectRoot, command, tabLabel: 'orchestrate-research',
+      prompt: `${config.orchestration.researchCommand} ${sanitizeGoal(trimmedGoal)}`,
+    });
   }
 
   async function kickoffExecute({ projectRoot, projectLabel }) {
@@ -140,22 +252,33 @@ function createOrchestrationActions(options = {}) {
     const command = buildExecuteCommand(
       launcher, profile.configHome, config.orchestration.executionCommand,
     );
-    return launchInSession({ projectRoot, command, tabLabel: 'orchestrate-execution' });
+    return launchInSession({
+      projectRoot, command, tabLabel: 'orchestrate-execution',
+      prompt: config.orchestration.executionCommand,
+    });
   }
 
   return {
     kickoffResearch,
     kickoffExecute,
     LAUNCHER: launcher,
+    EXECUTION_COMMAND: config.orchestration.executionCommand,
+    RESEARCH_COMMAND: config.orchestration.researchCommand,
     CONTROL_CLIENT: controlClient,
   };
 }
 
 module.exports = {
   LAUNCHER: legacyConfig().orchestration.launcher,
+  ROLE_ENV,
   buildResearchCommand,
   buildExecuteCommand,
+  isExecutionTabLabel,
   launcherFlags,
   checkExecuteMutex,
+  createExecuteReservations,
+  EXECUTE_RESERVATION_MS,
+  createLruCache,
+  ORCH_LIVENESS_CACHE_MAX,
   createOrchestrationActions,
 };
