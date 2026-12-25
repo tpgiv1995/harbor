@@ -34,9 +34,8 @@
 }
 .composer-extras > :last-child { margin-bottom: 0; }
 
-/* THE CARD (2026-10-31, Pat: "go look at best practices and good examples
-   online ... you shouldnt be trying to invent this stuff yourself every time",
-   then a screenshot of Claude's phone app).
+/* THE CARD (2026-10-31: follow best practice and good examples online rather
+   than inventing it, Claude's phone app among them).
    One rounded surface holds the whole composer, the way Claude and ChatGPT on the
    phone and Vercel AI Elements' PromptInput (header / body / footer) do it:
      chips      attachments, only while there are any
@@ -236,7 +235,7 @@
   line-height: 1.35;
 }
 
-/* THE TEXT YOU TYPE MUST BE VISIBLE (live-caught by Pat, 2026-08-07).
+/* THE TEXT YOU TYPE MUST BE VISIBLE (live-caught 2026-08-07).
  *
  * This rule made the text box `color: transparent` the moment it held any text
  * at all, so typing on the phone showed nothing but a caret. It is half of a
@@ -357,7 +356,7 @@
 .composer-plus svg { width: 18px; height: 18px; }
 
 /* Open stays a plus, never an x: next to an attachment chip an x reads as
-   "remove the image" (Pat, 2026-10-06). The highlight says the tray is open. */
+   "remove the image" (2026-10-06). The highlight says the tray is open. */
 .composer-plus.on {
   background: #437ffe33;
   color: var(--ac2);

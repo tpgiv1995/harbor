@@ -36,8 +36,8 @@
 //     .orch segment), the same classification the rail's Orchestration group
 //     uses; those directories are disposable and their icons are pure spend.
 //   - It waits until a project looks real: MIN_SESSIONS sessions AND a span of
-//     at least MIN_SPAN_MS between its first and last, which is the "after a
-//     bit of time" part. A scratch directory used once for ten minutes never
+//     at least MIN_SPAN_MS between its first and last, so it takes some time.
+//     A scratch directory used once for ten minutes never
 //     reaches it. (The 18 probe directories deleted on 2026-08-12 would each
 //     have qualified on session count alone.)
 //   - It generates at most PER_RUN_LIMIT icons per pass, so a first launch
@@ -319,8 +319,8 @@ function scheduleIconGen(options = {}) {
   const setTimer = options.setInterval || setInterval;
   const setOnce = options.setTimeout || setTimeout;
   const delay = Number(env.HARBOR_ICON_GEN_DELAY_MS || 90_000);
-  // Once a DAY, per Pat (2026-08-22: "45 min is overkill, i just wanted to
-  // make sure it wasnt broken"). The startup pass still covers a fresh boot,
+  // Once a DAY (2026-08-22: every 45 minutes was overkill; the point was
+  // only that it works). The startup pass still covers a fresh boot,
   // so a project born mid-day gets its icon on the next launch or within a
   // day, whichever comes first.
   const every = Number(env.HARBOR_ICON_GEN_INTERVAL_MS || 24 * 3_600_000);

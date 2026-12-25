@@ -363,12 +363,12 @@ function createTerminalBridge(options = {}) {
     }
   });
 
-  // AN OPEN >_ VIEW TAKES ITS SIZE BACK (2026-11-06, Pat: "look at the
-  // scrambled lettering"). The pty can be resized by another client while this
-  // view is open: the phone server's own bridge grew Pat's 154x35 pane to 120x60
+  // AN OPEN >_ VIEW TAKES ITS SIZE BACK (2026-11-06, after the view drew
+  // scrambled lettering). The pty can be resized by another client while this
+  // view is open: the phone server's own bridge grew a 154x35 pane to 120x60
   // for dialogs. xterm stayed at 154 columns while Claude drew for 120, so its
   // cursor moves landed on the wrong rows and the view filled with stray
-  // letters until he toggled >_. The daemon now refuses that dialog resize
+  // letters until >_ was toggled. The daemon now refuses that dialog resize
   // while a view is open (daemon.js), and this catches every other kind: when
   // the daemon reports a size that is not this view's and it still is not
   // HEAL_CONFIRM_MS later (this bridge's own resizes land within a poll), the

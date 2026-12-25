@@ -1,8 +1,7 @@
 'use strict';
 
-// ONE BLOCK KEY IS ONE BUBBLE (2026-10-06, Pat on his phone: "messages appear to
-// be sending and receiving twice in harbor", with a screenshot of the same
-// queued message rendered twice).
+// ONE BLOCK KEY IS ONE BUBBLE (2026-10-06: on the phone, messages appeared to
+// send and arrive twice, one queued message rendered twice).
 //
 // `transcript:update` carries a full `replace` or a delta (`append` new blocks,
 // `changed` earlier ones). Every consumer applied an append by concatenating,

@@ -112,7 +112,7 @@ const STALE_AFTER_MS = 3 * 60 * 1000;
 const REMOTE_COOLDOWN_MS = 60 * 1000; // per-account floor between endpoint hits
 
 // A READING OLDER THAN THIS IS MARKED STALE WHERE IT IS SHOWN (2026-11-23).
-// Pat started a session on Claude C because the rail said its week was at about
+// A session was started on Claude C because the rail said its week was at about
 // 20%; it was at 99%. The rail had been drawing a statusline sample from Nov 21
 // (the plan's last interactive prompt, two hours into its new week) for two
 // days, in full colour, while headless workers and lanes, which never draw a
@@ -131,10 +131,9 @@ const SHOWN_STALE_MS = 15 * 60 * 1000;
 // the same endpoint is the point.
 const DEFAULT_RETRY_AFTER_MS = 15 * 60 * 1000;
 // AND NO WAIT IS KEPT LONGER THAN THAT. A Retry-After is the provider's upper
-// bound, not when it will answer: Work's plan was given 3600 s at 19:10Z and
+// bound, not when it will answer: one plan was given 3600 s at 19:10Z and
 // answered 200 at 19:52Z, both with and without the CLI headers, while the
-// rail sat on "94%+" (it was 96%) for the whole hour (Pat: "you sure its
-// fixed? work plan is still showing the + shit"). Fifteen minutes still
+// rail sat on "94%+" (it was 96%) for the whole hour. Fifteen minutes still
 // gives a refusing account its quiet (four calls an hour, not sixty, the
 // hammering that kept a plan at 429 for four hours) without leaving the rail
 // stale for an hour after the refusals stop.
@@ -273,9 +272,9 @@ async function fetchOauthUsage(home, { readFile = fs.promises.readFile, readCred
 // refresh token out from under a live session. So an idle plan, whose access
 // token lapses about 8 hours after its last session, could never be read, and
 // the rail showed its last statusline number for days: nine of fifteen plans
-// that day, e.g. Ocean "82%" at 94% and Patchy "76%" at 100%. Pat: "this
-// happens when we havent used one of them in a few days but the credentials
-// are good". `claude -p /usage` is a LOCAL command in print mode (measured on
+// that day, e.g. Ocean "82%" at 94% and Patchy "76%" at 100%. It happens to a
+// plan unused for a few days although its credentials are good. `claude -p
+// /usage` is a LOCAL command in print mode (measured on
 // 2.1.321: num_turns 0, total_cost_usd 0, no model call), and to answer it the
 // CLI renews the token the way any session would. Guards: the API key is
 // stripped (a key would bill the console and skip the plan's login), no

@@ -1,8 +1,8 @@
 'use strict';
 
-// The time on each prompt and reply in a conversation window (2026-11-16, Pat:
-// "would love to have time stamps on messages in harbor (from the agents + from
-// me) ... needs to be in my timezone"). Every block already carries the
+// The time on each prompt and reply in a conversation window (2026-11-16: every
+// message, from the agents and from the user, is stamped in the local time
+// zone). Every block already carries the
 // transcript record's own timestamp (`ts`, UTC ISO from transcript.js); this
 // only prints it in the machine's time zone, as short as the date allows:
 //

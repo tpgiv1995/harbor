@@ -18,8 +18,7 @@ import { permModeStatus } from '../shared/perm-mode.cjs';
 // native <select>: this modal sits on a backdrop-filter layer, which traps
 // fixed-position descendants (the recurring Slate bug, now three times over),
 // and the native option popup simply never appeared, so every model but the
-// current one was unreachable (Pat, live-caught 2026-07-25: "there's still not
-// a way to see other models besides the default one").
+// current one was unreachable (live-caught 2026-07-25).
 function ModelSelect({ options, value, onChange, disabled }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
@@ -184,7 +183,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure }) {
   // running in an outside terminal or a dead one; the switch routes through
   // adopt/resume in the parent. Gating this on a live drivable pane was the bug
   // that turned "change this session's model" into "launch a new session"
-  // (live-caught 2026-07-20, Pat: "the only route is to create a new session").
+  // (live-caught 2026-07-20).
   // A FRESH session counts too; the whole rule (and both incidents behind it)
   // lives in session-config-mode.cjs.
   const reconfiguring = isReconfigure({

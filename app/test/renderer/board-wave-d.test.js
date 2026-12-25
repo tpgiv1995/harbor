@@ -150,8 +150,8 @@ test('a standalone text is connectable; a bound label, a shadow and a locked sha
   assert.equal(isConnectable(el({ locked: true })), false, 'a locked element is not interactive');
   assert.equal(isConnectable(el({ isDeleted: true })), false);
   assert.equal(isConnectable(el({ type: 'arrow' })), false);
-  // A catalog poly IS connectable (Pat, 2026-08-30: this exclusion was the
-  // "parity is a liar" bug); its attachment rides customData.polyBind because
+  // A catalog poly IS connectable (Pat, 2026-08-30: this exclusion made
+  // the parity claim false); its attachment rides customData.polyBind because
   // Excalidraw cannot natively bind to a line. A plain drawn line is not one.
   assert.equal(isConnectable(el({ type: 'line', customData: { polyShape: 'star' } })), true);
   assert.equal(isConnectable(el({ type: 'line' })), false);

@@ -1310,8 +1310,8 @@ async function main() {
       ok('adopt-on-send: missing context tee refuses with cannot identify the owning process');
 
       // Changing a model on an outside session must SWITCH that session, not
-      // launch a brand-new one (live-caught 2026-07-20, Pat: "the only route is
-      // to create a new session"). The config modal gated its Apply-vs-Start
+      // launch a brand-new one (live-caught 2026-07-20: the only route
+      // was to create a new session). The config modal gated its Apply-vs-Start
       // decision on a live drivable pane, so every outside/dead session silently
       // fell to "Start a new session". The button must now read Apply, and
       // clicking through must route the switch through the adopt IPC (which

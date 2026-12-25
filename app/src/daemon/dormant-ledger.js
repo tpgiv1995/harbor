@@ -1,12 +1,12 @@
 'use strict';
 
 // WHICH SESSIONS HARBOR PUT TO SLEEP, KEPT PAST THE FIVE-MINUTE REAP (2026-10-06).
-// Pat: "we should definitely have a different indication for something not
-// running vs something dormant". The keeper writes `dormant: true` into the
+// A dormant session needs to look different from one that is not running. The
+// keeper writes `dormant: true` into the
 // exit record of a session dormancy ended (keeper.js terminate), but the
 // daemon deletes that record with the state file five minutes after the exit
 // (allStates' retention reap). After that, a session Harbor ended for sitting
-// idle and one Pat closed himself looked identical everywhere, and the rail
+// idle and one closed by hand looked identical everywhere, and the rail
 // could only say "not running" for both.
 //
 // This ledger keeps ONE fact per provider session id (the `agent_session` the

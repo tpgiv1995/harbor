@@ -1,14 +1,14 @@
 'use strict';
 
-// "Which of these finished while I was away?" (Pat, 2026-08-14: with 12-14
-// windows open and 4-5 actually running, he closes Harbor, does something
-// else, and comes back unable to tell which sessions are ready for him.)
+// Which of these finished while the user was away (2026-08-14): with 12-14
+// windows open and 4-5 actually running, closing Harbor and doing something
+// else left no way to tell on return which sessions were ready.
 //
 // The rule is DURABLE ON PURPOSE: a session is waiting for you when its
 // transcript has advanced past the last time you looked at it. Harbor observes
 // nothing at all while it is closed, so a marker built on watching live
 // work->idle transitions (which is what notify.js does, in memory, for toasts)
-// could never answer the question he actually asked. Comparing two timestamps
+// could never answer the question actually asked. Comparing two timestamps
 // can, because both survive the app being gone.
 //
 // The store is a WATERMARK plus per-session checks:
@@ -21,8 +21,8 @@
 // rather than a boolean is what lets a session finish, be checked, run again
 // and mark itself a second time.
 
-// Version 2 (2026-08-22): a deliberate ONE-TIME reset on Pat's explicit order
-// ("maybe wipe clean once and see if it works from there"), after the first
+// Version 2 (2026-08-22): a deliberate ONE-TIME reset, explicitly ordered to
+// see whether the counts work from a clean start, after the first
 // week's counts pinned at 9+ because the map also counted orchestration
 // workers and scratch sessions. Loading a v1 store returns empty, and seeding
 // stamps a fresh watermark, which is exactly the wipe. The no-re-seed doctrine
@@ -141,11 +141,10 @@ function countAttention(sessions, store) {
 // advanced after the watermark counted here forever, because terminal and
 // agent-fleet sessions are never selected in Harbor and so never marked seen:
 // that is what pinned the taskbar at 9+ around the clock even after the
-// 2026-08-22 v2 wipe (Pat, 2026-08-30: two sessions open, badge stuck at 9+,
-// "i dont think this has ever worked properly"). Open tiles persist across
-// relaunches, so the original question ("which of my windows finished while
-// I was away?") still gets its durable answer; the rail pips keep the wider
-// per-row semantics for anyone scanning history.
+// 2026-08-22 v2 wipe (2026-08-30: two sessions open, badge stuck at 9+). Open
+// tiles persist across relaunches, so the original question (which windows
+// finished while the user was away) still gets its durable answer; the
+// rail pips keep the wider per-row semantics for anyone scanning history.
 function badgeCounts(sessions, store) {
   let finished = 0;
   let blocked = 0;

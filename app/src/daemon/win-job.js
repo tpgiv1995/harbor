@@ -14,9 +14,8 @@ const PROCESS_TERMINATE = 0x0001;
 const JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x0100;
 const JOB_OBJECT_LIMIT_JOB_MEMORY = 0x0200;
 // EVERY PROCESS IN A SESSION HAS A COMMIT CEILING BY DEFAULT (2026-10-11).
-// Pat, at 100% commit: "we keep having shit like this happen - analyze and get
-// it fixed for good", then, on a polling watchdog: "i dont want to keep having
-// scheduled tasks looping ... bloats my computer". One agent-launched
+// After the machine hit 100% commit, the fix had to be permanent and could not
+// be a scheduled task polling in a loop. One agent-launched
 // `python -c` test had committed 107 GB and Windows grew the page file to keep
 // it alive while everything else starved. The kernel now refuses any single
 // process in a session more than this much committed memory: the runaway's own

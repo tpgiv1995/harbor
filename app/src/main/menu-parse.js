@@ -53,7 +53,7 @@ const SUBMIT_SENTINEL_RE = /Ready to submit your answers\?/i;
 // effort level?" or "Switch model?" over "1. Yes, switch to <level>" and
 // "2. No, go back". It draws NO footer either (Claude Code 2.1.303, fixtures
 // test/fixtures/effort-switch/), so it fell to the raw-screen panel as an
-// "unrecognized prompt" (Pat, 2026-10-21). Matched as its own title line, which
+// "unrecognized prompt" (2026-10-21). Matched as its own title line, which
 // prose never is. The model title is "Switch model?" (2.1.310 and 2.1.312
 // binaries, captured 2026-10-28); "Change model?" was a guess no build draws
 // and is kept only as a harmless spare.
@@ -546,8 +546,8 @@ function parseMenuScreen(screen) {
     // Tab/Arrow keys to navigate · Esc to cancel"; it has not said "Tab to
     // switch questions" for some time. Matching only the old wording made this
     // false for every real batch, so the card rendered no way to reach question
-    // 2 and Pat had none: "ability to switch to previous / next questions ...
-    // it completely is busted". A SINGLE question says "↑/↓ to navigate"
+    // 2 and there was none: switching between questions was completely
+    // broken. A SINGLE question says "↑/↓ to navigate"
     // instead and must stay false, because there is nothing to switch between.
     switchQuestions: /tab to switch questions/i.test(footerBlock)
       || /tab\s*\/\s*arrow keys[^\n]*navigat/i.test(footerBlock),

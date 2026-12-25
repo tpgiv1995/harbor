@@ -3,16 +3,15 @@
 // Drag-and-drop onto Harbor, decided in one place so the overlay, the drop
 // handler and the tests all agree.
 //
-// Backlog item 2 (Pat, 2026-07-25): "no way to drag and drop files/images in
-// here cleanly ... the entire harbor app would be an eligible landing zone ...
-// right now it's messy and I somehow lost a window". There was NO drop handling
-// anywhere in the app, renderer or main, so a dropped file fell through to
-// Chromium's default and navigated the window at the file. That is the lost
-// window, and it is why the guard (never navigate) matters more than the
-// feature (attach it).
+// Backlog item 2 (2026-07-25): files and images had no clean drag and drop, the
+// whole app should take a drop, and a window had been lost. There was NO drop
+// handling anywhere in the app, renderer or main, so a dropped file fell
+// through to Chromium's default and navigated the window at the file. That is
+// the lost window, and it is why the guard (never navigate) matters more than
+// the feature (attach it).
 //
 // A dropped IMAGE takes the paste path: its bytes are saved to the image cache
-// and attached with a thumbnail, exactly like Pat's usual pasted screenshot.
+// and attached with a thumbnail, exactly like a usual pasted screenshot.
 // Any OTHER file becomes a path-only file attachment chip. Only that second
 // case needs Electron's webUtils, since a File carries no path.
 

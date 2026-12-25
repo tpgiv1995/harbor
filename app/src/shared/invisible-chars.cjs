@@ -1,8 +1,7 @@
 'use strict';
 
-// INVISIBLE CHARACTERS, THE WAY CLAUDE CODE TREATS THEM (2026-11-21, Pat:
-// "the only message i had tried to send to that agent recently went through
-// fine. what is causing that error to show?").
+// INVISIBLE CHARACTERS, THE WAY CLAUDE CODE TREATS THEM (2026-11-21: an error
+// showed for a message that had gone through fine).
 //
 // Claude Code 2.1.321 runs every prompt, and every pasted block in it, through
 // an invisible-character stripper before it submits (the bundled CLI's `VG`,

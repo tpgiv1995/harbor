@@ -81,7 +81,7 @@ skip-with-a-named-reason pattern it modeled is the point.)
 
 ### The composer froze mid-keystroke when the update banner appeared, and repeated the character
 
-Reported 2026-07-25 (the author, screenshot): typing "...i saw some notif" froze and
+Reported 2026-07-25 (the author, screenshot): typing froze mid-word and
 filled the composer with hundreds of `f`, with an app update notice on screen.
 He is confident the physical key was not stuck, and the shape agrees: a stalled
 renderer plus X11 key auto-repeat queues the repeats and flushes them all when

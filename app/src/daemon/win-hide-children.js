@@ -1,7 +1,7 @@
 'use strict';
 
 // Every child process the daemon side starts hides its console window on Windows, unless the caller
-// says otherwise (2026-10-20, "i think node ... fairly frequently").
+// says otherwise (2026-10-20: a node window kept flashing on screen).
 //
 // WHY. The daemon, its watcher and every session keeper are detached node.exe processes, and a detached
 // process has NO console. A console program such as node.exe, cmd.exe or git.exe started by a process with

@@ -1,10 +1,10 @@
 import React from 'react';
 import './gemini-setup.css';
 
-// Gemini's first-run pages as a Harbor card (2026-11-24, Pat: "you didn't even bother to build out a harbor screen for
-// gemini"). Antigravity asks two things once per profile: a colour scheme for its terminal, then its Terms of Service
-// with a data-sharing box Google ticks by default. Both are Pat's to answer; this card shows exactly what agy drew and
-// main (gemini-first-run.js) turns a click into keys only after re-reading the screen. Shared with the phone.
+// Gemini's first-run pages as a Harbor card (2026-11-24: Gemini had no Harbor screen of its own). Antigravity asks two
+// things once per profile: a colour scheme for its terminal, then its Terms of Service
+// with a data-sharing box Google ticks by default. Both are the user's to answer; this card shows exactly what agy
+// drew and main (gemini-first-run.js) turns a click into keys only after re-reading the screen. Shared with the phone.
 export function GeminiSetupCard({ menu, busy, error, onAction }) {
   const stop = (event) => event.stopPropagation();
   if (menu.page === 'scheme') {

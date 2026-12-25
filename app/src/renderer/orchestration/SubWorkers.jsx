@@ -5,12 +5,12 @@ import { StatusIcon, HelperIcon } from './TeamIcons.jsx';
 import { subStatus, subCountText, subSourceText, clockText } from './team-text.cjs';
 import './team-subs.css';
 
-// SUB-WORKERS ON THE CHART (Pat, 2026-11-03: "one of the whole points of this
-// orchestration diagram ... was to see these little sub workers"). A tray of
-// mini cards hangs under the card of the agent that started them: Codex
-// sub-agents and approval reviews, headless runs, exec runs and Claude Task
-// helpers, running ones first. The tray is part of the card's footprint on the
-// board, so reporting lines leave from under it and route around it.
+// SUB-WORKERS ON THE CHART (2026-11-03: the chart is there to show the
+// sub-workers too). A tray of mini cards hangs under the card of the agent
+// that started them: Codex sub-agents and approval reviews, headless runs,
+// exec runs and Claude Task helpers, running ones first. The tray is part of
+// the card's footprint on the board, so reporting lines leave from under it
+// and route around it.
 //
 // A mini card with a session opens that conversation (read-only, as the
 // sub-sessions list did); a Task helper has no session of its own, so it opens

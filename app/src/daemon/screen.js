@@ -129,8 +129,8 @@ function safeSuggestion(terminal) {
   try { return composerSuggestion(terminal); } catch { return null; }
 }
 
-// THE INPUT MODES A NEW VIEW MUST COPY (2026-10-24, Pat on /mcp: "if you toggle
-// it back to the terminal then that doesnt work either"). A >_ view is a FRESH
+// THE INPUT MODES A NEW VIEW MUST COPY (2026-10-24: on /mcp, switching back to
+// the terminal did not work either). A >_ view is a FRESH
 // xterm fed a plain-text backfill and then live frames, so it knows only the
 // modes the CLI switches on AFTER it attached. Claude Code turns on mouse
 // reporting (?1000/?1002/?1003 with SGR ?1006) once at startup and repeats it

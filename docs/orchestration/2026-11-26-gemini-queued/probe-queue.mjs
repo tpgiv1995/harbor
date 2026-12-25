@@ -1,4 +1,4 @@
-// Live proof for "Gemini sessions can't handle queued messages" (2026-11-26): the REAL agy 1.5.14 in a ConPTY
+// Live proof for queued messages in Gemini sessions (2026-11-26): the REAL agy 1.5.14 in a ConPTY
 // (scratch profile, Hydrogen low, windowless node-pty, no daemon, no window) driven through Harbor's own
 // createSessionSend. A turn of about 32 s; two messages sent into it; every status the engine reports is recorded.
 // Run it once with the fixed module and once with the pre-fix one; only the fixed one may end with no error.

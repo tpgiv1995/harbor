@@ -70,7 +70,7 @@ test('unset setting: Balanced, which keeps general work on Claude', (t) => {
 
 // 2026-10-18: a Harbor CLI review went to an Astra run because harbor-lean
 // answered "GPT seat" for `--task general --large` under Balanced with a roomy
-// seat. Pat: under Balanced, "pretty much all else goes to claude".
+// seat. Under Balanced, nearly everything else goes to Claude.
 test('Balanced keeps a large general job on Claude even with a nearly empty GPT seat', (t) => {
   const root = home(t, { '.codex-work': 3 });
   const file = path.join(root, 'lean.json');
@@ -82,7 +82,7 @@ test('Balanced keeps a large general job on Claude even with a nearly empty GPT 
   assert.match(image.stdout, /^image: GPT seat /);
 });
 
-test('mechanical work goes to Cursor while its month has room (Pat, 2026-10-05)', (t) => {
+test('mechanical work goes to Cursor while its month has room (2026-10-05)', (t) => {
   const root = home(t, { '.codex': 100, '.codex-work': 62, '.codex-pro': 41 });
   const file = path.join(root, 'lean.json');
   fs.writeFileSync(file, JSON.stringify({ mode: 'lean-claude', updatedAt: new Date().toISOString() }));
@@ -93,7 +93,7 @@ test('mechanical work goes to Cursor while its month has room (Pat, 2026-10-05)'
   const report = run(root, { HARBOR_PROVIDER_LEAN_FILE: file, HARBOR_PLAN_USAGE_FIXTURE: cursorFixture(root, 3) });
   assert.match(report.stdout, /Cursor this month: 3%/);
   assert.match(report.stdout, /Simple mechanical work: Cursor \(3% used this month\)\./);
-  // Heavily complex "mechanical" work is not fed to Cursor (Pat, 2026-10-05).
+  // Heavily complex "mechanical" work is not fed to Cursor (2026-10-05).
   const complex = run(root, { HARBOR_PROVIDER_LEAN_FILE: file, HARBOR_PLAN_USAGE_FIXTURE: cursorFixture(root, 3) }, ['--task', 'mechanical', '--complex']);
   assert.equal(complex.status, 0, complex.stderr);
   assert.equal(complex.stdout.trim(), 'mechanical (complex): Claude (Too complex for Cursor: the changes need judgement or a hard-to-check result. Heavy lifting leans Claude)');
@@ -173,7 +173,7 @@ test('Claude only needs no seats at all', (t) => {
   assert.match(r.stdout, /Verdict: All work: Claude\./);
 });
 
-// A per-project Cursor route for test-backed builds (Pat, 2026-11-23). The
+// A per-project Cursor route for test-backed builds (2026-11-23). The
 // project and its folders are synthetic and real folders under the test home,
 // so `--project` and the current folder both resolve the way a session's would.
 function projectHome(t, cursorPct) {

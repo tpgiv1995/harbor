@@ -1,7 +1,7 @@
 'use strict';
 // The index worker must never turn a cache-file hiccup into a missing rail.
 //
-// Live-caught 2026-09-04 ("my sessions arent loading / showing up"): Harbor's
+// Live-caught 2026-09-04 (sessions not loading in the rail): Harbor's
 // history index is written by MORE than one process on this machine (the app,
 // the Harbor Mobile server, and the CLI picker all run the same worker against
 // the same ~/.cache/harbor/index.json), and on Windows a rename over a file

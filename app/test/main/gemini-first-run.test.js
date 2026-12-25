@@ -1,7 +1,7 @@
 'use strict';
 
-// Gemini's first-run pages as a Harbor card (2026-11-24, Pat: "you didn't even bother to build out a harbor screen for
-// gemini"). The fixtures are agy 1.5.14's real pages, captured at 120x60 in a scratch home (Done never pressed). The
+// Gemini's first-run pages as a Harbor card (2026-11-24: Harbor had no screen
+// for them). The fixtures are agy 1.5.14's real pages, captured at 120x60 in a scratch home (Done never pressed). The
 // walk is driven against a stand-in pane that answers keys the way agy was measured to (gemini-first-run.js header).
 const test = require('node:test');
 const assert = require('node:assert/strict');

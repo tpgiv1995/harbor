@@ -383,7 +383,7 @@ test.describe('MOBILE-OVERHAUL-6 real phone flow gate', () => {
 
   // WHAT YOU TYPE MUST BE VISIBLE, AND THE VOICE CONTROLS MUST BE REACHABLE.
   //
-  // Both live-caught by Pat on his own phone on 2026-08-07, with this gate
+  // Both live-caught on a real phone on 2026-08-07, with this gate
   // green at 20/20 twice. It measured geometry and never once asked what a
   // human would actually SEE: the composer set `color: transparent` on the
   // textarea the moment it held text (half of a highlight-overlay pattern whose
@@ -459,8 +459,8 @@ test.describe('MOBILE-OVERHAUL-6 real phone flow gate', () => {
     }
   });
 
-  // Live-caught by Pat, 2026-08-08: "the text box is ass, tiny as hell and can
-  // barely see anything". composer.css claimed the field "grows with what is
+  // Live-caught 2026-08-08: the text box was far too small to read what was in
+  // it. composer.css claimed the field "grows with what is
   // typed" and nothing implemented it, so a long message showed ONE line and
   // scrolled inside itself. This spec is two-sided on purpose: it must GROW for
   // a multi-line draft and it must COME BACK DOWN afterwards, or "grows" would
@@ -497,7 +497,7 @@ test.describe('MOBILE-OVERHAUL-6 real phone flow gate', () => {
   });
 
   // UNIVERSAL PERCEPTION SWEEP. Not "does the element exist" but "could a human
-  // read it and reach it". Every defect Pat has reported on the phone passed a
+  // read it and reach it". Every defect reported on the phone passed a
   // gate that measured structure: invisible text, an unreachable control, a
   // message that never rendered. So this walks the app, TYPES into every field
   // it finds (the invisible-text bug only exists once a field holds text), and
@@ -830,7 +830,7 @@ test.describe('MOBILE-STORM connection survival gate', () => {
 
       // TWO-SIDED ON PURPOSE. A card that has stopped polling altogether would
       // sail through the assertion above, and would be a worse bug than the one
-      // being fixed: Pat could not answer a question at all.
+      // being fixed: nobody could answer a question at all.
       const beforePoll = fx.menuCalls.length;
       await fx.page.waitForTimeout(2500);
       const polls = fx.menuCalls.length - beforePoll;
@@ -860,8 +860,8 @@ test.describe('MOBILE-STORM connection survival gate', () => {
       }
 
       // The spinner has to stop and the button has to come back, or the
-      // composer is dead for the life of the page. This is the exact state Pat
-      // photographed: "sending: /clear", a turning spinner, his text still in
+      // composer is dead for the life of the page. This is the exact state that
+      // was photographed: "sending: /clear", a turning spinner, the text still in
       // the box, forever.
       await expect(fx.page.locator('.composer-send-spinner')).toHaveCount(0, { timeout: 20000 });
       await expect(fx.page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled({ timeout: 20000 });
@@ -931,8 +931,8 @@ test.describe('MOBILE-STORM connection survival gate', () => {
   //   - it never resolves, so the sheet sits on "Starting…" for twelve seconds
   //     and then opens nothing;
   //   - each attempt is an uncoalesced ~680KB `rpc:response` (891 sessions
-  //     across 77 projects on Pat's machine), up to thirty of them, which is
-  //     the exact shape that overflowed his connection twice;
+  //     across 77 projects on one real machine), up to thirty of them, which is
+  //     the exact shape that overflowed that connection twice;
   //   - matching by folder and recency can return an EXISTING session in that
   //     folder rather than the one just started.
   test('starting a session opens the id the launch minted, without polling for it', async () => {

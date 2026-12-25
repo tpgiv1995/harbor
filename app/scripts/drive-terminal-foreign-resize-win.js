@@ -6,7 +6,7 @@
 // store, its own cwd, never the user's daemon), the REAL terminal bridge twice
 // over: one as the desktop app (heals), one as the phone server (does not).
 //
-// Live-caught 2026-11-06 (Pat: "look at the scrambled lettering"): his >_ view
+// Live-caught 2026-11-06 (scrambled lettering): a >_ view
 // of a working session filled with stray letters and later lines written over
 // earlier ones. The view was 154x35; the phone server's own bridge had grown
 // the pane to 120x60 for dialogs, because only the desktop process knew the

@@ -238,7 +238,7 @@ Rank is by number of separate threads, then by how specific the ask is. Harbor s
 
 - r/ClaudeCode [1xcnrxk](https://www.reddit.com/r/ClaudeCode/comments/1xcnrxk/we_should_be_furious_about_this_lets_see_if_we/)
   (above). r/ClaudeAI [1s4idaq](https://www.reddit.com/r/ClaudeAI/comments/1s4idaq/update_on_session_limits/) (2026-03-26, 923 comments): after
-  the peak-hours change, "Wait, on MAX I will get to my limit faster? What the fuck?"
+  the peak-hours change, "Wait, on MAX I will get to my limit faster?"
 - HN 44594584, lvl155 (2025-07-21): "So this is why Claude Code is so slow now" (blaming parallel-run tools). HN 48236770, Tooster: "You can
   basically burn through 100% usage through a single day."
 - r/ClaudeAI 1vahwvi, Operator's author: "parallel orchestration does make it much easier to burn through the subscription ... it is very easy to

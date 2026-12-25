@@ -6,7 +6,7 @@
 // result. Sequential calls each run. A rejection reaches its own waiters and
 // releases the flight for the next call.
 //
-// Born 2026-09-09 ("harbor is CRAWLING today"): the Orch summaries broadcast
+// Born 2026-09-09 (all of Harbor very slow): the Orch summaries broadcast
 // was registered on one queue watcher per open workspace, each with its own
 // poll and debounce, so ten workspaces fired the same broadcast about once a
 // second and the broadcasts overlapped, each fanning out one history-worker

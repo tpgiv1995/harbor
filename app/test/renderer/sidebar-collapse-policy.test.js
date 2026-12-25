@@ -11,7 +11,7 @@ const { flattenSidebarRows } = require('../../src/shared/sidebar-model.cjs');
 // `narrowing = searching || timeFilterActive`, and `timeFilterActive` is TRUE
 // for every chip except All, so the default view passed an EMPTY set to
 // flattenSidebarRows and the caret was dead everywhere Pat actually lives.
-// Reported 2026-08-08: "projects are not collapsing in side panel".
+// Reported 2026-08-08: projects in the side panel would not collapse.
 const DEFAULT_FILTER = { kind: 'rolling', days: 2 };
 
 function timeFilterActiveFor(filter, customSince = '') {

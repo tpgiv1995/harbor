@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-// In-window workflow visibility (Pat, 2026-07-24: "both are running dynamic
-// workflows. i have zero insight into this"). A compact strip appears at the
+// In-window workflow visibility (2026-07-24: running dynamic workflows could
+// not be seen at all). A compact strip appears at the
 // top of a session window whenever the session has workflow runs on disk;
 // clicking it opens the inspector overlay with phases and per-agent rows.
 // Everything renders from the run files (journal, agent transcripts,

@@ -1,9 +1,8 @@
 'use strict';
 
-// FORMATTED TEXT PASTES AS FORMATTED TEXT (2026-11-21, Pat: "can you make it so
-// its less of a pain in the ass to copy and paste data in and out of harbor?
-// like if i paste in just the first 4 bullets (2 lvl 1 bullets each with a
-// child bullet) ... look how it shows up"). The composer used to paste PLAIN
+// FORMATTED TEXT PASTES AS FORMATTED TEXT (2026-11-21): copying data in and out
+// of Harbor had to be easy, and a pasted list (two bullets, each with a child)
+// showed up wrong. The composer used to paste PLAIN
 // TEXT only, so a Teams list arrived as bare paragraphs: no bullets, no
 // nesting, no bold, and blank lines where the structure had been.
 //

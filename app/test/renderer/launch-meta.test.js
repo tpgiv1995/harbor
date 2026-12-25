@@ -1,7 +1,7 @@
 'use strict';
 
 // What a window knows about its session before the session says anything.
-// Pat, 2026-08-02: "i cant even see what model im in for these new sessions".
+// 2026-08-02: the model of a new session could not be seen.
 // A new session writes no transcript until its first message, so the model chip
 // had nothing to read and fell back to the bare provider label, for minutes.
 
@@ -84,17 +84,17 @@ test('4) minted claude still needs launch facts before any transcript header exi
   assert.equal(withLaunchFacts(spoken, merged), spoken);
 });
 
-// The ACCOUNT is a launch fact too, and leaving it out cost Pat five sessions he
-// did not want (2026-08-09). He clicked the rail's `S` to start a session on the
+// The ACCOUNT is a launch fact too, and leaving it out cost five sessions nobody
+// wanted (2026-08-09). A click on the rail's `S` started a session on the
 // third plan; the window drew a `T`, the default profile's letter, and kept
-// drawing it for 1m46s until his first message finally wrote a transcript and
-// the history index handed the row a real home. Measured from his own click
+// drawing it for 1m46s until the first message finally wrote a transcript and
+// the history index handed the row a real home. Measured from the click
 // stream: launch at 15:48:11, first message at 15:49:57, and four more clicks on
 // the same button in between, because a badge naming the wrong plan is
 // indistinguishable from a button that did nothing.
 //
 // Harbor knew the whole time. It launched the CLI itself with
-// `--home /home/.../.claude-work`, and `session:launched` carries `account`.
+// with that plan's `--home`, and `session:launched` carries `account`.
 // The synthetic-row path (a window whose session the model does not describe at
 // all) already filled `home` from it; the FILL path did not, so the badge went
 // wrong the moment the daemon's live pane row landed, which is seconds after the
@@ -104,14 +104,14 @@ test('4) minted claude still needs launch facts before any transcript header exi
 test('5) the account is a launch fact: a window never wears the default plan\'s badge', () => {
   const launched = {
     sessionId: 'abc-123', paneId: 'w4:p1', cwd: '/home/p/harbor',
-    provider: 'claude', account: 'work', model: 'opus', effort: 'xhigh',
+    provider: 'claude', account: 'spare', model: 'opus', effort: 'xhigh',
   };
   const meta = mergeLaunchMeta(null, launched);
   // The row the daemon's pane pairing produces: real, live, and home-less,
   // because `homes[]` is built from the history index and the session is not in
   // it yet.
   const live = { id: 'abc-123', project: 'harbor', isLive: true, home: null };
-  assert.equal(withLaunchFacts(live, meta).home, 'work');
+  assert.equal(withLaunchFacts(live, meta).home, 'spare');
   // Same rule as every other launch fact: FILL only. A session whose home the
   // index does know reports its own truth. Its model and effort are set here
   // too, so the only thing this fixture leaves fillable is the home.

@@ -7,8 +7,7 @@
 // (artifacts-view-model.cjs, shipped 2026-08-22): newest / oldest / name, plus
 // one size-ish mode. Two tabs of one app must not invent two words for one
 // idea, so `busiest` is this view's `largest` and every other mode name is
-// shared verbatim. Ask: Pat, 2026-08-25, "sort option button at top of side
-// panel (sort alphabetically, sort by date, etc)".
+// shared verbatim. Added 2026-08-25, at the top of the side panel.
 //
 // Ordering happens at BOTH levels, because a rail whose projects sorted A-Z
 // while their sessions stayed on recency would be answering half the question.

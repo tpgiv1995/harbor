@@ -47,7 +47,7 @@ test('an unchanged badge is sent once, however many updates recompute it', () =>
   assert.deepEqual(sent, ['accent:2']);
 });
 
-// 2026-10-04, "i dont get the blue / yellow alert numbers anymore": the App recomputes the plan on
+// 2026-10-04, the blue and yellow alert numbers stopped appearing: the App recomputes the plan on
 // every transcript update of every open window, and when each recompute restarted the clock, a
 // window streaming faster than the delay kept the badge from ever being sent.
 test('a streaming window cannot hold back a waiting question', () => {

@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 
 // TRANSCRIPT IMAGES LIVE HERE, ONCE EACH, NOT INSIDE CONVERSATION BLOCKS
-// (2026-11-05, Pat: "images are a common pain point in harbor").
+// (2026-11-05, images kept causing trouble).
 //
 // A block used to carry every image as a base64 data URI. That one string was
 // held in main's V8 heap, copied over IPC into the renderer's heap, kept there

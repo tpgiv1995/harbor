@@ -8,8 +8,8 @@ const path = require('node:path');
 const src = fs.readFileSync(path.resolve(__dirname, '../../src/main/index.js'), 'utf8');
 
 // The renderer heap snapshot armed on 2026-09-06 named the OOM leak, and also
-// froze the whole app for the write (40s at 1745MB; Pat: "harbor like freezes
-// up entirely", twice in one afternoon). A V8 heap snapshot is stop-the-world
+// froze the whole app for the write (40s at 1745MB; the app froze
+// entirely, twice in one afternoon). A V8 heap snapshot is stop-the-world
 // for the renderer, so it is opt-in via HARBOR_HEAP_SNAPSHOT_MB and disarmed
 // by default. This pins both halves.
 test('the renderer heap snapshot is disarmed unless HARBOR_HEAP_SNAPSHOT_MB names a threshold', () => {

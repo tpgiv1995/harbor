@@ -45,8 +45,8 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 // A plan's badge normally draws its LETTER in the plan colour over a faint
 // tint of that colour, which only reads when the colour is light enough to
 // read on Slate's near-black. A profile that also names a `textColor` asks for
-// the other look (2026-11-03, the X plan: "black color theme with white
-// font"): the chip is filled solid with the plan colour and every foreground
+// the other look (2026-11-03, the X plan: black with white text): the chip is
+// filled solid with the plan colour and every foreground
 // (letter, launch label, meter donut) takes the text colour, with a faint
 // outline in the text colour so a dark chip still has an edge. The extra
 // properties are set ONLY then, so every CSS rule reads them with the plain
@@ -100,20 +100,19 @@ function launchDefaults(options) {
   };
 }
 
-// The plans the rail can launch. Pat, 2026-10-29, with six Claude plans and
-// three codex plans: "remove all the buttons in the side panel except for the
-// claude plan buttons ... keep one 'o' button for other and have that be my way
-// of opening a session for another plan (one of the codex/cursor ones) via the
-// modal". So the rail launches every Claude plan directly and folds every other
-// plan into one "Other" entry that opens the Session configuration window,
-// preselected on the first other provider in the list, whose Plan picker reaches
-// every remaining home.
+// The plans the rail can launch. 2026-10-29, with six Claude plans and three
+// codex plans: the side panel keeps only the Claude plan buttons, plus one 'o'
+// button for other, which opens a session on another plan (codex or cursor)
+// through the modal. So the rail launches every Claude plan directly and folds
+// every other plan into one "Other" entry that opens the Session configuration
+// window, preselected on the first other provider in the list, whose Plan
+// picker reaches every remaining home.
 //
 // One button per Claude plan stopped fitting at eleven buttons (2026-11-19, the
 // last squeeze: the "Sessions" label and the buttons share one line, Pat
-// 2026-09-05). Adding the eleventh and twelfth Claude plans the same day, Pat
-// asked to "start to think the 'one button per claude plan' ui and do like a
-// 'picker' or little hover window". The rail now draws ONE split button however
+// 2026-09-05). Adding the eleventh and twelfth Claude plans the same day, the
+// one-button-per-plan row was to become a picker or a small hover window. The
+// rail now draws ONE split button however
 // many plans exist (the Windows Terminal new-tab pattern): "+<letter>" starts the
 // plan picked last (railPrimaryPlan), and the chevron opens the plan picker, one
 // row per Claude plan with its usage, then the "Other" row.

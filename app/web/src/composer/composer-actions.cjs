@@ -1,9 +1,8 @@
 'use strict';
 
-// What the composer card's toolbar draws on the right (2026-10-31, Pat, from a
-// screenshot of a working session: "change the ui for the 'stop' button so it's
-// either like on the same line as send button or maybe below it... Ideally want
-// to give the text box line as much width as possible").
+// What the composer card's toolbar draws on the right (2026-10-31, from a
+// screenshot of a working session): Stop goes beside or below Send, and the
+// text box keeps as much width as possible.
 //
 // The pattern is the established chat-composer card (Claude and ChatGPT on the
 // phone, Vercel AI Elements' PromptInput: attachments on top, the text box at the

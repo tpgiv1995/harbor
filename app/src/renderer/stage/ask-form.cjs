@@ -9,8 +9,8 @@
 // the shape the CLI's own AskUserQuestion input documents, or a decline
 // carrying a reply.
 //
-// Rules that came from the 2026-09-04 report ("wouldn't take my note, then
-// wouldn't let me submit, then wouldn't let me go back"):
+// Rules that came from the 2026-09-04 report (the card refused a note, then
+// refused Submit, then refused to go back):
 // - typing a note NEVER changes whether a question counts as answered, and a
 //   note is kept whatever else happens to that question;
 // - Submit sends partial or empty answers and names how many are skipped.

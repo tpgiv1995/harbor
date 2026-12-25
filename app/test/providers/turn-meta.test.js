@@ -65,7 +65,7 @@ test('the live chip reads steadily through the stretches the CLI hides its line'
 });
 
 // A queued message's state, in words under its bubble and as a header count
-// (2026-11-01, Pat: messages "sticking in the queue" seen only in the terminal).
+// (2026-11-01, Pat: messages left waiting in the queue, seen only in the terminal).
 test('queueStateLabel: waiting says so, a long wait is noted, a quick one and old blocks say nothing', () => {
   const at = '2026-11-02T03:00:00.000Z';
   assert.match(queueStateLabel({ queued: true, queueState: 'waiting', ts: at }), /^Waiting in Claude's queue/);

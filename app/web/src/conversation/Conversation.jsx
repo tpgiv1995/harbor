@@ -28,8 +28,8 @@ function MessageTime({ ts, className = 'conv-time' }) {
 // of reading, so it never flickers in for a small nudge.
 const JUMP_SHOW_PX = 480;
 
-// A TAP ANYWHERE CLOSES IT, and there is a real close button (2026-10-06, Pat
-// had to force-quit the app to get out). Closing used to take a tap on the
+// A TAP ANYWHERE CLOSES IT, and there is a real close button (2026-10-06, the
+// app had to be force-quit to get out). Closing used to take a tap on the
 // backdrop only, and the image swallowed its own taps; a phone screenshot
 // scaled to fit covers nearly the whole screen, so the only "backdrop" left was
 // a few pixels of margin, and on a phone there is no Escape key.
@@ -261,8 +261,8 @@ const Block = memo(function Block({ block, onImageLoad, day: _day }) {
     );
   }
   if (block.kind === 'assistant') {
-    // No name line above a reply (Pat, 2026-11-09: the window header already
-    // names the model, "no reason to repeat"). This supersedes the 2026-10 rule
+    // No name line above a reply (2026-11-09: the window header already names
+    // the model). This supersedes the 2026-10 rule
     // that drew the attribution once per turn: it is drawn nowhere now.
     return (
       <div className="conv-assistant" data-anchor={block.key}>

@@ -5,7 +5,7 @@ import { contextFact, statusFact } from './session-facts.js';
 import { providerLabel } from '../provider-labels.cjs';
 
 // The session facts under the phone header (2026-10-11, Pat: the phone
-// "doesnt show like session context or stuff like that"). Every fact here was
+// was not showing facts such as context use). Every fact here was
 // already arriving with each transcript update and going unshown: the context
 // percentage, the working state, the cache facts. Meanings follow the desktop
 // window header so one word means one thing on both:

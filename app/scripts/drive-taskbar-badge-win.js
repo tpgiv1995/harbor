@@ -1,8 +1,8 @@
 'use strict';
 
 // Drive the taskbar badge end to end and record what actually reaches the
-// window (2026-10-04, Pat: "i dont get the blue / yellow alert numbers
-// anymore").
+// window (2026-10-04: the blue and yellow alert numbers had stopped
+// appearing).
 //
 // The badge has three stages, and a missing badge can die in any of them: the
 // renderer must decide to send a plan, main must accept it, and main must call

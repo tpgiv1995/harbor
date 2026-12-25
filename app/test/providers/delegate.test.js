@@ -141,8 +141,8 @@ test('worker liveness derives working, awaiting review, quiet, and done with evi
   assert.equal(run.summary.etaMs, 2.5 * 60_000);
 });
 
-// 2026-10-12, Pat: "you need more shit running in parallel - not all of this
-// needs to be sequential". The panel could not tell a batch held back by a
+// 2026-10-12: more of a run should go in parallel; not every batch needs to
+// wait its turn. The panel could not tell a batch held back by a
 // dependency from one that was ready and simply never dispatched: both read
 // "no liveness signal". And its ETA fell back to fully serial whenever nothing
 // happened to be active between waves.
@@ -401,7 +401,7 @@ test('real abandoned and live queues are classified without changing delegate ba
   assert.equal(summarizeQueue(abandoned, abandoned.workspace, abandonedUpdatedAt + (200 * MIN)).state, 'abandoned');
 
   // The pill is for orchestration that is HAPPENING. Relabelling a dead run
-  // does not answer "it is almost always stale": it must stop occupying the
+  // does not fix a pill that is nearly always stale: it must stop occupying the
   // window. A live run stays visible however long its current batch takes.
   const stillRunning = JSON.parse(JSON.stringify(live));
   stillRunning.batches[stillRunning.batches.length - 1].status = 'pending';

@@ -51,7 +51,7 @@ test('Shift+Enter stays a soft break in prose, lists, and preformatted text', ()
 });
 
 test('Tab indents a list item below the deliberate depth cap', () => {
-  // Five levels since 2026-09-03 (Pat: "add ability to go to like 5").
+  // Five levels since 2026-09-03.
   assert.equal(MAX_LIST_DEPTH, 5);
   for (const listDepth of [1, 2, 3, 4]) {
     assert.equal(verdict({ key: 'Tab', inList: true, listDepth }), 'indent', `depth ${listDepth}`);

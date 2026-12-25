@@ -127,7 +127,7 @@ test('a numbered row below the last rule is a dialog even when a box-like echo s
   assert.equal(geminiBoxState(draft, { text: '1. first\n2. second' }), 'exact');
 });
 
-// A reply's numbered list is not a question (Pat, 2026-11-25). With no box drawn for a moment (a redraw, the survey
+// A reply's numbered list is not a question (2026-11-25). With no box drawn for a moment (a redraw, the survey
 // under a Harbor that predates its skip), the list under the last echo rule read as 'permission': the send stopped
 // waiting for the box after 8 polls and refused with "Gemini is waiting on a question (a permission or a choice)".
 // Every agy question measured draws "↑/↓ Navigate" or its own words (AGY-FACTS.md: trust, first-run, permission).
@@ -243,8 +243,8 @@ test('the survey can also come up WHILE a turn runs, over the echoes of earlier 
   // which took the rows between two echo rules for a box holding an earlier prompt's "Image:" line).
   const echoRule = '─'.repeat(50);
   const screen = [
-    echoRule, '> Image: C:\\work\\shot.png', '  make the dock icon-only', '', '  Done. Here is the dock.', '',
-    echoRule, '> redo and give me 3 different versions', '  give me 3 variations on this please',
+    echoRule, '> Image: C:\\work\\shot.png', '  keep the tabs text-only', '', '  Done. Here is the dock.', '',
+    echoRule, '> try again and show me 3 other layouts', '  show me 3 takes on that one as well',
     '⣟  Comparing the generated designs reveals distinct spatial philosophies...',
     '└ Tip: Use @ to mention files and give the model more context.',
     " How's the CLI experience so far? Help us improve:", ' [1] Good  [2] Fine  [3] Bad  [0] Skip', '',
@@ -333,7 +333,7 @@ test('a long message confirms from transcript_full.jsonl even when the row names
 
 // ---- the transcript store: listing and fresh-conversation discovery ----------
 
-// 2026-11-26, Pat: "Gemini sessions can't handle queue'd messages". A message
+// 2026-11-26: Gemini sessions could not handle queued messages. A message
 // sent while agy works is queued; agy writes it to the transcript only when the
 // running turn ends, and then MERGED with every other queued message into one
 // prompt, so the 20-second transcript check called it "could not confirm" and
@@ -416,10 +416,10 @@ test('a message sent while Gemini works is typed, Enter pressed once, and report
   const s = createSessionSend(h.deps);
   const statuses = [];
   s.emitter.on('status', (event) => statuses.push([event.phase, event.detail]));
-  const result = await s.send({ sessionId: 'pane:pane-1', provider: 'gemini', text: 'and make the dock smaller', pane: target });
+  const result = await s.send({ sessionId: 'pane:pane-1', provider: 'gemini', text: 'and make the title bigger', pane: target });
   assert.equal(result.ok, true);
-  assert.deepEqual(typedKeys(h), ['and make the dock smaller', '\r'], 'no spare Enter: an empty box means agy took it');
-  assert.deepEqual(pane.queued, ['and make the dock smaller']);
+  assert.deepEqual(typedKeys(h), ['and make the title bigger', '\r'], 'no spare Enter: an empty box means agy took it');
+  assert.deepEqual(pane.queued, ['and make the title bigger']);
   const sent = statuses.find(([phase]) => phase === 'sent');
   assert.match(String(sent?.[1]), /Gemini queued it/);
 });
@@ -789,10 +789,10 @@ test('a question that appears while Harbor is typing gets no Enter', async () =>
 test('the feedback survey is skipped with one 0, then the message is typed and sent (old code: refused with no prompt box)', async () => {
   const h = makeHarness();
   const pane = geminiPane(h, { survey: 'skip' });
-  const result = await createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: 'how is that liquid glass?', pane: target });
+  const result = await createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: 'where did the sidebar go?', pane: target });
   assert.equal(result.ok, true);
-  assert.deepEqual(typedKeys(h), ['0', 'how is that liquid glass?', '\r'], 'one 0 for Skip, then the message, then Enter');
-  assert.deepEqual(pane.echoed, ['how is that liquid glass?']);
+  assert.deepEqual(typedKeys(h), ['0', 'where did the sidebar go?', '\r'], 'one 0 for Skip, then the message, then Enter');
+  assert.deepEqual(pane.echoed, ['where did the sidebar go?']);
 });
 
 test('a survey that does not close on 0 gets no second key and no message', async () => {

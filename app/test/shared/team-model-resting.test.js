@@ -1,6 +1,6 @@
 'use strict';
 
-// Two Team chart faults Pat saw on 2026-11-24 ("fix our fucking shit before we post about it"), with invented names:
+// Two Team chart faults seen on 2026-11-24, with invented names:
 // 1. A TEAM.json member that is not running drew its own warning line ("TEAM.json lists X, and no live agent matches
 //    it"), thirteen lines for one project, including a headless lane that had run a minute earlier and only exits
 //    between messages. Now one quiet note per file, in that project, with when each member last ran.

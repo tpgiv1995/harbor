@@ -1,7 +1,7 @@
 'use strict';
 
-// ONE CONVERSATION, ONE PANE (2026-11-15, Pat: "what caused a second vox
-// session? ... i dont even see a second one anywhere").
+// ONE CONVERSATION, ONE PANE (2026-11-15, after a second vox session appeared
+// that could not be seen anywhere).
 //
 // Vox (5894c81a) was idle in a Harbor pane for six minutes. Another session
 // sent it a note naming only its session id, the send resumed it, and

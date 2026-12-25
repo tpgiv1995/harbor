@@ -6,8 +6,8 @@
 // invisible in exactly the worst way: the card still renders, still lists the
 // options the pty can see, and silently loses the question heading and every
 // option description, because those two only ever come from the transcript.
-// That is what Pat reported on 2026-07-29 as "I cannot even see the question I
-// am supposed to be answering", for the second time.
+// That is what Pat reported on 2026-07-29, for the second time: a card that did
+// not show the question it wanted answered.
 //
 // The two rules, both learned the hard way:
 //

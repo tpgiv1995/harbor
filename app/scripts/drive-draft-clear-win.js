@@ -1,7 +1,7 @@
 'use strict';
 
-// LIVE Windows proof for "the message I sent stays in the text box" (Pat,
-// 2026-09-28, desktop, while working across many windows).
+// LIVE Windows proof that a sent message does not stay in the text box
+// (2026-09-28, desktop, while working across many windows).
 //
 // The composer clears a draft only after the send resolves. The root App's
 // callbacks come from renderer/use-callback.js, which always runs the LATEST

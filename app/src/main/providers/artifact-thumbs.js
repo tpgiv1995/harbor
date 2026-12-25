@@ -1,8 +1,8 @@
 'use strict';
 
 // Thumbnails for the Artifacts grid, so every card shows a real preview
-// (Pat, 2026-07-25: "so i see a preview of everything"). Images render
-// themselves; this generates first-page/first-frame/rendered-page previews
+// (2026-07-25). Images render themselves; this generates
+// first-page/first-frame/rendered-page previews
 // for the rest:
 // - pdf: pdftoppm (poppler) first page
 // - video: ffmpeg first frame

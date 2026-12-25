@@ -257,8 +257,8 @@ test('open window: with no tee there is a token count and no percentage', async 
   assert.equal(header.contextTokens, 11400);
 });
 
-// 2026-11-26, Pat: "i started on the gemini orchestrator neon model option. but now its showing hydrogen?" An orchestrator
-// runs its steps on more than one model (Pat's: 45 Neon, 31 Hydrogen, 11 Neon, 21 Hydrogen, all xhigh), and the chip named
+// 2026-11-26: a session started on the Gemini orchestrator Neon option showed Hydrogen. An orchestrator
+// runs its steps on more than one model (one had: 45 Neon, 31 Hydrogen, 11 Neon, 21 Hydrogen, all xhigh), and the chip named
 // the newest step's. The model agy's status line names for the session outranks every step; without it the steps decide.
 test('an orchestrator session keeps its own name on the chip while its steps move between models', () => {
   const parser = new TranscriptParser('gemini');

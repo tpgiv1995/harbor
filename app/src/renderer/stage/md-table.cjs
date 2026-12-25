@@ -4,8 +4,8 @@
 // prove the recognition rules without a DOM: md.jsx consumes the parse and only
 // owns the JSX. Live-caught 2026-08-22: an assistant status message carrying a
 // markdown table rendered as one wall of prose with literal pipes glued in,
-// because the renderer had no table notion at all ("is that block supposed to
-// be like a list?").
+// because the renderer had no table notion at all, and nobody could tell what
+// the block was meant to be.
 //
 // Deliberately narrow, like the rest of markdown-lite:
 // - A table is a HEADER row, a SEPARATOR row, then zero or more body rows.

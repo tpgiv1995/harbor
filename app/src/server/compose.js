@@ -219,9 +219,9 @@ async function composeServer(options = {}) {
       indexReadOnly: true,
     }),
     // THE PROVIDER HALF OF THE BRIDGE'S OPTIONS, THE SAME FOUR main/index.js
-    // PASSES (2026-10-31, Pat: "Codex sessions don't show up in mobile but I
-    // think they show up as a perpetually hung live session"). Each
-    // composition root hand-lists these, and this one had none of them.
+    // PASSES (2026-10-31: Codex sessions were missing on mobile, or showed as
+    // a hung live session). Each composition root hand-lists these, and this
+    // one had none of them.
     // `profiles` is the cause: provider history and the provider session
     // linker take every Codex home from it, and without it both fall back to
     // the single default ~/.codex. Pat has three Codex homes, so the phone
@@ -607,8 +607,8 @@ async function composeServer(options = {}) {
   // keeps serving its last good state and the next refresh retries.
   //
   // This is the fifth time a new composition root has missed something the
-  // desktop root has (cf. resolveSignalPolicy, "the 4th time this repo lost
-  // isolation"). Anything wired below that can emit 'error' needs a listener
+  // desktop root has (cf. resolveSignalPolicy, the fourth time this repo lost
+  // isolation). Anything wired below that can emit 'error' needs a listener
   // here, not just its happy-path channel.
   // The links that wedge are the long-lived daemon clients the sidebar and
   // terminal bridges hold (link-watchdog.js). Off under every harness: a test
@@ -689,7 +689,7 @@ async function composeServer(options = {}) {
   // empties that directory, so the mobile client was deleted by every
   // `npm run build`, and therefore by every E2E gate run. The server then
   // answered a bare "not found" on every path and the installed phone app
-  // looked dead, which is exactly what Pat saw on 2026-08-02.
+  // looked dead, as seen on 2026-08-02.
   const webDist = options.webDist
     || env.HARBOR_WEB_DIST
     || path.join(__dirname, '../../dist-web');

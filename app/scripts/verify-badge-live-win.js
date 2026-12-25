@@ -1,7 +1,7 @@
 'use strict';
 
-// PRODUCTION check for the yellow taskbar badge (2026-10-15: "ALL TESTING IS
-// IN PROD"; the harness drive, scripts/drive-taskbar-badge-win.js, is not
+// PRODUCTION check for the yellow taskbar badge (2026-10-15: all testing is
+// in prod; the harness drive, scripts/drive-taskbar-badge-win.js, is not
 // proof). It reads Pat's LIVE Harbor, read-only, through its main process's
 // Node inspector (process._debugProcess opens it on 127.0.0.1:9229, the same
 // method as the 2026-10-04 badge diagnosis).

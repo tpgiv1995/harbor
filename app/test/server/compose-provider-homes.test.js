@@ -2,15 +2,15 @@
 
 // THE PHONE MUST SEE EVERY CODEX HOME THE DESKTOP SEES (2026-10-31).
 //
-// Pat, with a phone screenshot: "Codex (or any non-Claude) sessions don't show
-// up in mobile but I think they show up like as a perpetually 'hung' live
-// session." The Sessions list held rows titled only "Live session", a green
+// A phone screenshot showed it: Codex sessions did not appear on the phone, or
+// appeared as live sessions that looked hung forever.
+// The Sessions list held rows titled only "Live session", a green
 // dot, "now", no context. They were live Codex panes. The desktop and the
 // phone server both build their rail with createSidebarBridge, but each
 // composition root hand-lists the bridge's options, and the phone's list never
 // carried `profiles`. Provider history and the provider session linker take
 // their Codex homes from `profiles`, and with none they fall back to the single
-// default `~/.codex`. Pat has three Codex homes, so the phone saw 435 Codex
+// default `~/.codex`. With three Codex homes, the phone saw 435 Codex
 // sessions where the desktop saw 4,079, and every session in the other two homes
 // was a live pane with no history row behind it: nameless, and with no
 // transcript to open.

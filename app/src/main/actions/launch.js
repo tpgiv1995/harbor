@@ -28,9 +28,9 @@ function resolveProviderProfile(profiles, id, provider = 'claude') {
 // run through a resolveProfile whose fallback was the DEFAULT profile, so a
 // caller that simply did not say (the phone's composer never sends the plan)
 // got an explicit `--home personal`, which outranks claude-sessions' own
-// `--home auto` lookup of the session's recorded home. Vox slept on work, Pat
-// woke it from the phone at 16:56Z, and it ran on his personal plan for five
-// hours while the badge said S. Only a claude profile named by id or by
+// `--home auto` lookup of the session's recorded home. Vox slept on another
+// plan, was woken from the phone at 16:56Z, and ran on the personal plan for
+// five hours while the badge said S. Only a claude profile named by id or by
 // configHome travels now; anything else emits no flag, and claude-sessions
 // resumes the session on the home the index recorded for it (the default only
 // when the index has none either).
@@ -137,8 +137,8 @@ function createLaunchActions(options = {}) {
   // just died. The guard reads the death rattle as a heartbeat and every Enter
   // refuses. Live-caught 2026-08-03: the daemon restarted at 20:14:13.665Z,
   // Harbor's send found its pane gone 78ms later, and two sessions then
-  // refused four times over four minutes with Pat's typed messages stranded in
-  // their composers ("i get that error all the time and youve never fixed it").
+  // refused four times over four minutes with typed messages stranded in their
+  // composers, an error that kept coming back.
   //
   // Harbor can answer the real question instead of the proxy one: the
   // statusline tee names the owning pid, /proc says whether it still lives,

@@ -192,9 +192,9 @@ function settleKey(screen) {
 // above the "❯" line. That divider, not the pointer, is what tells a composer
 // apart from a dialog, and both halves of that were live-caught on 2026-07-28.
 //
-// The pointer alone is not enough in EITHER direction. Pat's window put a
+// The pointer alone is not enough in EITHER direction. One window put a
 // "needs your answer" panel over a session that was simply idle with a draft
-// typed into it ("❯ push the guard"), because the old test demanded a LONE
+// typed into it ("❯ " and a few words), because the old test demanded a LONE
 // pointer and a composer with text in it did not match. And widening it to
 // "any ❯ line" would have broken the other way on the /rewind dialog that was
 // on that very pane an hour later, whose selected row is "❯ (current)": no
@@ -208,13 +208,13 @@ function isComposerLine(lines, i) {
   return isPromptEdgeLine(lines[i - 1]);             // else require the box edge
 }
 
-// A DRAFT THAT STARTS WITH A NUMBER IS STILL A DRAFT (2026-10-13, Pat: "whats
-// this bug?"). He answered three numbered questions with "1. yes ... 2. ...
-// 3. ...", so the prompt line read "❯ 1. yes - do we need", which is exactly a
+// A DRAFT THAT STARTS WITH A NUMBER IS STILL A DRAFT (2026-10-13). A reply to
+// three numbered questions was typed as "1. ... 2. ... 3. ...", so the prompt
+// line read "❯ 1. " and then words, which is exactly a
 // menu's selected row. isComposerLine refused it for that reason, the pointer
 // row test called the pane blocked, and the send stopped with "a prompt
 // appeared in the session while Harbor was typing" 0.2 s after typing. The
-// answer panel then offered keys over his own draft; its Enter submitted the
+// answer panel then offered keys over that draft; its Enter submitted the
 // message, and the retry typed it a second time, so Claude got it twice.
 //
 // The whole box decides, not the first line: Claude's prompt is the last two
@@ -278,7 +278,7 @@ const PASTE_PLACEHOLDER_RE = /\[Pastedtext#\d+(?:\+\d+lines)?\]/;
 const PASTE_COLLAPSE_CHARS = 700;
 const mayCollapseToPlaceholder = (text) => /\n/.test(String(text || '')) || String(text || '').length >= PASTE_COLLAPSE_CHARS;
 // A LONG LINE TYPED IN ONE WRITE LOSES ALL BUT ITS LAST 1,024 CHARACTERS
-// (2026-11-04, Pat: "i keep having text get cut off in this chat"). Claude CLI
+// (2026-11-04, text in one chat kept being cut off). Claude CLI
 // 2.1.316 on Windows reads typed input in 1,024-character pieces and keeps only
 // the LAST piece of a run that arrives without paste markers: a 1,611-character
 // line reached the prompt as its last 587 characters, a 2,600-character line as
@@ -305,10 +305,10 @@ const squashSpace = (value) => String(value || '').replace(/\s+/g, '');
 // since" is evidence (Sol's review, round three: a resize alone had counted).
 const screenContent = (screen) => String(screen || '').replace(/[\s\u2500-\u257F]/g, '').slice(-400);
 
-// CLAUDE DRAWS A PASTED IMAGE PATH AS AN IMAGE CHIP (2026-10-14, Pat from the
-// phone: "FYI" with a screenshot refused after three minutes, and the next
-// session's "What's the deal? Fix please" with a screenshot refused while
-// Claude had in fact submitted it). harbor-server has no clipboard, so a phone
+// CLAUDE DRAWS A PASTED IMAGE PATH AS AN IMAGE CHIP (2026-10-14, from the
+// phone: a short message with a screenshot was refused after three minutes,
+// and one in the next session was refused while Claude had in fact submitted
+// it). harbor-server has no clipboard, so a phone
 // image goes in as its upload's path on an "Image:" line above the message,
 // pasted because of that newline. CLI 2.1.299's paste handler, read from the
 // binary: split the paste at every newline and at every space that starts a
@@ -346,21 +346,21 @@ function textAfterImageChips(text) {
   const words = segments.filter((segment) => !isImagePathSegment(segment)).join('\n');
   return { rest: squashSpace(words), words, imageCount };
 }
-// CLAUDE DRAWS THE REST OF A SLASH WORD AFTER THE CURSOR (2026-11-04, Pat from
-// the phone: "I'm in a death loop on this mobile session where it won't let me
-// send messages"). His message ended "Send to me via /dm", and the prompt drew
-// it as "Send to me via /dml-log +3". CLI 2.1.316, read from the binary: in
-// prompt mode, when the text before the cursor ends in a "/word" and the list
-// of matching commands is not open, the prompt draws the first match's
-// remaining letters right after that word, plus " +N" when N more commands
-// match. It is drawn, not typed: only Tab takes it, and Enter submits exactly
-// what was typed (the binary's return handler submits the value; every state
-// driven against the real CLI submitted the typed text). A plain-text read
-// cannot see that it is dim, so it is matched by its shape, and only when the
-// send itself ends in a slash word (the cursor sits at the end of what Harbor
-// typed). The list form, drawn ABOVE the box, never reaches the box. Bash
-// mode's history completion is drawn the same way but can be any text, so a
-// "!" send gets no such slack. Fixture: composer-enter/slash-ghost-2.1.316.txt.
+// CLAUDE DRAWS THE REST OF A SLASH WORD AFTER THE CURSOR (2026-11-04, from the
+// phone: a session refused every send, over and over). The message ended in
+// "/dm", and the prompt drew that as "/dml-log +3". CLI 2.1.316, read from the
+// binary: in prompt mode, when the text before the cursor ends in a "/word"
+// and the list of matching commands is not open, the prompt draws the first
+// match's remaining letters right after that word, plus " +N" when N more
+// commands match. It is drawn, not typed: only Tab takes it, and Enter submits
+// exactly what was typed (the binary's return handler submits the value; every
+// state driven against the real CLI submitted the typed text). A plain-text
+// read cannot see that it is dim, so it is matched by its shape, and only when
+// the send itself ends in a slash word (the cursor sits at the end of what
+// Harbor typed). The list form, drawn ABOVE the box, never reaches the box.
+// Bash mode's history completion is drawn the same way but can be any text, so
+// a "!" send gets no such slack. Fixture:
+// composer-enter/slash-ghost-2.1.316.txt.
 // The completion is read off the box text BEFORE whitespace is dropped: its
 // letters touch the typed word, and only " +N" has a space. Squashed, "via
 // /dm now please" would end in "nowplease" and pass for one.
@@ -509,8 +509,8 @@ function composerSendState(screen, { text = '', pasted = false, imageMarker = nu
 // characters is drawn as "[Pasted Content N chars]", N counting characters (an
 // Enter Codex swallowed into the paste adds one).
 //
-// ON ULTRA EFFORT THE BOX IS DRAWN WITH "»" (2026-11-05, Pat: "codex not working
-// on new session"). Codex 0.166.0 starts with "›" and, once startup ends,
+// ON ULTRA EFFORT THE BOX IS DRAWN WITH "»" (2026-11-05, Codex did not work on a
+// new session). Codex 0.166.0 starts with "›" and, once startup ends,
 // redraws its box as "» Ask Codex to do anything" on ultra and on no other
 // effort (measured in a throwaway home on gpt-6-astra and gpt-6.1-sol at every
 // effort; a draft keeps "»"), while the transcript keeps "›" for earlier
@@ -665,7 +665,8 @@ function describeCodexDraft(draft) {
   return 'other text';
 }
 // ONE MESSAGE CAN BE DRAWN AS TYPED CHARACTERS AROUND A PASTED BLOCK
-// (2026-11-01, Pat: cross-session messages into Astra "killing my workflow").
+// (2026-11-01: cross-session messages into Astra kept failing and held up
+// work).
 // On Windows Codex reads a paste as keystrokes, and when the first one reaches
 // it a moment before the rest (a loaded machine, a keeper write split in two),
 // that character is inserted as typed and only the remainder becomes the paste,
@@ -747,11 +748,11 @@ function codexBoxCarries(box, text, extra = 0) {
     || (lastTyped && at < chars.length && chars.slice(at).every(isSpace)));
 }
 
-// CODEX DROPS MOST NON-ASCII PUNCTUATION AND SYMBOLS (2026-11-01, Pat from the
-// phone: three sends to Astra refused while he watched). On Windows Codex reads
-// keystrokes, and a pasted ’ “ ” … – — never reaches its box: Pat's
-// "didn’t…" arrived as "didnt", so the box never matched his text, Harbor
-// (rightly) pressed no Enter, and his retries then met his own first try as
+// CODEX DROPS MOST NON-ASCII PUNCTUATION AND SYMBOLS (2026-11-01, from the
+// phone: three sends to Astra were refused). On Windows Codex reads
+// keystrokes, and a pasted ’ “ ” … – — never reaches its box: a "didn’t…"
+// arrived as "didnt", so the box never matched the text, Harbor
+// (rightly) pressed no Enter, and retries then met the first try as
 // "other text". Measured on Codex 0.166.0 on Windows one character at a time
 // (2026-11-01, two rounds): LOST are U+00A0, ° « × · ÷ ± § ¼ © ® ¿, every
 // U+2010-U+2044 punctuation mark tried, U+2060, the zero-width joiner (an emoji
@@ -919,7 +920,7 @@ function geminiDialogRows(rows) {
 //   "  ● Agent(self: <name>) · Gemini 4 Neon  <activity> · 9m24s"
 //   "  ● [21:47:12] python "C:\...\scra... running"
 // The box's bottom rule is the panel's top, so the last two rules frame the TASKS, not the box: Harbor saw no box, and Claude's
-// reader made a reply's numbered list a "Gemini is asking" card (Pat, 2026-11-25, four agents running). The row test is the
+// reader made a reply's numbered list a "Gemini is asking" card (2026-11-25, four agents running). The row test is the
 // shape, not the words, so a task kind not seen yet is still a panel row. The box's own rows never match it (its first row is
 // ">" at column 0), nor do a question's (numbered options, "↑/↓ Navigate") or the slash menu's ("/name").
 const GEMINI_PANEL_ROW_RE = /^\s{1,4}[^\w\s]\s+\S/u;
@@ -1530,7 +1531,7 @@ function createSessionSend(deps) {
     // card's, so the send refused and told him to "use the answer panel in its
     // window" while the window, correctly, drew no panel. A refusal the card
     // does not panel is precisely the dead end the panel exists to prevent
-    // (Pat mandate 2026-07-21), and the only way to keep the two honest is for
+    // (2026-07-21), and the only way to keep the two honest is for
     // there to be one of them.
     //
     // ONE read answers every question below. Reading twice is not just slower:
@@ -1545,7 +1546,7 @@ function createSessionSend(deps) {
       // When the blocker parses as an answerable question, the window shows
       // the labeled card; otherwise the window shows the fallback answer
       // panel (raw screen + direct keys). Either way the answer lives in the
-      // window: a blocked pane is never a dead end (Pat mandate 2026-07-21).
+      // window: a blocked pane is never a dead end (2026-07-21).
       let menu = null;
       try { menu = await readMenu(paneId); } catch { /* refuse with the generic guidance */ }
       if (menu) {
@@ -2051,7 +2052,7 @@ function createSessionSend(deps) {
   };
 
   // A message that misses the confirm window is not necessarily lost. Live-caught
-  // 2026-10-09 (send log 19:18:08Z): Pat's "continue" reached a 28MB-transcript
+  // 2026-10-09 (send log 19:18:08Z): a "continue" reached a 28MB-transcript
   // session two minutes late, right after the machine woke from a 19-minute
   // sleep, and the "could not confirm" error stayed in the status bar for the
   // next hour, which read as a session that would not take messages. After the
@@ -2140,7 +2141,7 @@ function createSessionSend(deps) {
   // Three minutes of REAL time (the clock, not a poll count a slow screen read
   // stretches), so a send ends before the phone's four-minute call deadline.
   const STALLED_WAIT_MS = 3 * 60_000;
-  // A MARKER CAN WRAP (2026-11-18, Pat's screenshot into Vox: "Claude never
+  // A MARKER CAN WRAP (2026-11-18, a screenshot into Vox: "Claude never
   // confirmed the image attachment ... no marker beyond #0"). Behind a long
   // message the chip lands at the end of the prompt and Claude wraps it at its
   // own space, "...when done.[Image" over "#430]", so a per-line match never
@@ -2406,20 +2407,20 @@ function createSessionSend(deps) {
     return 'unconfirmed';
   };
 
-  // THE PROMPT MUST SHOW THE TEXT BEFORE ENTER IS PRESSED (2026-10-09, Pat:
-  // messages "silently not reaching" session aac2564b). For 45 minutes that
-  // session's Claude was alive and idle, finishing its own turns, while its
-  // prompt took none of Harbor's keystrokes: two image pastes drew no marker,
-  // two messages and a "continue" never appeared in the prompt, and Claude's
-  // own prompt history (~/.claude/history.jsonl, written on every submit)
-  // recorded none of them. Harbor typed, waited a fixed 160ms, pressed Enter
-  // blind, and reported "sent" twice. The trigger inside the CLI was not
-  // identified; resizes, terminal focus, the agent list and Alt+V were each
-  // measured innocent against the real CLI, and the keeper answered every read
-  // (see docs/claude/conversation.md). A second state
-  // with the same look was reproduced on CLI 2.1.295: after the ← sessions
-  // view and Esc, the prompt drew normally and dropped typed text, and Harbor
-  // said "sent" after 8.6 seconds, the exact timing of Pat's "continue".
+  // THE PROMPT MUST SHOW THE TEXT BEFORE ENTER IS PRESSED (2026-10-09:
+  // messages never reached session aac2564b and nothing said so). For 45
+  // minutes that Claude was alive and idle, finishing its own
+  // turns, while its prompt took none of Harbor's keystrokes: two image
+  // pastes drew no marker, two messages and a "continue" never appeared in
+  // the prompt, and Claude's own prompt history (~/.claude/history.jsonl,
+  // written on every submit) recorded none of them. Harbor typed, waited a
+  // fixed 160ms, pressed Enter blind, and reported "sent" twice. The CLI's
+  // trigger was not identified; resizes, terminal focus, the agent
+  // list and Alt+V were each measured innocent against the real CLI, and the
+  // keeper answered every read (see docs/claude/conversation.md). A second
+  // state with the same look was reproduced on CLI 2.1.295: after the ←
+  // sessions view and Esc, the prompt drew normally and dropped typed text,
+  // and Harbor said "sent" after 8.6 seconds, the timing of that "continue".
   //
   // So the Enter waits for evidence: the box ends with this send (composerSendState
   // `holds`). Without it Harbor presses NOTHING, says so at once, and keeps the
@@ -2428,7 +2429,7 @@ function createSessionSend(deps) {
   // Counted in reads, like the Enter watch; a CLI that draws late is the normal
   // case it waits through, not a failure.
   //
-  // A STARTING CLAUDE SHOWS TYPING LATE, NOT NEVER (2026-10-10, Pat: a 6,299
+  // A STARTING CLAUDE SHOWS TYPING LATE, NOT NEVER (2026-10-10: a 6,299
   // character message into a brand-new cdt-app session, refused twice with
   // "nothing was sent", then found sitting in its prompt minutes later). Until
   // its prompt takes the keyboard, the CLI collects keystrokes in a startup
@@ -2447,8 +2448,8 @@ function createSessionSend(deps) {
   const PROMPT_HOLD_STARTUP_POLLS = 1200;
   const PROMPT_HOLD_NOTICE_POLLS = 20;
   // TYPED TEXT IS QUEUED, NOT LOST, WHILE CLAUDE DRAWS NOTHING (2026-11-18,
-  // Pat: "this has been a constant problem ... solving symptoms and not
-  // causes"). A pty's input is a queue: bytes written to a live CLI wait until
+  // after repeated fixes that treated symptoms, not the cause). A pty's input
+  // is a queue: bytes written to a live CLI wait until
   // it reads them. Every pane had been starved of CPU (daemon/interactive-
   // priority.js), Claude drew nothing for minutes, and this wait gave up after
   // 7.5 s of wall time on text that was only waiting in line. The next send saw
@@ -2596,10 +2597,10 @@ function createSessionSend(deps) {
     return shown;
   };
 
-  // CODEX TAKES ENTER ONLY ONCE ITS BOX SHOWS THE MESSAGE (2026-10-29, Pat:
-  // "have to send like every message in terminal view"). Codex on Windows reads
-  // raw key events, so a paste reaches it as a stream of keystrokes, and its
-  // paste-burst rule (tui/src/bottom_pane/paste_burst.rs) holds that stream
+  // CODEX TAKES ENTER ONLY ONCE ITS BOX SHOWS THE MESSAGE (2026-10-29: nearly
+  // every message had to be sent from the terminal view). Codex on Windows
+  // reads raw key events, so a paste reaches it as a stream of keystrokes, and
+  // its paste-burst rule (tui/src/bottom_pane/paste_burst.rs) holds that stream
   // undrawn until it goes quiet and turns any Enter arriving within 120 ms of it
   // into a newline. Harbor pressed Enter 160 ms after writing and never looked
   // again, so under load every message longer than a line sat in Codex's box
@@ -2616,8 +2617,8 @@ function createSessionSend(deps) {
   const CODEX_ENTER_SETTLE_MS = 250;
   const CODEX_ENTER_POLLS = 8;
   const CODEX_SLASH_SHOW_POLLS = 20;
-  // A LONG PASTE TAKES CODEX SECONDS PER THOUSAND CHARACTERS TO SHOW (2026-11-05,
-  // Pat: a 21,300-character handoff refused "Codex's box never showed your
+  // A LONG PASTE TAKES CODEX SECONDS PER THOUSAND CHARACTERS TO SHOW (2026-11-05:
+  // a 21,300-character handoff refused "Codex's box never showed your
   // text" while it was still arriving; it sat in the box as "[Pasted Content
   // 21300 chars]" afterwards). On Windows the paste reaches Codex one key event
   // per character and the paste-burst buffer draws nothing until the last one,
@@ -3529,7 +3530,7 @@ function createSessionSend(deps) {
       // fingerprint can see a copy that is put back. Claude 2.1.299 and later
       // turn a pasted image path into the same inline attachment, so the reason
       // f71f39b left paths (a path reached Claude as a Read) no longer holds,
-      // and Pat's clipboard is never overwritten. Pat: "your call"; proven by
+      // and the clipboard is never overwritten. Proven by
       // scripts/drive-prompt-gate-win.js against the real CLI. The clipboard
       // route below runs only with pasteClaudeImagesFromClipboard.
       //
@@ -4158,7 +4159,7 @@ function createSessionSend(deps) {
       try { screen = await readPane(paneId, MENU_READ_LINES, source); } catch { return null; }
       // agy's drawn prompt box: every agy question REPLACES it, so with the box up nothing is asked, and
       // Claude's reader must not run. Its working status row "esc to cancel" reads as a dialog footer there,
-      // which made a reply's numbered list a question card with "needs your answer" (Pat, 2026-11-25).
+      // which made a reply's numbered list a question card with "needs your answer" (2026-11-25).
       if (geminiDialogOwnsScreen(screen) || geminiPromptBox(screen)) continue;
       const menu = parseMenu(screen);
       if (menu) return menu;
@@ -4179,7 +4180,7 @@ function createSessionSend(deps) {
     return null;
   };
 
-  // ---- the no-dead-end guard (Pat mandate 2026-07-21) ---------------------
+  // ---- the no-dead-end guard (2026-07-21) ---------------------
   // Six dialog shapes were each fixed only after Pat hit them live. The
   // structural inversion: a blocked pane whose screen the parser does NOT
   // recognize still yields an answerable in-window panel (the raw screen tail
@@ -4614,7 +4615,7 @@ function createSessionSend(deps) {
     // ("User declined to answer questions") and dropping the pane to its
     // ordinary prompt, where the answer was then typed and sent as a plain
     // chat message. So a typed answer destroyed the whole batch and never
-    // answered anything, which is both halves of Pat's report: no way to
+    // answered anything, which is both halves of the report: no way to
     // type, and one Enter submitting everything.
     if (action.type === 'text' && action.text) {
       const before = landed.options.find((o) => o.index === target)?.label ?? '';
@@ -5211,7 +5212,7 @@ function createSessionSend(deps) {
   // the pane IS their identity.
   //
   // A SEND THAT NAMES ONLY A SESSION FINDS THAT SESSION'S LIVE PANE (2026-11-15,
-  // Pat: "what caused a second vox session?"). Every caller used to bring the
+  // after a second Vox session appeared). Every caller used to bring the
   // pane (the window's, or a link this process recorded), and a send with
   // neither went straight to resume. That was right for the renderer and wrong
   // for everyone else: the phone server is its own process with its own links,
@@ -5364,8 +5365,8 @@ function createSessionSend(deps) {
     // A Claude send carrying a picture is a message (see deliver's typedAsSlash).
     const slash = isSlashCommand(trimmed) && !((provider || 'claude') === 'claude' && imagePaths.length);
     // CODEX ON WINDOWS DROPS SMART PUNCTUATION AND SYMBOLS (codexSafeText), so
-    // a phone's "didn’t…" never matched the box and was never sent (Pat,
-    // 2026-11-01). The ASCII version is THE message from here on: typed,
+    // a phone's "didn’t…" never matched the box and was never sent
+    // (2026-11-01). The ASCII version is THE message from here on: typed,
     // matched in the box, and confirmed in the transcript, all as one text
     // (confirming the original instead reported a delivered send as failed;
     // Astra's round-2 review). A removal that would turn the message into a
@@ -5428,9 +5429,8 @@ function createSessionSend(deps) {
         // no agent_session, which resolvePane accepts (agent detection lags
         // 60-150s, so an unnamed pane cannot be rejected outright), and the
         // resume then returned ok having done nothing at all: the button
-        // looked dead because it WAS dead (Pat, 2026-07-25: "the resume
-        // functionality doesn't even work"). A dead shell falls through to a
-        // real resume, exactly like the deliver path does.
+        // looked dead because it WAS dead (2026-07-25). A dead shell falls
+        // through to a real resume, exactly like the deliver path does.
         let paneAlive = true;
         try {
           await assertNotDeadShell(target.paneId);

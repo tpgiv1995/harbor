@@ -1532,7 +1532,7 @@ function WhiteboardCanvas({ board, onSceneChange, externalScene = null }) {
 
     // A multi-point line/arrow being placed (click-to-add-points). Excalidraw finishes it
     // on Enter, Escape, or double-click, none of which is discoverable, so a hint is shown
-    // while this is true. That is the whole "the arrow just kept going" fix.
+    // while this is true. That is the whole fix for an arrow that would not stop.
     const multi = Boolean(appState.multiElement);
     if (multi !== multiRef.current) { multiRef.current = multi; setMultiActive(multi); }
 

@@ -1,14 +1,14 @@
 'use strict';
 
 // THE SCREEN READS A SEND ENGINE NEEDS, BUILT ONCE FOR EVERY COMPOSITION ROOT
-// (2026-11-20, Pat from the phone: "Text me latest PDFs please" refused three
-// times with "Claude's prompt already has text or an attachment in it").
+// (2026-11-20: a send from the phone was refused three times with "Claude's
+// prompt already has text or an attachment in it").
 // The desktop (main/index.js) and the phone server (server/compose.js) each
 // build their own createSessionSend, and each used to spell these reads out by
 // hand. The desktop passed readSuggestion; the phone server never did, so its
 // send engine fell back to "no suggestion" and read Claude's DIM predicted
-// prompt ("change the comments to say as we discussed", drawn after an idle
-// compaction) as someone's typed draft. promptDraft then refused every text,
+// prompt (drawn after an idle compaction) as someone's typed draft.
+// promptDraft then refused every text,
 // picture and slash send from the phone while the desktop typed over the same
 // box. Only the keeper's modeled cells can tell dim from typed (see
 // src/daemon/screen.js composerSuggestion), so the suggestion read is part of

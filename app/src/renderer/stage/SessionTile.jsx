@@ -284,7 +284,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
       data-session-id={session.id}
       data-slot={slot}
       onClick={dragging ? undefined : (event) => {
-        // Clicking a window ARMS its composer (Pat, 2026-07-25: no second
+        // Clicking a window ARMS its composer (2026-07-25: no second
         // click into the text box), except when the click was aimed at
         // something interactive inside the window (an ask-panel input, the
         // raw terminal, any button) or just finished selecting conversation
@@ -299,9 +299,9 @@ export const SessionTile = memo(forwardRef(function SessionTile({
         // The command bar ALSO arms itself whenever the selected session
         // changes (its armedForRef effect), so selecting a window that was not
         // selected took focus anyway: a path highlighted in another session's
-        // window was wiped before Ctrl+C could copy it (Pat, 2026-11-04: "hit
-        // ctrl + c, then in another session's textbox hit ctrl + v and it didnt
-        // show up"). A click that must not arm the composer says so BEFORE the
+        // window was wiped before Ctrl+C could copy it (2026-11-04: Ctrl+C
+        // here, then Ctrl+V in another session's box pasted nothing). A click
+        // that must not arm the composer says so BEFORE the
         // selection changes. Proof: scripts/drive-composer-paste-win.js.
         if (arms !== 'composer') window.dispatchEvent(new CustomEvent('harbor-composer-hold', { detail: { sessionId: session.id } }));
         onSelect();
@@ -321,8 +321,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
         }}
       >
         {/* Top row: the project name grows and truncates, and the window controls
-            pin to the top-right on the SAME row (Pat, 2026-08-31: "controls should
-            be in the top right, same row as project title"). The session title
+            pin to the top-right on the SAME row (2026-08-31). The session title
             gets its OWN full-width row below, so it shows as much as it can before
             clipping and never loses width to the buttons. */}
         <div className="wh-top">
@@ -332,9 +331,9 @@ export const SessionTile = memo(forwardRef(function SessionTile({
           <ProjectIcon label={session.project} iconClass="pj-icon" dotClass="pjdot" />
           <div className="pj" title={projectLabel}>{projectLabel}</div>
           <div className="wh-ctl">
-            {/* Sibling session in the SAME project on the SAME plan (Pat,
-                2026-08-02); first in the group so it is never mistaken for the
-                close button at the other end. */}
+            {/* Sibling session in the SAME project on the SAME plan
+                (2026-08-02); first in the group so it is never mistaken for
+                the close button at the other end. */}
             <button
               type="button"
               className="ico tile-new"
@@ -406,8 +405,8 @@ export const SessionTile = memo(forwardRef(function SessionTile({
         {/* One status line: the run state (ready / working / blocked) folded in
             with the model and context chips. The old separate "live" chip and the
             window attention pip both said the same thing as this and were dropped
-            (Pat, 2026-08-31: "you have ready, live, and a blue dot? insanely
-            inefficient"); selection is shown by the window ring, not a chip. */}
+            (2026-08-31: three marks for one state); selection is shown by the
+            window ring, not a chip. */}
         <div className="wh-meta">
           {runState ? (
             <span

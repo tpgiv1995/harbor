@@ -223,8 +223,8 @@ function newSessionOptions(rawConfig, deps = {}) {
   // The family rows (the favourites at the top of the model list) launch the
   // NEWEST model the installed CLI runs. Normally that is the bare alias; when
   // the newest is a beyondAlias id the alias does not start yet (Opus 5.6 and
-  // Sonnet 5.6 on CLI 2.1.321, Pat 2026-12-21: "sonnet 5.6 as preference over
-  // sonnet 5.5"), the row carries the full id, plus the alias as liveValue for
+  // Sonnet 5.6 on CLI 2.1.321, 2026-12-21: Sonnet 5.6 is preferred over Sonnet
+  // 5.5), the row carries the full id, plus the alias as liveValue for
   // a switch inside a running session, where the CLI refuses the full id.
   const claudeVersions = modelCatalog.versions();
   const registry = {
@@ -491,7 +491,7 @@ function createCapabilitiesProvider(deps = {}) {
     // name what THIS home's aliases start.
     result.models.families = modelCatalog.families(aliasTargetsFrom(settings?.env));
     // The pinned rows are typed as `/model <id>`: the ones this home teaches its
-    // CLI are offered too (Pat, 2026-12-22: Sonnet 5.6 missing from the picker).
+    // CLI are offered too (2026-12-22: Sonnet 5.6 missing from the picker).
     result.models.versions = modelCatalog.versions(pickerIdsFrom(settings));
     if (!home) return result;
 

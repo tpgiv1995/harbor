@@ -1,6 +1,6 @@
 # The answer sheet: rebuilding Harbor's in-window question card (2026-09-03)
 
-Pat's report: "Q&A interface busted and not working. its never truly worked right and honestly it has been clunky from the start." The screenshot showed a two-question batch rendered with no question text, options 1 to 3 missing, a free-text row numbered 4, "Chat about this" numbered 5, and a footer of seven navigation buttons.
+Pat's report: the question card was broken, had never truly worked and had been clunky from the start. The screenshot showed a two-question batch rendered with no question text, options 1 to 3 missing, a free-text row numbered 4, "Chat about this" numbered 5, and a footer of seven navigation buttons.
 
 ## What was actually wrong (measured, not theorised)
 

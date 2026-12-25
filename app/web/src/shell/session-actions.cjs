@@ -1,9 +1,8 @@
 'use strict';
 
-// The pure half of the phone header's two session buttons (2026-10-31, Pat:
-// "the button to start a new session from an existing chat" and "a one click
-// option ... to copy the session ID to my clipboard so I can easily paste it in
-// for another session to reference"). Both already exist in the desktop window
+// The pure half of the phone header's two session buttons (2026-10-31): start a
+// new session from an existing chat, and copy the session ID in one click to
+// paste into another session. Both already exist in the desktop window
 // header (stage/SessionTile.jsx); the rules here are the same ones.
 
 // A provisional pane (`pane:`) or an unresolved live row (`live:`) carries only

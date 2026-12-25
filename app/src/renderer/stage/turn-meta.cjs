@@ -29,8 +29,8 @@ function turnMetaLabel(meta) {
   return time ? `↓ ${tokens} tokens · ${time}` : `↓ ${tokens} tokens`;
 }
 
-// A queued message's state, under its bubble (2026-11-01, Pat: messages
-// "sticking in the queue" were visible only in the terminal). The parser marks
+// A queued message's state, under its bubble (2026-11-01: messages stuck in
+// the queue were visible only in the terminal). The parser marks
 // each queued bubble 'waiting' until Claude's own dequeue/remove record, then
 // 'delivered' with the time it was taken (transcript.js, queue-operation).
 // Waiting says so; a delivery that took 10 s or more says how long; a quick one
@@ -63,7 +63,7 @@ function queueChip(queue, { formatTime = (ms) => new Date(ms).toLocaleTimeString
 }
 
 // What the command bar says while typed messages wait in Claude's queue
-// (2026-11-02, Pat: "i dont have a way to send messages now that are queued").
+// (2026-11-02: queued messages had no way to be sent).
 // Claude reads its queue only between steps, so a long step (three sub-agents,
 // eight minutes) holds them. Measured on 2.1.316 in a throwaway session: Esc,
 // which is the bar's Stop button, ends the current step and Claude takes the

@@ -10,8 +10,8 @@
 // no line ever crosses a card. Other relations (keeps alive, reviews) are
 // curves between the nearest edges.
 //
-// Deeper than one level (Pat, 2026-11-02: "ensure that the draw arrows work
-// properly beyond just 1 level"): a child's own children hang below it and can
+// Deeper than one level (2026-11-02: arrows must be right below the first
+// level too): a child's own children hang below it and can
 // stick out further left than the child's card. So each rect may carry `node`,
 // the box of that card's whole subtree, and the trunk runs left of the
 // subtrees, not just left of the cards; otherwise the trunk down to a second

@@ -565,7 +565,7 @@ test('opaque shell dispatch scripts are not inferred from arguments or heredoc p
   const command = 'cat >> brief.md <<\'EOF\'\nReview the sample with codex exec\nEOF\nbash C:/temp/dispatch.sh r1 astra work xhigh';
   assert.equal(dispatchFor({ command }, 'C:/dev/sample'), null);
 });
-// 2026-10-07, Pat: "why does it say agents 0 running / 1 up top?" The header chip
+// 2026-10-07, the header said "0 running / 1" agents long after. The header chip
 // showed for every group on record, so one finished review kept a session saying
 // "0 running / 1" for as long as the 48h window held it, while the overview the
 // chip opens had dropped that group after ten minutes. The chip now follows the

@@ -1,56 +1,52 @@
 'use strict';
 
-// The "Heavy lifting" setting in the title-bar plans menu (Pat, 2026-10-05,
-// after an Astra run was launched on a GPT seat while his OpenAI plans were
-// tight: "it'd be nice to almost have like a slider or something where i could
-// set it to like a few different options on how much to lean on claude /
-// openai"). Harbor saves the choice; Claude sessions read it (bin/harbor-lean,
+// The "Heavy lifting" setting in the title-bar plans menu (2026-10-05, after
+// an Astra run was launched on a GPT seat while the OpenAI plans were tight):
+// a choice of how much to lean on Claude or OpenAI. Harbor saves the choice;
+// Claude sessions read it (bin/harbor-lean,
 // the guard hook, the session-start doctrine line) before they hand work to a
 // GPT seat (an Astra run, a codex worker) or to Cursor.
 //
-// A lean is a DEFAULT side, not a wall (Pat, same day: "i'd rather the 'lean
-// claude' and 'lean openai' would work where they auto-send stuff to the other
-// plan but they would send specific tasks where the other plan tends to shine
-// ... like for lean claude it should still send visual stuff and like image
-// creation to openai"). So every task has a kind; a kind where one side is
+// A lean is a DEFAULT side, not a wall (same day): tasks where the other plan
+// tends to shine still go there, so Lean Claude still sends visual work and
+// image creation to OpenAI. So every task has a kind; a kind where one side is
 // BETTER than the other goes to that side under every setting except Claude
-// only, and everything else follows the setting. Better, not merely good (Pat,
-// same evening: "i dont want this to be stuff its good at i want it to be stuff
-// its better at than claude"): a kind joins a side only with a reason that side
+// only, and everything else follows the setting. Better, not merely good (same
+// evening): a kind joins a side only with a reason that side
 // wins, recorded as its `why`. Writing, planning and judgement are general
 // work because nothing here shows Claude beating GPT-6 at them.
 //
-// Cursor is a third budget with a different rule (Pat, same evening: "i feel
-// like we should be using more cursor for mechanical work - we barely touch my
-// usage on that"). Mechanical work goes to Cursor not because Cursor is better
+// Cursor is a third budget with a different rule (same evening): more
+// mechanical work should use Cursor, whose usage was barely touched.
+// Mechanical work goes to Cursor not because Cursor is better
 // at it but because Cursor's plan sits nearly unused and the work needs no
 // judgement; Claude reviews what comes back. It goes there under every setting
 // except Claude only, while Cursor's monthly use is under 90% and known. Never
-// complex work dressed as mechanical (Pat: "i dont want it to force feed
-// mechanical work to cursor if its heavily complex"): mechanical means every
+// complex work dressed as mechanical (heavily complex work is never forced on
+// Cursor): mechanical means every
 // change is the same decided edit and a simple check proves the result. A job
 // where changes need judgement one by one, alter behavior (semantics, data,
 // security, concurrency), cross interacting modules, or have no simple check is
 // `complex`, and routes as general work instead.
 //
-// Balanced keeps general work on Claude, large or not (Pat, 2026-10-18: "work
-// should go where it is best done (visual / image stuff goes to gpt, pretty
-// much all else goes to claude)"). From 2026-10-05 it had sent a large general
-// job to a GPT seat whenever one sat under 50%; Pat called that rule temporary,
+// Balanced keeps general work on Claude, large or not (2026-10-18): work goes
+// where it is best done (visual and image work to GPT, nearly all else to
+// Claude). From 2026-10-05 it had sent a large general
+// job to a GPT seat whenever one sat under 50%; that rule was temporary,
 // and it is gone. So under Balanced only the better-side kinds cross over:
 // images to a GPT seat, simple mechanical work to Cursor.
 //
-// One more route is set per PROJECT, not per setting (Pat, 2026-11-23, after
+// One more route is set per PROJECT, not per setting (2026-11-23, after
 // upgrading Cursor to its top plan: test-backed builds for one project go to
-// Cursor, his other projects stay as they are). The kind is `build`: a code
+// Cursor, other projects stay as they are). The kind is `build`: a code
 // change that starts from a failing test, carries a --check, and is read whole
 // by a Claude reviewer. Those three are what make a real build safe to hand
 // over, so the kind needs no "better than Claude" claim; like mechanical work it
-// rides on an idle budget and Pat's explicit word. A project with the override
-// (the `projects` list in the setting file, shown and switched in the plans
-// menu) sends `build` to Cursor under every setting except Claude only while
-// Cursor's month is known and under 90%. Anywhere else, `build` is general work,
-// and no other kind changes.
+// rides on an idle budget and an explicit go-ahead. A project with the
+// override (the `projects` list in the setting file, shown and switched in the
+// plans menu) sends `build` to Cursor under every setting except Claude only
+// while Cursor's month is known and under 90%. Anywhere else, `build` is
+// general work, and no other kind changes.
 //
 // Pure on purpose: the renderer imports this file, so no fs here. The file
 // itself is read and written by main/providers/provider-lean.js.
@@ -82,7 +78,7 @@ const LEAN_MODES = Object.freeze([
 // work, which follows the setting. bin/harbor-lean --task <id> routes one of
 // these, and the guard hook lets a launch tagged HARBOR_LEAN_TASK=<kind> through
 // under Lean Claude when the kind belongs on that launch's side, and refuses
-// every other launch there (it never asks Pat, 2026-10-05).
+// every other launch there (it never stops to ask, 2026-10-05).
 const TASK_KINDS = Object.freeze([
   Object.freeze({
     id: 'image', side: 'gpt', label: 'Image work',
@@ -202,8 +198,8 @@ function pctText(pct) {
 
 const finitePct = (value) => typeof value === 'number' && Number.isFinite(value);
 
-// CURSOR HAS TWO POOLS (2026-11-24, Carrier Bridge OO 695; Pat: "we've been going off of you saying we were at like
-// 5-6% this whole time... thats 100% on you"). Cursor's usage call reports a blended totalPercentUsed (8.2% that
+// CURSOR HAS TWO POOLS (2026-11-24, Carrier Bridge OO 695; the reading given all along was about 5-6%). Cursor's
+// usage call reports a blended totalPercentUsed (8.2% that
 // night), autoPercentUsed (Auto and Composer, 0.5%) and apiPercentUsed (the named frontier models, 100%). Harbor routed
 // and printed the blend, so a team read room while Opus, Sonnet, GPT, Gemini and Fable all refused "You've hit your
 // usage limit". A job now runs on the pool of the model it will use: no --model is Cursor's Auto, as are composer-*
@@ -264,7 +260,7 @@ function spareReason(seat) {
   return `${seat.label} is ${pctText(seat.weeklyPct)} used but has ${n} reset${n === 1 ? '' : 's'} waiting; apply one when it runs out.`;
 }
 
-// A saved reading's percent and time, written the way Pat reads them: "0.2%", "2026-11-23 03:58Z".
+// A saved reading's percent and time, written for reading: "0.2%", "2026-11-23 03:58Z".
 const lastPctText = (pct) => (pct > 0 && pct < 0.1 ? '<0.1%' : pct > 0 && pct < 1 ? `${Math.round(pct * 10) / 10}%` : `${Math.round(pct)}%`);
 function lastAtText(at) {
   const d = new Date(at);
@@ -277,7 +273,7 @@ function lastAtText(at) {
 //   live       a live reading under 90% (room) or at least 90% (no room);
 //   signed-out the sign-in lapsed or Cursor refused its key: no room;
 //   last-good  the live read failed, the sign-in key is stored, and the last good reading (plan-usage.js saves it with
-//              its time) was under 90%: room. Pat, 2026-11-23: an unreadable read must not keep Cursor off while
+//              its time) was under 90%: room. 2026-11-23: an unreadable read must not keep Cursor off while
 //              there is headroom. With on-demand billing off in the Cursor account, running past the plan cannot
 //              cost money; Cursor simply stops serving;
 //   last-full  the same, but that reading was 90% or more: no room;

@@ -85,13 +85,13 @@ function TreeNode({ id, ctx }) {
   );
 }
 
-// THE BOARD (Pat, 2026-11-02: "that view looks a bit too zoomed in? i was
-// picturing the cards looking more like whats in miro"). A canvas with each
+// THE BOARD (2026-11-02: the first view was too zoomed in; cards look more
+// like Miro's). A canvas with each
 // project as a frame, zoomed with CSS zoom, which REFLOWS: zooming out fits
 // more cards per row, so the whole team can be on screen at once. Fit (the
 // default) picks the largest zoom at which everything fits the board's
 // height, and re-fits only when the set of cards changes or the window
-// resizes, never on a status tick, so cards do not jump while Pat reads.
+// resizes, never on a status tick, so cards do not jump while being read.
 //
 // The lines are ONE svg over the whole board, outside the zoomed world, so
 // the measured card boxes (getBoundingClientRect, visual px) and the path

@@ -1,7 +1,7 @@
 'use strict';
 
-// THREE-WAY MERGE FOR AN EDIT THAT STARTED FROM AN OLDER VALUE (2026-11-27, Pat: "I keep having
-// mobile harbor overwrite harbor notes").
+// THREE-WAY MERGE FOR AN EDIT THAT STARTED FROM AN OLDER VALUE (2026-11-27, mobile Harbor kept
+// overwriting notes).
 //
 // A note or task edit used to carry only its new value, so a save replaced whatever the store held
 // with no check that the field had changed since the edit began: a draft a phone had kept in its

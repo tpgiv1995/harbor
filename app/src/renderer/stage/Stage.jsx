@@ -125,7 +125,7 @@ export function Stage({
   // own grid row and column, so page order decides nothing on screen, but a
   // keyed list re-sorted by slot made React MOVE tiles in the page on every
   // rearrange, and a browser puts a scroll box that is moved at its top. That
-  // was Pat's "windows scroll to the top of the chat" (2026-11-16): idle windows
+  // was the jump to the top of the chat (2026-11-16): idle windows
   // sat on their first prompt until the session next wrote
   // (scripts/drive-conversation-scroll-win.js, step "reorder").
   const rankById = new Map(resolved.map((r, i) => [r.session.id, i]));
@@ -209,8 +209,8 @@ export function Stage({
   }, [columnsLayout, selectedId]);
 
   // The mouse wheel and PageUp/PageDown scroll a conversation from anywhere on
-  // the stage (Pat, 2026-11-16: "if i have a chat/window selected ... the scroll
-  // wheel on my mouse will scroll the chat"). Over a conversation the browser
+  // the stage (2026-11-16: with a window selected, the wheel scrolls its chat).
+  // Over a conversation the browser
   // scrolls it as always. Over a window's header, that window. Over the command
   // bar, the gaps or an empty slot, the selected window. Anything that scrolls
   // itself (a long draft, a menu, the raw terminal) keeps its own wheel.

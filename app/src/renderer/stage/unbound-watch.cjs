@@ -2,7 +2,7 @@
 
 // A WINDOW THAT CANNOT SHOW ITS CONVERSATION LEAVES EVIDENCE (2026-11-01).
 // A brand-new cdt-app session's window sat on "Live session" / "No transcript
-// yet" until Pat restarted Harbor ("still shouldnt have to do that"); the
+// yet" until Harbor was restarted, which should not be needed; the
 // transcript was on disk the whole time and nothing reproduced it afterwards.
 // Either the window kept a provisional key (pane:/live:, see
 // provisional-upgrade.cjs) that the rail never paired with a session, or its

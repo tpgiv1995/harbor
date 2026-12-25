@@ -6,8 +6,7 @@ import { effortLabel } from '../session-model-options.cjs';
 import { effortStep, runModeText, statusText, ago } from './team-text.cjs';
 
 // One agent on the team board (2026-11-02). A short, wide card of one fixed
-// size, like a Miro card but a little wider (Pat: "the cards being a little
-// more 'horizontal' even than in miro"), so rows line up and a whole team
+// size, like a Miro card but a little wider, so rows line up and a whole team
 // fits on screen. The name is a button stretched over the card that opens
 // the drawer, so Copy session id beside it stays its own button rather than
 // a control nested inside another.

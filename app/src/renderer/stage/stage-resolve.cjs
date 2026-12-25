@@ -90,8 +90,8 @@ function placeNewTile({ tiles = [], tile, preferredSlot, isResolvable = () => tr
 }
 
 // Where a dragged window lands (2026-10-07, Pat: a window dragged to the end
-// "left behind a 'gap'", "the others would 'slide' and adjust"; then "i would
-// want it to slide in between the two, not swap"). Windows own grid cells and
+// left a gap behind it, and the others should slide to close it; one dropped
+// between two windows goes in between, never a swap). Windows own grid cells and
 // empty cells are real (each offers New session, and a click launches into
 // that cell), so a drag never packs the whole grid:
 // - onto another visible window: the dragged window takes that cell and the

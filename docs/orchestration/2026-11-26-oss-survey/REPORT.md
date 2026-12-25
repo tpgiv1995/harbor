@@ -1,7 +1,7 @@
 # What Harbor could borrow from similar projects and from the four CLIs (2026-11-26, second pass)
 
-Pat asked for a thorough look at open-source projects like Harbor, and at the four CLIs themselves, then for "one level
-deeper", using Firecrawl and god Chrome to reach every site. This is the merged result of both passes.
+Pat asked for a thorough look at open-source projects like Harbor, and at the four CLIs themselves, then for a
+deeper pass, using Firecrawl and god Chrome to reach every site. This is the merged result of both passes.
 
 **Sources.** The first pass was seven research summaries; its report is commit d47ce4c0. The second pass read primary sources:
 - **W1:** every docs page and 2026 changelog entry of Orca, Paseo, T3 Code, Paradev, Conductor, Emdash, Nimbalyst and Vibeyard. That includes all 64 Orca pages the first pass could not open.

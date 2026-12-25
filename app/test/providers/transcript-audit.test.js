@@ -100,8 +100,8 @@ for (const [name,records,expected] of [
   assert.deepEqual(updates.find(u=>u.replace).replace.filter(b=>b.kind==='user').map(b=>b.text),expected);
 });
 
-// 2026-11-15, Pat after a restart: "im now missing messages ... i was literally
-// in the middle of reading a reply". The CLI's bookkeeping records (the padding
+// 2026-11-15, after a restart: messages were missing, including a reply that was
+// being read. The CLI's bookkeeping records (the padding
 // below stands for api-request-blob) fill the 1 MB tail, so Claude's replies
 // just before it were only in the file. Two-sided: before the fix no "reply N"
 // row was drawn at all; the prompts were.

@@ -60,8 +60,8 @@ test('the glow layer is gone from both clients, element and rule', () => {
 // window at the display rate, so ONE status pulse is 240 full-window frames a second on a 240 Hz
 // panel. Sampling them from a JS timer instead (the 10 Hz "ambient clock" that shipped for one
 // evening) still left a focused Harbor at 10 to 11% with seven pulses live, and moved the work
-// onto the thread that handles typing. Pat, 2026-09-19: "its a status light, i dont need
-// animations". State is colour and shape. Nothing loops, in either client.
+// onto the thread that handles typing. Decided 2026-09-19: a status light needs
+// no animation. State is colour and shape. Nothing loops, in either client.
 test('no stylesheet in either client has a looping animation', () => {
   const hits = [];
   for (const file of sheets) {

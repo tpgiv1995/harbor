@@ -1,12 +1,12 @@
 'use strict';
 
-// GEMINI'S FIRST-RUN PAGES AS A HARBOR CARD (2026-11-24, Pat, on a new Gemini window that opened on Antigravity's
-// colour-scheme page in a raw terminal: "you didn't even bother to build out a harbor screen for gemini").
+// GEMINI'S FIRST-RUN PAGES AS A HARBOR CARD (2026-11-24: a new Gemini window opened on Antigravity's
+// colour-scheme page in a raw terminal, with no Harbor screen for Gemini).
 //
 // A profile that never ran agy interactively opens on two pages before any conversation exists: "Choose your color
 // scheme" and "Terms of Service & Data Use" (a data-sharing box, pre-ticked by Google, then [Previous] [Done]). These
-// are Pat's choices, so Harbor never makes them (DESIGN D12). It reads each page into a card he answers in the window,
-// and a click becomes keys only after the screen is re-read and the pointer is verified, one step at a time.
+// are the user's choices, so Harbor never makes them (DESIGN D12). It reads each page into a card answered in the
+// window, and a click becomes keys only after the screen is re-read and the pointer is verified, one step at a time.
 //
 // Keys measured on agy 1.5.14 in a scratch home (2026-11-24, fixtures in test/fixtures/gemini-first-run; Done was
 // never pressed): colour page, Up/Down move the "> " pointer and Enter on a scheme goes straight to the Terms page.

@@ -159,8 +159,8 @@ async function drive() {
       await body('Retained body'); release(false); await delay(80); mode = 'allow'; await blur('.notes-title-input'); await delay(150);
       const saved = docs.notes.notes.find(note => note.body === 'Retained body'); assert.ok(saved); assert.equal(saved.title, 'Retained title');
     });
-    // 2026-09-20 ("typing in notes gives a flash of a message about 'unsaved changes'... on
-    // like every key you type"): the save banner rendered while an edit was merely pending
+    // 2026-09-20 (typing in Notes flashed an unsaved-changes message on every
+    // key): the save banner rendered while an edit was merely pending
     // its 400 ms debounce. With saves ALLOWED it must never appear while typing. Keys land
     // faster than the debounce on purpose, so the edit stays pending the whole time, and a
     // MutationObserver counts every appearance (a poll could miss a one-frame flash).

@@ -1,8 +1,8 @@
 'use strict';
 // `meta` answers from memory when nothing it depends on has changed.
 //
-// Live-caught 2026-09-09 ("harbor is CRAWLING today ... messages getting
-// dropped"): every `meta` call rebuilt the whole home map (three homes'
+// Live-caught 2026-09-09 (all of Harbor very slow, and messages getting
+// dropped): every `meta` call rebuilt the whole home map (three homes'
 // history.jsonl parsed, session-env and file-history re-listed; 12,871
 // entries in one of them) and re-read the generated-titles file, ~32ms a
 // call. The Orch summaries broadcast asked for meta once per candidate

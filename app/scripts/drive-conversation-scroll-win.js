@@ -1,8 +1,8 @@
 'use strict';
 
 // LIVE Windows proof for where a conversation window stays scrolled
-// (2026-11-16, Pat: "when im minimized out of a chat/session for some reason
-// the windows sometimes just scroll to the top of the chat"), plus the two asks
+// (2026-11-16: while minimized away,
+// windows sometimes scrolled to the top of the chat), plus the two asks
 // that came with it: the mouse wheel and PageUp/PageDown scroll the selected
 // chat from anywhere on the stage, and every message shows the time it was sent
 // in the machine's own time zone.

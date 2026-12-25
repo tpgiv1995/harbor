@@ -1,8 +1,8 @@
 'use strict';
 
-// Five levels since 2026-09-03 (Pat: "bullets maybe go to 2-3 levels, add
-// ability to go to like 5"); three before that. The serializer and the parser
-// nest to any depth, so the cap is this one number and the CSS indent.
+// Five levels since 2026-09-03; three before that. The serializer
+// and the parser nest to any depth, so the cap is this one number and the CSS
+// indent.
 const MAX_LIST_DEPTH = 5;
 
 // The contenteditable supplies facts from its live DOM selection. This module
@@ -61,8 +61,8 @@ function listNormalizationVerdict({
   return 'keep';
 }
 
-// Auto-format on Space (Pat, 2026-09-03: "whenever i start typing a numbered
-// or bulleted list like this (1. , I. , - , etc) i want it to auto-format").
+// Auto-format on Space (2026-09-03): typing a numbered or bulleted list (1. ,
+// I. , - , etc) formats it.
 // What the line must hold, in full, before the Space that converts it. Only a
 // list's FIRST marker is a trigger: "1." (or any number, kept as the start),
 // "I."/"i." for roman, "A."/"a." for letters, and ">" for a quote. The Word

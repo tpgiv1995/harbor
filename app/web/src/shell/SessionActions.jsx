@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { canCopySessionId } from './session-actions.cjs';
 import { copyText } from './copy-text.js';
 
-// The two session buttons in the phone header (2026-10-31, Pat, from the phone:
-// "the button to start a new session from an existing chat" and "a one click
-// option ... to copy the session ID"). Both are the desktop window header's own
-// buttons (the `+` and `id` in stage/SessionTile.jsx). They are ghost buttons,
+// The two session buttons in the phone header (2026-10-31): start a new session
+// from an existing chat, and copy the session ID in one click. Both are the
+// desktop window header's own buttons (the `+` and `id` in
+// stage/SessionTile.jsx). They are ghost buttons,
 // like the settings button beside them, so the tap area is the full 44px square
 // and they inherit its look; they sit on the project line with the title on its
 // own row below (shell.css).

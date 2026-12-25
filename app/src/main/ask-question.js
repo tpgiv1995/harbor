@@ -3,8 +3,8 @@
 // The AskUserQuestion payload, taken from the TRANSCRIPT and merged onto the
 // pty menu that menu-parse.js reads off the screen.
 //
-// Why both. Live-caught 2026-07-27, Pat: "not even showing the actual question,
-// fix." His window rendered a card whose only honest line was "the question text
+// Why both. Live-caught 2026-07-27: the actual question was not shown. A window
+// rendered a card whose only honest line was "the question text
 // and option 1 scrolled out of the terminal view", because the pane buffer holds
 // nothing but the visible screen: when a dialog's options carry long
 // descriptions they overflow a 24-row viewport and the question scrolls off the

@@ -22,7 +22,7 @@ const { authorizeMethod, tokenMatches } = require('./auth.js');
 // `send:status` is a sequence of distinct events, and terminal frames already
 // have their own eviction rule.
 // ONLY A WHOLE-STATE PAYLOAD MAY SUPERSEDE ITS PREDECESSOR, and `transcript:update`
-// is not always one (live-caught by Pat on his phone, 2026-08-07).
+// is not always one (live-caught on a phone, 2026-08-07).
 //
 // The channel carries TWO shapes. `{ replace: blocks }` is the full live block
 // list and a newer one genuinely makes an older one redundant. But
@@ -60,8 +60,8 @@ function coalesceKey(channel, args) {
 // How two payloads sharing a key combine. A whole-state snapshot REPLACES,
 // because the newer one already contains everything the older said. A delta
 // CONCATENATES, because each carries blocks the other does not, and dropping
-// either loses messages permanently (Pat, 2026-08-07: a second message sent
-// fifteen seconds after the first never appeared on his phone).
+// either loses messages permanently (2026-08-07: a second message sent
+// fifteen seconds after the first never appeared on the phone).
 //
 // Returns null when the two cannot be combined, and the caller then keeps them
 // as separate items rather than guessing.
@@ -202,7 +202,7 @@ class ClientQueue {
     return true;
   }
   // A NEWER SNAPSHOT ALSO SUPERSEDES THE DELTAS QUEUED FOR ITS SESSION
-  // (2026-10-06, Pat: "messages appear to be sending and receiving twice").
+  // (2026-10-06: messages appeared to send and arrive twice).
   // A replace takes an older replace's POSITION, which is ahead of any append
   // queued after that older slot. Those appends hold blocks the new replace
   // already contains, so delivering them after it drew each of those blocks a
@@ -494,7 +494,7 @@ function createWebSocketTransport({
         if (error) {
           // A bare ws.close() sends NO close frame payload at all, which is
           // exactly what code 1005 ("no status received") means on the far
-          // end: it told Pat nothing broke, when a real socket write error
+          // end: it said nothing broke, when a real socket write error
           // (ECONNRESET, timeout, EPIPE...) caused this (live-caught
           // 2026-08-07, his phone flapping every ~4s with only "1005" to go
           // on). 1011 is the generic "server hit an internal error" code;

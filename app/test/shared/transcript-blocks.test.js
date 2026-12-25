@@ -1,7 +1,7 @@
 'use strict';
 
-// One block key is one bubble (2026-10-06, Pat: "messages appear to be sending
-// and receiving twice"). See src/shared/transcript-blocks.cjs.
+// One block key is one bubble (2026-10-06: messages appeared to be sent and
+// received twice). See src/shared/transcript-blocks.cjs.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

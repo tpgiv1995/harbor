@@ -1,8 +1,7 @@
 'use strict';
 
-// RENAME A SESSION, DRIVEN AS PAT WOULD (2026-11-15, Pat: "can you add a feature
-// that lets me rename session/chat names in harbor? like a little pencil icon
-// where i could type in a custom title").
+// RENAME A SESSION, DRIVEN AS A PERSON WOULD (2026-11-15): a little pencil icon
+// opens a custom title for the session/chat name.
 //
 // An ISOLATED Harbor (tmp userData, its own relocated sessiond that dies with
 // this process, every plan on an empty home) is born offscreen by main's

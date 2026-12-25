@@ -375,8 +375,8 @@ function summarizeQueue(queue, workspace, now = Date.now()) {
     etaUnknown,
     updatedAt,
     state,
-    // The pill is for orchestration that is HAPPENING. Pat's complaint was that
-    // it is "almost always stale", and relabelling a dead run 'abandoned' does
+    // The pill is for orchestration that is HAPPENING. The complaint was that
+    // it was nearly always stale, and relabelling a dead run 'abandoned' does
     // not fix that: a run whose session died seventeen hours ago was still
     // sitting on every window of that workspace. A completed run already
     // disappears after RECENT_DONE_MS; an abandoned one now does too, so the

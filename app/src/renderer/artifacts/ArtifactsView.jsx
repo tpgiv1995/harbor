@@ -240,8 +240,8 @@ export function ArtifactsView({ sessionsById }) {
     const entries = artifacts.map((artifact) => {
       const session = sessionsById?.get?.(artifact.sessionId) || { title: artifact.sessionTitle, project: artifact.sessionProject };
       // Orchestration debris folds into one group here for the same reason it
-      // does on the rail: this view groups by project "exactly like the rail
-      // groups sessions", so it shares the rail's rule.
+      // does on the rail: this view groups by project exactly like the rail
+      // groups sessions, so it shares the rail's rule.
       const orch = isOrchestrationCwd({ cwd: artifact.cwd, label: session?.project });
       return {
         artifact,
@@ -271,9 +271,9 @@ export function ArtifactsView({ sessionsById }) {
       <div className="artifacts-head">
         <div className="artifacts-title-block">
           {/* The tab has said "Files" since 2026-08-25; the page header now
-              agrees (Pat, 2026-08-30: "we call it files in the toggle menu
-              but in the page itself we call it artifacts"). Internal names
-              (classes, IPC, providers/artifacts.js) deliberately keep the
+              agrees (2026-08-30: the menu said Files while the page said
+              Artifacts). Internal names (classes, IPC,
+              providers/artifacts.js) deliberately keep the
               artifacts spelling: renaming channels would touch the auth
               classification for a cosmetic change. */}
           <h2 className="artifacts-title">Files</h2>

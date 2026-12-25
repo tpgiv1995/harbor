@@ -1,7 +1,7 @@
 'use strict';
 // Drive the shipped renderer in the capture harness with a profile-less Codex fixture, and a Claude
-// session whose home points Sonnet at 5.6 the way Pat's do (2026-12-22, "sonnet 5.6 wasnt available in
-// dropdown picker": the running-session picker still said Sonnet 5.5, and Pinned versions left 5.6 out).
+// session whose home points Sonnet at 5.6 (2026-12-22: Sonnet 5.6 was
+// not in the dropdown picker: the running-session picker still said Sonnet 5.5, and Pinned versions left 5.6 out).
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');

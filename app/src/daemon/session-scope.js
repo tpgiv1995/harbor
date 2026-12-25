@@ -9,8 +9,8 @@
 // worst candidate under user@1000 and killed ALL 497 PROCESSES IN IT at once,
 // and the global reclaim that ran up to that moment had already paged GNOME
 // Shell (214M) and RuneLite (694M) out to swap, so the desktop stopped
-// responding before anything was killed. Pat's report: the machine was bricked
-// and RuneLite had "crashed"; RuneLite had not crashed, it was on disk.
+// responding before anything was killed. The report was a bricked machine and
+// a crashed RuneLite; RuneLite had not crashed, it was on disk.
 //
 // This is the SAME shape as the 2026-07-28 daemon fix one level up (`setsid`
 // detaches from the process tree but not from the cgroup, so a daemon
@@ -99,8 +99,8 @@ function poolLimits(totalBytes = os.totalmem()) {
 function gib(bytes) { return `${Math.max(1, Math.round(bytes / GIB))}G`; }
 
 // MEMORY WAS BOUNDED AND CPU NEVER WAS (2026-08-09, second half of the same
-// lesson). Pat: "randomly due to claude processes i'll have my laptop kick on
-// the afterburners ... doesnt pass the sniff test". Traced live to a session
+// lesson). The laptop fans would kick into high gear at random because of
+// Claude processes. Traced live to a session
 // running a headless-Chrome render sweep at 9.5 sustained cores, with the whole
 // pool at 10.7 of 24 and `CPUQuotaPerSecUSec=infinity`, `CPUWeight` unset on
 // both the slice and every scope. So one session could take the machine, pin

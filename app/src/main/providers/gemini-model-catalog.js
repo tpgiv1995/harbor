@@ -128,10 +128,10 @@ function createGeminiModelCatalog(options = {}) {
   return { models: () => geminiModelOptions(cacheFile), refresh };
 }
 
-// THE MODEL A GEMINI SESSION WAS GIVEN, NOT THE ONE ITS LAST STEP RAN ON (2026-11-26, Pat: "i started on the gemini
-// orchestrator neon model option. but now its showing hydrogen?"). An orchestrator (`gemini-pro-orchestrator-neon`) runs its
-// own steps on more than one model: Pat's stamped 56 steps `gemini-4-neon-xhigh` and 52 `gemini-4-hydrogen-xhigh`, in runs,
-// so the newest step's slug named Hydrogen on the window's chip, and a resume would have reopened it as plain Hydrogen.
+// THE MODEL A GEMINI SESSION WAS GIVEN, NOT THE ONE ITS LAST STEP RAN ON (2026-11-26: a session started on the Gemini
+// orchestrator Neon option showed Hydrogen). An orchestrator (`gemini-pro-orchestrator-neon`) runs its own steps on more
+// than one model: that one stamped 56 steps `gemini-4-neon-xhigh` and 52 `gemini-4-hydrogen-xhigh`, in runs, so the newest
+// step's slug named Hydrogen on the window's chip, and a resume would have reopened it as plain Hydrogen.
 // agy's status-line payload (Harbor's tee, gemini-<id>.json) names the session's model by the LABEL `agy models` prints
 // beside its id ("Orchestrator (Neon)" with effort null, "Gemini 4 Neon (High)" with effort "high"), so the label maps back
 // to the id exactly. agy's own transcript does not help: its settings note said "Gemini 4 Neon (XHigh)" for that session.

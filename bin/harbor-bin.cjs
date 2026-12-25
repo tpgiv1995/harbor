@@ -374,8 +374,8 @@ async function spawnSessiond({ argv, cwd, env, agent, agentSession }) {
   }
 }
 
-// ONE CONVERSATION, ONE PANE (2026-11-15, Pat: "what caused a second vox
-// session? ... i dont even see a second one anywhere"). The 90-second
+// ONE CONVERSATION, ONE PANE (2026-11-15: a second Vox session appeared that
+// could not be found anywhere). The 90-second
 // transcript guard in claudeSessions is a proxy for "something is writing this
 // conversation", and an IDLE live session fails it: Vox (5894c81a) sat in pane
 // e08b9799 waiting on its team for six minutes, another session sent it a note

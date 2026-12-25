@@ -432,14 +432,14 @@
 
 /* ── Row one, 2026-10-31: the project line carries the controls, the title has
    its own row ─────────────────────────────────────────────────────────────────
-   Pat asked for two more buttons in the header (a new session in this chat's
+   Two more buttons were asked for in the header (a new session in this chat's
    project, and a one-tap copy of the session id). Measured on the shipped header,
    the strip below had 22, 37 and 77px free at 375, 390 and 430, against 88 and
    more for two 44px targets, and beside the title they would take 88px of the
-   title's 227 to 282. So the layout is the desktop window header's, which Pat
-   chose on 2026-08-31 ("controls should be in the top right, same row as project
-   title"; the title "gets its OWN full-width row below, so it shows as much as it
-   can before clipping and never loses width to the buttons"):
+   title's 227 to 282. So the layout is the desktop window header's, chosen on
+   2026-08-31 (controls top right on the project's row; the title on its own
+   full-width row below, so it shows as much as it can before clipping and never
+   loses width to the buttons):
      line one  project icon, project and status, then new / id / settings (44px
                targets, the settings button's own style, on a 36px line: they
                overhang it by 4px a side, over padding and the title's top edge);

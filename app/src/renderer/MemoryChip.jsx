@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
-// THE MACHINE'S COMMIT METER, IN THE TITLE BAR (2026-09-05; Pat: "put it in
-// the top banner where we have tons of real estate"). Windows kills a session
+// THE MACHINE'S COMMIT METER, IN THE TITLE BAR (2026-09-05; in the top
+// banner, where there is plenty of room). Windows kills a session
 // at the COMMIT limit (RAM plus page file, promised not touched), never at
 // "free RAM", and the two disagreed by 30 GB on the night this shipped. Main
 // samples Electron's own memory info every 30s (providers/system-memory.js)

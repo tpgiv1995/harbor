@@ -2,7 +2,7 @@
 // A single-flight guard: calls that arrive while a run is in flight coalesce
 // into ONE trailing run instead of stacking up behind it.
 //
-// Why it exists (2026-09-09, "harbor is CRAWLING today"): the Orch summaries
+// Why it exists (2026-09-09, all of Harbor very slow): the Orch summaries
 // broadcast is registered on one queue watcher PER OPEN WORKSPACE, and each
 // watcher carries its own 10s poll and 2s debounce, so ten open workspaces
 // fired the same broadcast about once a second. Each broadcast fans out one

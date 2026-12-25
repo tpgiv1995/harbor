@@ -1,8 +1,7 @@
 'use strict';
 
-// LIVE Windows proof for "something will happen that will like 'click me out'
-// of [the text box] and i cant type anymore. seems like its something loading
-// or like a turn finishing" (Pat, 2026-11-04).
+// LIVE Windows proof that typing is never clicked out of the message box by
+// something loading or a turn finishing (2026-11-04).
 //
 // The message box is editable only while the command bar can type, and that
 // flips off for an instant when the selected session is missing from one model
@@ -284,7 +283,7 @@ async function main() {
     else if (!facts.afterFlicker.focused) failure = `focus was lost to ${facts.afterFlicker.active} after a one-publish lock`;
     else if (facts.finalText !== 'hello world') failure = `typing after the lock produced "${facts.finalText}"`;
 
-    // Round 2 (same night: "you said you fixed it yet keeps happening"). Focus
+    // Round 2 (same night: it kept happening after the first fix). Focus
     // taken with NO click or key from the user, the two ways it can go:
     // STOLEN by another element (the rail search box, focused by script), and
     // DROPPED to nowhere (blur()). Each must come back with typing intact.

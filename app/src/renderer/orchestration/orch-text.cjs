@@ -1,7 +1,7 @@
 'use strict';
 
-// Words the Orch view uses for a run's shape (2026-10-12, Pat: "you need more
-// shit running in parallel - not all of this needs to be sequential"). A
+// Words the Orch view uses for a run's shape (2026-10-12: more work should
+// run in parallel, not all of it in sequence). A
 // pending batch used to read "no liveness signal" whether a dependency held it
 // or it was ready and nobody had dispatched it, so an under-dispatched run
 // looked exactly like a healthy one.
@@ -61,9 +61,8 @@ function etaText(summary) {
   return `rough ETA ${eta}${long}`;
 }
 
-// A run's batches grouped by queue status (2026-10-12, Pat: "can i get these
-// grouped by status and a little like green for done, blue for running, and
-// idk like red for error or something? grey for the 'not started' status").
+// A run's batches grouped by queue status (2026-10-12): green for done, blue
+// for running, red for error, grey for not started.
 // Running first, because that is what you watch; errors next, because they
 // need you; then what has not started; done last, since it is the long list.
 // Queue order is kept inside each group, and empty groups are left out. Any

@@ -3,7 +3,7 @@
 // When a usage window resets, in the two forms the rail needs: the compact
 // inline badge and the full hover tooltip.
 //
-// Pat asked for the weekly reset TIME (2026-07-27): the meters showed a bare
+// The weekly reset TIME was asked for (2026-07-27): the meters showed a bare
 // date ("7/31"), so a weekly window that reset at 8pm looked like it reset at
 // some unknown moment on the 31st, and planning a long run around it meant
 // guessing. The reset instant was never missing from the data: usage.js has
@@ -133,12 +133,12 @@ function resetTooltip({
 }
 
 // A PLAN'S LOGIN HAS ITS OWN END DATE, AND EVERY PLAN SURFACE SAYS IT FROM HERE
-// (2026-12-19, Pat: "my plans are expiring like within 24 hours"). Claude ends
+// (2026-12-19, plans were about to expire within a day). Claude ends
 // every CLI login a fixed time after sign-in, about four weeks (the sign-in
 // answer's `refresh_token_expires_in`, which the CLI saves as
 // `refreshTokenExpiresAt`), and using the plan does not move it: the refresh
-// token changes on every renewal while the end date never does. Pat's newer
-// plans were all signed in between Nov 15 and Nov 24, so from Dec 13 one or two
+// token changes on every renewal while the end date never does. The newer plans
+// were all signed in between Nov 15 and Nov 24, so from Dec 13 one or two
 // of them ended every day, each found only when a session answered "Login
 // reached its time limit · Please run /login". The CLI warns three days ahead
 // ("Your login expires in N days"), but only in its own terminal status area,

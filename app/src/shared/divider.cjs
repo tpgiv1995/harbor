@@ -12,8 +12,8 @@ function isDividerLine(value, minimum = 8) {
   return intact >= Math.max(minimum, 16) && damaged <= 3 && intact / line.length >= 0.9;
 }
 
-// A PROMPT BORDER CAN CARRY THE SESSION'S NAME (2026-11-18, Pat: "harbor is
-// absolutely fucked right now"). Claude Code 2.1.321 draws a named session's
+// A PROMPT BORDER CAN CARRY THE SESSION'S NAME (2026-11-18, when sends in
+// Harbor were failing). Claude Code 2.1.321 draws a named session's
 // title inside the top edge of its prompt box, right-aligned:
 // "─(143) Gate decision G-107 test declaration conditions ─". isDividerLine
 // refuses any line with letters in it (prose can never be an edge), so

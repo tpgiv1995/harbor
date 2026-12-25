@@ -148,14 +148,14 @@ function cgroupCpuUsec(keeperPid, {
 }
 
 // THE WINDOWS ANSWER TO THE SAME QUESTION (2026-08-20). `cgroupCpuUsec` reads
-// /proc, which does not exist on win32, so on Pat's actual machine every read
+// /proc, which does not exist on win32, so on the real machine every read
 // answered null, evaluate() honestly called every session busy, and dormancy
 // was INERT while the boot log said "dormancy on". The bill arrived all at
 // once: 27 claude runtimes plus ~190 private MCP node children held ~39GB of
 // an 87GB commit limit, the machine spent the day at the ceiling
 // (Resource-Exhaustion-Detector events at 09:41, 14:28 and 17:59), and CLI
 // processes died of failed allocations at the exact moment a turn started,
-// which Pat experienced as "messages get hung": the prompt reached the
+// which showed as hung messages: the prompt reached the
 // transcript and the process was dead before the reply.
 //
 // The per-session scope on Windows is the process TREE under the keeper: the
@@ -416,9 +416,9 @@ function transcriptTreeFresh({ projectDir, agentSession, freshMs, now }) {
   return false;
 }
 
-// A SESSION WAITING ON ITS OWN BACKGROUND WORK IS NOT IDLE (2026-10-24, Pat:
-// "astra takes fucking forever to run but its fine as long as the
-// orchestrator ... can stay alive and just handle it once its done").
+// A SESSION WAITING ON ITS OWN BACKGROUND WORK IS NOT IDLE (2026-10-24): a
+// long Astra run is fine as long as the orchestrator can stay alive and
+// handle it once it is done.
 //
 // At 07:58 CT the RFP Generator coordinator (agent session 0b441efc) was put
 // to sleep "idle for 70m with no cpu" while the Astra run it had launched as a
@@ -616,8 +616,8 @@ async function declaresIdle(file, tailBytes = 4096) {
   }
 }
 
-// A SESSION WAITING FOR PAT IS NOT AN IDLE SESSION, AND IT LOOKS EXACTLY LIKE
-// ONE (2026-08-09, adversarial review, then measured).
+// A SESSION WAITING ON A HUMAN IS NOT AN IDLE SESSION, AND IT LOOKS EXACTLY
+// LIKE ONE (2026-08-09, adversarial review, then measured).
 //
 // The two signals this file is built on, pty silence and flat CPU, have a
 // blind spot they share: a session parked on a permission prompt, an

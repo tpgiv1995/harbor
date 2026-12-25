@@ -108,9 +108,9 @@ test('the rail default width is one number, the width the worst meter row needs'
   assert.equal(RAIL_DEFAULT_WIDTH, 292);
 });
 
-// Pat, 2026-10-29, with six Claude plans and three codex plans: "remove all the
-// buttons in the side panel except for the claude plan buttons ... keep one 'o'
-// button for other ... via the modal". Every Claude plan launches directly and
+// 2026-10-29, with six Claude plans and three codex plans, the side panel was
+// cut to the Claude plan buttons plus one "O" button for the other plans, which
+// open in a modal. Every Claude plan launches directly and
 // every other plan folds into one Other entry (the plan picker's last row since
 // 2026-11-19).
 test('the rail launches Claude plans directly and folds every other plan into one Other entry', () => {
@@ -131,7 +131,7 @@ test('the rail launches Claude plans directly and folds every other plan into on
 
 // The split button's "+" starts the plan last picked in the plan picker, while
 // that plan is still a Claude plan; otherwise the default plan, otherwise the
-// first. Pat, 2026-11-19, at twelve Claude plans: "do like a 'picker'".
+// first. From 2026-11-19, at twelve Claude plans, the choice is a picker.
 test('the launch button starts the plan picked last, else the default, else the first', () => {
   const direct = [
     { id: 'personal', letter: 'P' },

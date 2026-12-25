@@ -35,7 +35,7 @@ const DATE_ROW_HEIGHT = 44;
 const RAIL_STORE_KEY = 'harbor-rail';
 const ARCHIVE_STORE_KEY = 'harbor-archived';
 // 292px, not the old 236px: the usage meters carry BOTH windows' reset instants
-// on one line now (Pat, 2026-07-27), and 236 fit neither. 284 is the measured
+// on one line now (2026-07-27), and 236 fit neither. 284 is the measured
 // width at which even the WORST case renders in full ("100% ↻11:45pm  100%
 // ↻12/31 12:30pm"), so no real value ever ellipsizes. The rail stays draggable,
 // and the meters degrade rather than clip if it is dragged narrow (see the
@@ -277,8 +277,8 @@ function MeterBar({ pct, reset, title, short = false, stale = false }) {
 // Claude profiles only (2026-09-28): these donuts read the Claude statusline
 // and OAuth usage, which a codex home does not have, so a codex profile's row
 // could only ever read "--". Codex, cursor and gemini plans live in the title-bar menu.
-// No heading (2026-11-09, Pat: "users know which is which and what they are
-// for"): the "Plans" title and the "5 hours" / "This week" column labels are
+// No heading (2026-11-09: people know which is which and what each is for):
+// the "Plans" title and the "5 hours" / "This week" column labels are
 // gone, so the first plan's row is the top of the pane. The left meter is the
 // 5-hour window and the right one the week; each tooltip still says which.
 // Every Claude plan's usage, read once for the rail: the meters below and the
@@ -629,9 +629,9 @@ export function Sidebar({ onOpenSession, onCloseSession, onNewSession, openSessi
 
   useEffect(() => {
     const onKey = (event) => {
-      // Ctrl+SHIFT+B, because plain Ctrl+B is bold in the composer (Pat,
-      // 2026-07-26: "change the rail ctrl+b to something obscure, ive never
-      // used it once"). The title-bar .rail-toggle-btn remains the discoverable
+      // Ctrl+SHIFT+B, because plain Ctrl+B is bold in the composer (2026-07-26:
+      // the rail's Ctrl+B was never used, so it moved somewhere obscure). The
+      // title-bar .rail-toggle-btn remains the discoverable
       // way in; this is the shortcut for it.
       if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
       if (event.key.toLowerCase() !== 'b') return;

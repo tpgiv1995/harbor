@@ -362,7 +362,7 @@ function setAppBadgeCount(count) {
   // the same overlay slot, so notify's count (0 the moment Harbor has focus)
   // wiped the blue/amber badge every few seconds. Filmed 2026-10-04: the
   // overlay applied, setBadgeCount(0) erased it, and only a fresh set brought
-  // it back. That wipe-and-resend cycle was the 2026-09-29 "blink"; once
+  // it back. That wipe-and-resend cycle was the 2026-09-29 blinking; once
   // repeats were deduped it became "no badge at all".
   if (process.platform === 'win32') return;
   try {
@@ -793,7 +793,7 @@ function appendPerfLine(payload) {
 // HARBOR_HEAP_SNAPSHOT_MB=<threshold>. It named the 2026-09-06 renderer OOM
 // (the useCallback closure-context chain, see renderer/use-callback.js), but a
 // heap snapshot is stop-the-world for the renderer: writing the 1745MB heap
-// took 40s and a 2.1GB file, and Pat saw it as "Harbor freezes up entirely",
+// took 40s and a 2.1GB file, and it looked like Harbor had frozen entirely,
 // twice in one afternoon (lifecycle.jsonl: heap-snapshot writing 19:58:35Z ->
 // written 19:59:15Z; the second at 21:09:46Z he killed after 22s). Never arm
 // it by default again. When armed, it disarms after firing so a busy renderer
@@ -1297,7 +1297,7 @@ function registerIpc() {
       // The question's own text and options come from the session's transcript,
       // where Claude recorded the AskUserQuestion in full. The pane can only
       // show what fits its viewport, and a clipped dialog left the card with no
-      // question at all (Pat, 2026-07-27).
+      // question at all (2026-07-27).
       //
       // Read from the FILE, not from the transcript provider's streamed
       // `pendingAsk`. That cache was the first shape of this fix and it failed
@@ -2038,9 +2038,9 @@ function createWindow() {
       // artifacts INSIDE the Artifacts view; without this flag a PDF frame
       // just downloads.
       plugins: true,
-      // A MINIMIZED HARBOR KEEPS ITS PICTURE (2026-10-31, Pat, from a screen
-      // recording: "every time i open harbor theres like a second or two delay
-      // where it opens like all black"). With throttling on, Chromium drops a
+      // A MINIMIZED HARBOR KEEPS ITS PICTURE (2026-10-31, from a screen
+      // recording: every restore showed a second or two of black first). With
+      // throttling on, Chromium drops a
       // minimized window's frame and redraws the whole stage on restore: 1.0 to
       // 1.3 s of bare background, logged as compositor-stall lines in
       // perf/renderer-stalls.jsonl while the renderer's JS sat idle. Off, the
@@ -2151,8 +2151,8 @@ function createWindow() {
     window.on('close', () => persistWindowState(window));
   }
 
-  // The floor under drag-and-drop (Pat, 2026-07-25: "I somehow lost a window in
-  // here and no clue which one it was"). Chromium's default for a file dropped
+  // The floor under drag-and-drop (2026-07-25: a window was lost and there was
+  // no telling which). Chromium's default for a file dropped
   // on a window is to NAVIGATE at it, which replaces the whole app with the
   // file and takes the rail, the stage and every open window with it. The
   // renderer preventDefaults every drop, but a single gap there used to cost a
@@ -2235,8 +2235,8 @@ function createWindow() {
     // A DEAD RENDERER MUST NOT LEAVE A WINDOWLESS PROCESS. Before this, the
     // main process simply carried on: no window, no recovery, and still
     // holding the single-instance lock, so clicking the launcher did nothing
-    // and the only way back was finding the pid (Pat, 2026-08-10, "my harbor
-    // app keeps closing unexpectedly"). Reload first, because that restores the
+    // and the only way back was finding the pid (2026-08-10, Harbor kept
+    // closing unexpectedly). Reload first, because that restores the
     // window without touching the daemon, the sessions or the drafts; give up
     // only on a genuine crash loop, and QUIT when giving up so the lock is
     // released and one click gets a working window.
@@ -2269,8 +2269,8 @@ function createWindow() {
   if (process.env.VITE_DEV_SERVER_URL) {
     window.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    // A LAUNCH THAT RACES A REBUILD MUST HEAL ITSELF (2026-08-29, "cant even
-    // open harbor, just a black screen"). Vite wipes and renames dist's hashed
+    // A LAUNCH THAT RACES A REBUILD MUST HEAL ITSELF (2026-08-29, Harbor
+    // opened to a black screen). Vite wipes and renames dist's hashed
     // assets, so a launch mid-build loads an index.html whose chunks are gone:
     // the page finishes loading, React never mounts, and the window shows the
     // body background forever, because the update ribbon needs a mounted

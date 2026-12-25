@@ -1,7 +1,7 @@
 'use strict';
 
-// /mcp + >_ drive (2026-10-24, Pat: "you cant do it in the harbor interface but
-// then if you toggle it back to the terminal then that doesnt work either").
+// /mcp + >_ drive (2026-10-24: it could not be done in the Harbor interface,
+// and toggling back to the terminal did not work either).
 //
 // A brand-new Claude session (no transcript yet) with the CLI's own /mcp list
 // open, then its window flips to the raw >_ terminal. Hidden Harbor on the

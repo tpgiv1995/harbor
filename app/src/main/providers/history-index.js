@@ -301,7 +301,7 @@ function createHistoryIndex(options = {}) {
   // call (~32ms: three history.jsonl parses plus session-env / file-history
   // listings, 12,871 entries in one of them), so 2,400 calls in 30 seconds
   // pinned the thread and every send waited minutes behind the queue
-  // (live-caught 2026-09-09, "harbor is CRAWLING today"). Both are now
+  // (live-caught 2026-09-09, all of Harbor very slow). Both are now
   // answered from memory until an input changes on disk: a file's size and
   // mtime, a directory's mtime (NTFS and POSIX both bump it on create/delete).
   function inputStamp(target) {

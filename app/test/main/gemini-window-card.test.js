@@ -1,8 +1,8 @@
 'use strict';
 
 // What a Gemini window's answer card shows for every real Antigravity screen (agy 1.5.14 captures in
-// test/fixtures/gemini-box and gemini-first-run). Gemini windows mount the card since 2026-11-24 (Pat: "you didn't
-// even bother to build out a harbor screen for gemini"), so this pins that the card appears exactly where agy waits
+// test/fixtures/gemini-box and gemini-first-run). Gemini windows mount the card since 2026-11-24, when Harbor had no
+// screen for Gemini at all, so this pins that the card appears exactly where agy waits
 // on the person, never over an idle, working or drafting pane, and that a poll never types anything.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -74,12 +74,12 @@ test('an idle, working, drafting or completing pane shows no card', async () => 
   }
 });
 
-// A NUMBERED LIST IN A REPLY IS NOT A QUESTION (Pat, 2026-11-25: "wtf? fix your shit for gemini"). While agy works,
+// A NUMBERED LIST IN A REPLY IS NOT A QUESTION (2026-11-25). While agy works,
 // its status row reads "esc to cancel", which Claude's menu reader takes for a question's footer, and a reply that
 // lists "1. Studio Command / 2. Liquid Slate / 3. Editorial Dock" became a card labelled "Claude is asking" with the
 // list as its options and "needs your answer" on the window, while Gemini was still working. agy's own questions
 // REPLACE its prompt box, so a drawn box means nothing is being asked. The fixture is agy's working screen (logo,
-// rules, box and status row as captured) around a reply shaped like the one on Pat's screen.
+// rules, box and status row as captured) around a reply shaped like the one on the live screen.
 test('a numbered list in a reply while agy works shows no card (old code: a "Claude is asking" card made of the list)', async () => {
   const { shown, sent } = await poll(box('working-numbered-reply'));
   assert.equal(shown, 'none');
@@ -89,8 +89,8 @@ test('a numbered list in a reply while agy works shows no card (old code: a "Cla
 // The answer panel is the floor for screens nothing recognises, and it is raised by a dialog's own words anywhere on
 // the screen ("Esc to close", "Enter to select"). A Gemini reply can say those words; over agy's drawn box they are
 // prose, never a dialog.
-// GEMINI'S BACKGROUND AGENTS DID NOT HIDE THE BOX FROM HARBOR UNTIL 2026-11-25 (Pat: "still getting like q&a interface
-// popping up", after the fix above was live). While subagents run, agy lists them UNDER its box ("  ● Agent(self: ...) ·
+// GEMINI'S BACKGROUND AGENTS DID NOT HIDE THE BOX FROM HARBOR UNTIL 2026-11-25 (a question card still popped up
+// after the fix above was live). While subagents run, agy lists them UNDER its box ("  ● Agent(self: ...) ·
 // Gemini 4 Neon  <activity> · 9m24s"), closed by a rule of its own, so the last two rules framed the agents and Harbor saw
 // no box: Claude's reader made the reply's "1. Batch 1 ... 4. Batch 4" list a "Gemini is asking" card, and a window whose
 // status read blocked showed the raw answer panel. The fixture is the working-numbered-reply screen with the agent panel

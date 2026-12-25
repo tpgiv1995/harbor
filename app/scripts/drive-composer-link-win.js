@@ -1,8 +1,8 @@
 'use strict';
 
-// Windows prod-drive for the composer's LINK editor (Pat, 2026-09-05: "i
-// clicked the hyperlink button on accident and it popped up the little link box
-// and now hitting the 'x' doesnt get rid of it"). Same posture as
+// Windows prod-drive for the composer's LINK editor (2026-09-05: a link
+// box opened by an accidental click on the hyperlink button could not be closed
+// with its 'x'). Same posture as
 // drive-composer-autoformat-win.js: an ISOLATED Harbor instance with tmp
 // userData and state, the real transcript corpus read-only, no daemon start,
 // and a window parked off the visible desktop without activating it.

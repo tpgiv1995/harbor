@@ -128,9 +128,9 @@ test('cursor file tools name their file, because path is file_path', () => {
 
 // Codex 0.147.0 stopped writing event_msg user_message/agent_message and moved
 // the conversation into event_msg item_completed (item.type UserMessage /
-// AgentMessage, text in content parts). Found 2026-08-08 when Pat's real
+// AgentMessage, text in content parts). Found 2026-08-08 when a real
 // 4.5MB review rollout parsed to 16 tool actions and ZERO text: the window
-// would have opened without his prompt or the verdict. The response_item
+// would have opened without the prompt or the verdict. The response_item
 // message lines are NOT the conversation: role developer and the first role
 // user carry injected scaffolding (skills instructions, AGENTS.md,
 // environment_context), and rendering them would bury the real prompt.
@@ -454,7 +454,7 @@ const REAL_TEXT_END_TURN = {
 };
 
 test('long assistant reports render whole; only pathological blocks clip, visibly', () => {
-  // Live-caught 2026-07-20 (Pat: "looks like your message got cut off"): a
+  // Live-caught 2026-07-20 (a report looked cut off): a
   // ~6k-char final report was silently amputated at 4,000 chars with a bare
   // ellipsis. Real prose must never clip; the perf guard applies only to
   // pathological blocks and must SAY it clipped.
@@ -475,7 +475,7 @@ test('long assistant reports render whole; only pathological blocks clip, visibl
 });
 
 test('a /model switch moves the header chip the instant the CLI confirms it', () => {
-  // Live-caught 2026-07-20 (Pat: "i cant change a session model like at all").
+  // Live-caught 2026-07-20 (a session's model seemed impossible to change).
   // A /model command writes NO assistant message; the CLI records it as two
   // user rows: <command-name>/model</command-name> and a <local-command-stdout>
   // "Set model to <NAME>" confirmation. header.model only ever read the last
@@ -603,7 +603,7 @@ test('a queued message is marked waiting until Claude takes it, and the header c
   assert.deepEqual(p.applyLine(queueOp('dequeue', undefined, '2026-11-02T03:02:02.000Z')), []);
 });
 
-// 2026-11-06, Pat: "20 queued? no way thats right?". Three faults, measured on
+// 2026-11-06, a queued count of 20 that could not be right. Three faults, measured on
 // 2,250 real transcripts (121 phantom entries in 40 sessions before, 1 after).
 const PEER_PIPE = 'from="uds:\\\\.\\pipe\\LOCAL\\cc-msg-0a29"';
 const relayed = (body, hop = true) => `<cross-session-message ${PEER_PIPE}${hop ? ' hop-chain="71eded9884b5"' : ''} from-name="lane-2d" from-mode="bypass">\n${body}\n</cross-session-message>`;
@@ -666,15 +666,15 @@ test('the record that opens the turn moves a wrong credit to the message Claude 
   assert.equal(q.header.queue, null);
 });
 
-test('a prompt Pat types settles whatever was listed before it, by timestamp not file order', () => {
+test('a typed prompt settles whatever was listed before it, by timestamp not file order', () => {
   const p = new TranscriptParser();
   // Queued before a restart; the dead process never wrote their pick-ups.
   p.applyLine(queueOp('enqueue', notice('bvhefez2r'), '2026-11-06T12:11:23.995Z'));
   p.applyLine(queueOp('enqueue', relayed('lost with the process'), '2026-11-06T12:11:24.009Z'));
   const lost = p.blocks.find((b) => b.kind === 'user');
-  // Arrived 72 ms after Pat typed, but written before his prompt.
+  // Arrived 72 ms after the typed message, but written before that prompt.
   p.applyLine(queueOp('enqueue', relayed('just after the prompt'), '2026-11-06T19:18:33.655Z'));
-  const changed = p.applyLine(userLine('the new console looks great', { timestamp: '2026-11-06T19:18:33.583Z', promptSource: 'typed', origin: { kind: 'human' } }));
+  const changed = p.applyLine(userLine('the blue banner looks right', { timestamp: '2026-11-06T19:18:33.583Z', promptSource: 'typed', origin: { kind: 'human' } }));
   assert.equal(lost.queueState, 'settled', 'no longer waiting, and no delivery is claimed');
   assert.ok(changed.includes(lost.key));
   assert.deepEqual(p.header.queue.from, { you: 0, peer: 1, task: 0 }, 'only the message that arrived after the prompt waits');
@@ -682,7 +682,7 @@ test('a prompt Pat types settles whatever was listed before it, by timestamp not
 
 test('a turn opened by another session or a background result owns the live clock and token count', () => {
   const p = new TranscriptParser();
-  p.applyLine(userLine('the new console looks great', { timestamp: '2026-11-06T19:18:46.526Z', promptSource: 'typed', turnPosition: { promptIndex: 6, turnIndex: 525 } }));
+  p.applyLine(userLine('the blue banner looks right', { timestamp: '2026-11-06T19:18:46.526Z', promptSource: 'typed', turnPosition: { promptIndex: 6, turnIndex: 525 } }));
   assert.equal(p.header.turn.startTs, '2026-11-06T19:18:46.526Z');
   p.applyLine(assistantLine([{ type: 'text', text: 'Noted.' }], { timestamp: '2026-11-06T19:18:50.000Z', usage: { input_tokens: 10, output_tokens: 84_000 } }));
   assert.equal(p.header.turn.outputTokens, 84_000);
@@ -707,21 +707,21 @@ test('a turn opened by another session or a background result owns the live cloc
 
 test('a text-only message sent while Claude is busy (enqueue, empty queued_command) renders', () => {
   const p = new TranscriptParser();
-  p.applyLine(enqueueLine('i dont mind you using my real chrome'));
+  p.applyLine(enqueueLine('keep the left panel open while i eat'));
   p.applyLine(queuedCommandLine([])); // text-only queued messages carry an empty prompt
   assert.equal(p.blocks.length, 1);
   assert.equal(p.blocks[0].kind, 'user');
-  assert.equal(p.blocks[0].text, 'i dont mind you using my real chrome');
+  assert.equal(p.blocks[0].text, 'keep the left panel open while i eat');
   assert.equal(p.blocks[0].queued, true);
   assert.equal(p.blocks[0].images, undefined);
 });
 
 test('an image message while busy renders once with its image attached (no dup text)', () => {
   const p = new TranscriptParser();
-  p.applyLine(enqueueLine('[Image #6] not a fan of the chip'));
-  p.applyLine(queuedCommandLine([{ type: 'text', text: '[Image #6] not a fan of the chip' }, imagePart()]));
+  p.applyLine(enqueueLine('[Image #6] the badge looks small'));
+  p.applyLine(queuedCommandLine([{ type: 'text', text: '[Image #6] the badge looks small' }, imagePart()]));
   assert.equal(p.blocks.length, 1, 'one block, not duplicated');
-  assert.equal(p.blocks[0].text, '[Image #6] not a fan of the chip');
+  assert.equal(p.blocks[0].text, '[Image #6] the badge looks small');
   assert.equal(p.blocks[0].queued, true);
   assert.deepEqual(p.blocks[0].images, [TINY_PNG_REF]);
 });
@@ -743,7 +743,7 @@ test('trim never drops user turns to keep images or tool blocks', () => {
 
 const peerMessage = (from, body) => `<cross-session-message from="uds:\\\\.\\pipe\\LOCAL\\cc-msg-${from}" from-name="${from}" from-mode="bypass">\n${body}\n</cross-session-message>`;
 
-test('a queued cross-session message renders flagged as a peer message; Pat\'s own queued text is not', () => {
+test('a queued cross-session message renders flagged as a peer message; the user\'s own queued text is not', () => {
   const p = new TranscriptParser();
   p.applyLine(enqueueLine(peerMessage('cdt-app-80', 'grade landed')));
   p.applyLine(enqueueLine('keep going'));
@@ -784,11 +784,11 @@ test('peer messages past the cap never evict every agent row (2026-10-22 lead wi
   assert.ok(agentRows.length >= MAX_BLOCKS / 2 - 1, `agent rows kept their share (${agentRows.length})`);
   assert.ok(peerRows.length >= MAX_BLOCKS / 2 - 1, `peer rows kept their share (${peerRows.length})`);
   assert.equal(p.blocks.at(-1).text, `ruling ${MAX_BLOCKS + 59}`, 'the newest agent row is on screen');
-  assert.ok(p.blocks.some((b) => b.kind === 'user' && !b.peer && b.text === 'run the window'), 'Pat\'s own turn is still protected');
+  assert.ok(p.blocks.some((b) => b.kind === 'user' && !b.peer && b.text === 'run the window'), 'the user\'s own turn is still protected');
 });
 
-test('a window full of Pat\'s prompts and tool pictures still shows every new reply (2026-11-06 frozen window)', () => {
-  // The live shape: a cdt-app lead that read PDF page renders and took Pat's
+test('a window full of the user\'s prompts and tool pictures still shows every new reply (2026-11-06 frozen window)', () => {
+  // The live shape: a cdt-app lead that read PDF page renders and took typed
   // prompts all night. Prompts and pictures are both protected tiers; once they
   // held all 240 slots, each new agent row was evicted by its own push and the
   // window froze on an old picture while the terminal kept going.
@@ -814,7 +814,7 @@ test('the newest half of the window is a plain time slice, whatever the older ha
   const recent = p.blocks.slice(-MAX_BLOCKS / 2).map((b) => b.text);
   const expected = Array.from({ length: MAX_BLOCKS / 2 }, (_, i) => `reply ${MAX_BLOCKS / 2 + i}`);
   assert.deepEqual(recent, expected, 'the newest 120 rows are exactly the newest 120 replies');
-  assert.ok(p.blocks.slice(0, MAX_BLOCKS / 2).every((b) => b.kind === 'user'), 'the older half kept Pat\'s prompts');
+  assert.ok(p.blocks.slice(0, MAX_BLOCKS / 2).every((b) => b.kind === 'user'), 'the older half kept the user\'s prompts');
 });
 
 test('images stay as long as the conversation around them: no separate 32-image cap (2026-11-05)', () => {
@@ -995,7 +995,7 @@ test('stale in-flight turn stays working while its beacon owner is alive', async
   assert.equal(updates.at(-1).header.processAlive, false);
 });
 
-// 2026-08-21: Pat sent into a session idle for 41 minutes; the CLI wrote his
+// 2026-08-21: a send went into a session idle for 41 minutes; the CLI wrote the
 // message to the transcript instantly, and for the 36 seconds the model spent
 // reading a ~470k-token context before its first token the window said
 // "ready". On win32 the exact cmdline check is unavailable, liveness fell to
@@ -1012,7 +1012,7 @@ test('a fresh transcript write is itself life: a stale beacon cannot mark a mid-
   const sessionId = 'stale-beacon-fresh-write';
   await fsp.mkdir(contextDir);
   await fsp.mkdir(beaconDir, { recursive: true });
-  writeLines(file, [userLine('whats the ICS link?')], 'w');
+  writeLines(file, [userLine('whats the wiki url?')], 'w');
   const beaconFile = path.join(beaconDir, `${sessionId}.json`);
   await fsp.writeFile(beaconFile, '{}');
   const staleBeacon = new Date(Date.now() - 41 * 60_000);
@@ -1075,7 +1075,7 @@ test('in-flight turn with no beacon keeps the 180 second recency fallback', () =
 
 // The cache chip's facts, captured from the assistant records' own usage:
 // the API writes which TTL each cache write used (cache_creation's
-// ephemeral_1h/5m breakdown, real bytes verified against Pat's transcript
+// ephemeral_1h/5m breakdown, real bytes verified against a real transcript
 // 2026-08-21), and every record with cache activity marks the cache
 // touched. Nothing here is guessed: no cache fields, no facts, no chip.
 test('cache facts ride the header from the session\'s own usage records', () => {
@@ -1183,7 +1183,7 @@ test('action mapping covers the everyday tools', () => {
 // On Windows the PowerShell tool is a shell command exactly like Bash, and the
 // CLI's own screen counts both as "shell commands". Unmapped, it fell to the
 // generic tool row, so a turn with one of each read "Ran 1 command, ran 1 tool"
-// (Pat, 2026-10-24, comparing a window with its >_ view).
+// (2026-10-24, comparing a window with its >_ view).
 test('a PowerShell call is a command row, like Bash', () => {
   const ps = actionForToolUse({ name: 'PowerShell', input: { command: 'Get-Process node', description: 'List node' } });
   assert.equal(ps.verb, 'Ran');
@@ -1263,10 +1263,10 @@ test('userTextFor strips reminders but keeps the human text around them', () => 
   assert.equal(userTextFor('[Request interrupted by user]').text, 'Interrupted');
 });
 
-// 2026-09-20 (Pat, with a screenshot of his own bubble: "wtf is that 'pasted content id'?"):
+// 2026-09-20 (a user's own bubble showed a 'pasted content id'):
 // Claude Code 2.1.27x records a large paste as <pasted_content id="9d3b"> ... </pasted_content
 // id="9d3b"> in the transcript, and the CLOSING tag carries the id too. Harbor sends every
-// message as a bracketed paste, so his own words came back wearing the CLI's wrapper.
+// message as a bracketed paste, so typed words came back wearing the CLI's wrapper.
 test('userTextFor shows what the human pasted, never the CLI paste wrapper around it', () => {
   const raw = '[Image #1]\n\n<pasted_content id="9d3b">\nfirst paragraph\n\nsecond paragraph\n</pasted_content id="9d3b">\n';
   assert.equal(userTextFor(raw).text, '[Image #1]\n\nfirst paragraph\n\nsecond paragraph');
@@ -1397,8 +1397,8 @@ test('overlapping opens share one entry, and two closes leave no watcher behind'
   await fsp.rm(dir, { recursive: true, force: true });
 });
 
-// 2026-09-05, "harbor will crash / restart and nothing will load... i have to
-// close it and reopen it". A memory-pressure renderer crash reloads the window;
+// 2026-09-05: after a crash or restart nothing loaded until the app was closed
+// and reopened. A memory-pressure renderer crash reloads the window;
 // index.js drops main's stranded transcript refcounts so the restored page can
 // re-open fresh. That drop was closeAll(), whose `closed` latch is for real
 // SHUTDOWN — it silences every future emit — so the reloaded renderer's
@@ -1722,7 +1722,7 @@ test('provider: tee file used_percentage overrides parser contextPct when fresh'
 });
 
 test('provider: recent tee beats a transcript that streams past it mid-turn', async (t) => {
-  // Live-caught 2026-07-20 (Pat: "fake context # showing for various windows"):
+  // Live-caught 2026-07-20 (several windows showed a wrong context percentage):
   // an actively WORKING session writes its transcript every few seconds while
   // the statusline tee only refreshes on statusline re-renders, so the
   // "transcript grew past the tee" staleness rule voided the tee for every
@@ -2028,9 +2028,9 @@ test('CLI warning system events render as visible notes, never silently vanish',
 // question card. It does not any more, and the tests for it moved with the
 // behaviour to test/main/pending-ask.test.js: a value derived from this tail is
 // only as current as the last read that landed, which is exactly how the card
-// failed Pat on 2026-07-27. The card reads the transcript FILE on demand now.
+// failed on 2026-07-27. The card reads the transcript FILE on demand now.
 
-// Live-caught twice on 2026-07-28, and it is why two of Pat's new sessions
+// Live-caught twice on 2026-07-28, and it is why two new sessions
 // rendered nothing: findProviderTranscript handled cursor and codex and let
 // CLAUDE fall straight through to `return null`. The only way a claude window
 // ever found its transcript was `meta.path` from the harbor index, so a session
@@ -2074,11 +2074,11 @@ test('a session with no transcript on disk is still honestly null', async () => 
   );
 });
 
-// Pat, 2026-08-13: "my first messages in each session are getting lost."
-// Reproduced as it actually happens: he opens a session by pasting screenshots,
+// 2026-08-13: the first message of each session was getting lost.
+// Reproduced as it actually happens: a session is opened by pasting screenshots,
 // a pasted image rides in the JSONL as base64, and the resulting FIRST user
 // line is bigger than the whole MAX_INITIAL_BYTES window the tile parses. On
-// the real transcript he reported, that line was 1,109,121 bytes against a
+// the reported transcript, that line was 1,109,121 bytes against a
 // 1,048,576-byte window, so it fit in neither direction: too big for the tail,
 // and cut in half by the prefix image scan, whose JSON.parse then threw.
 test('the opening prompt survives being larger than the whole parse window', async (t) => {
@@ -2150,7 +2150,7 @@ test('between-tool progress notes in thinking blocks render; empty reasoning nev
   // Opus 5.5 / Sonnet 5.5 return the short notes they write between tool
   // calls as thinking blocks WITH text, while real reasoning comes back as a
   // thinking block with EMPTY text. Harbor hid every thinking block, so long
-  // turns looked silent (Pat, 2026-09-28). Two-sided: the note shows as a
+  // turns looked silent (2026-09-28). Two-sided: the note shows as a
   // progress block, the empty reasoning block produces nothing, and neither
   // becomes an assistant reply.
   const p = new TranscriptParser();
@@ -2165,7 +2165,7 @@ test('between-tool progress notes in thinking blocks render; empty reasoning nev
   assert.equal(p.blocks.filter((b) => b.kind === 'assistant').length, 0, 'a progress note is not a reply');
 });
 
-// 2026-11-01, Pat: "in harbor view it looks like shit is just stuck". A
+// 2026-11-01: in Harbor's view a working window looked stuck. A
 // sub-agent writes its own transcript under <session>/subagents/, so the
 // window's Delegated row stayed static for the whole run while the terminal
 // drew its tool calls. The row now carries { running, tools, now }.
@@ -2430,13 +2430,13 @@ test('an open that waits on another slow open reports the wait', async () => {
   }
 });
 
-// 2026-11-02, Pat: "now cant even see images?". A message queued mid-turn is
+// 2026-11-02, images could not be seen. A message queued mid-turn is
 // drawn from its enqueue; its picture arrives minutes later on the queued_command
 // Claude writes when it absorbs the message. That bubble must be reported
 // changed, or the window keeps the text-only version it drew first.
 test('a queued bubble that gets its picture later is reported changed', () => {
   const p = new TranscriptParser('claude');
-  const text = '[Image #8] i dont have a way to send messages now that are queued';
+  const text = '[Image #8] the queue label still shows after the reply has landed';
   p.applyLine({ type: 'queue-operation', operation: 'enqueue', timestamp: TS, content: text });
   const bubble = p.blocks.find((b) => b.kind === 'user');
   assert.ok(bubble && !bubble.images);
@@ -2449,10 +2449,10 @@ test('a queued bubble that gets its picture later is reported changed', () => {
   assert.ok(changed.includes(bubble.key), 'the window is told to redraw the bubble with its picture');
 });
 
-// 2026-11-02, Pat: "i'd like all agent-to-agent messages between sessions to look
-// consistent". A message another session TYPED (C:\tools\harbor-peek\type.cjs,
+// 2026-11-02: agent-to-agent messages between sessions should all look
+// the same. A message another session TYPED (C:\tools\harbor-peek\type.cjs,
 // the only path across plans and between Claude and Codex) opens with
-// "[from: <sender>]"; it is drawn as a message from that session, not Pat's.
+// "[from: <sender>]"; it is drawn as a message from that session, not the user's.
 test('a typed message that names its sender is a peer message in Claude, Claude\'s queue, and Codex', () => {
   const claude = new TranscriptParser('claude');
   claude.applyLine({ type: 'user', timestamp: TS, message: { role: 'user', content: '[from: Fable] Land DX1 after the glass push.' } });

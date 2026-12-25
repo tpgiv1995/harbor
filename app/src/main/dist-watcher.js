@@ -16,9 +16,9 @@ const crypto = require('node:crypto');
 // gone means builds stopped, not a reason to spin forever.
 //
 // A SIGNAL IS NOT A BUILD (2026-08-20). On Windows the watcher fired without
-// any build: ever since the Legion migration, Pat's restart ribbon reappeared
-// once after every update restart ("it takes two restarts to stick"), and a
-// spy watcher on dist/ proved his restarts generated ZERO filesystem events;
+// any build: ever since the Legion migration, the restart ribbon reappeared
+// once after every update restart (it took two restarts to stick), and a spy
+// watcher on dist/ proved those restarts generated ZERO filesystem events;
 // the announce came from the watcher's own churn paths (the boot-time arm and
 // error path on a tree Defender and the indexer were still chewing), which
 // Linux never exercised. So the announcement is CONTENT-AWARE now: a

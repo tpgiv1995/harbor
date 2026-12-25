@@ -2,8 +2,8 @@
 
 // The answer sheet: the question card's whole model, pure and unit-tested.
 //
-// Rebuilt 2026-09-03 after Pat's "Q&A interface busted ... clunky from the
-// start". The old card was a remote control for the pty: every arrow was a
+// Rebuilt 2026-09-03 after Pat reported the question card broken, and awkward
+// since its first version. The old card was a remote control for the pty: every arrow was a
 // keystroke into the pane followed by a 700ms poll, question 2 of a batch was
 // reachable only through Previous/Next buttons, and the card only ever showed
 // the ONE question the pane happened to be drawing. The sheet lays the whole
@@ -280,7 +280,7 @@ function findContinuedQuestion(oldSheet, newSheet, newQ, newIndex) {
 // state untouched, so a dialog blinking out of the parse for one tick never
 // costs the user their typing. This REPLACES the old hard reset, which wiped
 // every draft and pick on any identity change (live-caught 2026-09-04, Pat: a
-// free-form answer "literally deleted what i had out of nowhere").
+// half-typed answer disappeared for no visible reason).
 function resync(oldState, oldSheet, newSheet) {
   if (!newSheet) return oldState;
   const base = initialState(newSheet);

@@ -370,8 +370,8 @@ function autoFormatApplies(root, verdict, line) {
 
 // Every line inside a quote is a div, so Enter splits a LINE and stays in the
 // quote. Given bare inline content in a blockquote, Chromium's Enter splits
-// the BLOCKQUOTE into two, which is the "two quotes with a gap" Pat kept
-// hitting, and formatBlock('<div>') inside one only nests a div, which is why
+// the BLOCKQUOTE into two, which is how two quotes with a gap kept appearing,
+// and formatBlock('<div>') inside one only nests a div, which is why
 // the old button could never turn a quote off (2026-09-03).
 function normalizeQuoteLines(quote) {
   let line = null;
@@ -817,9 +817,8 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
   }), []);
 
   // FOCUS NOBODY MOVED COMES BACK (2026-11-04, two rounds the same night).
-  // Round 1, Pat: "as i'll be typing in the text input box something will
-  // happen that will like 'click me out' of it and i cant type anymore. seems
-  // like its something loading or like a turn finishing". The box is editable
+  // Round 1: while typing, something, perhaps a load or a turn finishing,
+  // took focus out of the box and typing stopped. The box is editable
   // only while the command bar says it can type, and that flips off for an
   // instant whenever the selected session is missing from one model publish,
   // the pane reads as controlled by another client, and so on.
@@ -827,8 +826,8 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
   // <body>, and nothing gave it back. So a blur caused by the lock keeps the
   // caret, and when the box is editable again with nothing else focused, focus
   // and caret come back (the layout effect below).
-  // Round 2, after round 1 shipped: "you said you fixed it yet keeps
-  // happening. just happened while typing this", and the log held NO row:
+  // Round 2: it kept happening after round 1 shipped, while typing, and the
+  // log held NO row:
   // round 1 logged a loss only when no key had been pressed for 400 ms (so
   // never while typing) and ignored any loss to another element. Now every
   // loss of focus is sorted by what the USER did:
@@ -1139,7 +1138,7 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
     if (!MODIFIER_KEYS.has(event.key)) autoFormatRef.current = null;
 
     // "- ", "1. ", "I. ", "a. ", "> " at the start of a line become the
-    // structure they name (Pat, 2026-09-03). The verdict is pure and tested;
+    // structure they name (2026-09-03). The verdict is pure and tested;
     // this only supplies the line text and applies the result.
     // isComposing guards an IME: a Space that commits a composition must stay
     // the IME's, never trigger auto-format (2026-09-03).
@@ -1173,7 +1172,7 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
     });
 
     if (verdict === 'submit' && submitOnEnter) {
-      // Pat order, 2026-08-22: Enter submits outside lists, but inside a list
+      // 2026-08-22: Enter submits outside lists, but inside a list
       // native Chromium Enter continues or exits the list instead of sending.
       event.preventDefault();
       onSubmit?.();
@@ -1256,8 +1255,8 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
     // A contenteditable left alone accepts whatever HTML the source put on the
     // clipboard, foreign styling and all, so the paste is always ours. Until
     // 2026-11-21 that meant PLAIN TEXT only, and a Teams list arrived as bare
-    // paragraphs with its bullets, nesting and bold gone (Pat: "less of a pain
-    // in the ass to copy and paste data in and out of harbor"). Now the HTML
+    // paragraphs with its bullets, nesting and bold gone (copying data in and
+    // out had to be easy). Now the HTML
     // flavor is read into the composer's own node spec (paste-html.cjs:
     // lists, nesting, marks, links, headings, quotes, code; no attribute but a
     // safe href, no style, no foreign element), built with buildNodes, and
@@ -1333,8 +1332,9 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
 
       {/* The link editor is its OWN row under the toolbar, not wedged among the
           buttons: there it sat right beside the clear-formatting X, which is
-          what Pat kept clicking to dismiss it (2026-09-05). Its own × leaves no
-          doubt which control closes it. The row appears only while linking. */}
+          what kept being clicked to dismiss it (2026-09-05). Its own × leaves
+          no doubt which control closes it. The row appears only while
+          linking. */}
       {formatOpen && linkOpen ? (
         <div className="compose-link-field">
           <input

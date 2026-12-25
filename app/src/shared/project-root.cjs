@@ -1,12 +1,12 @@
 'use strict';
 
-// EVERY FOLDER BELONGS TO ITS MAIN PARENT PROJECT (Pat, 2026-10-06, on the
-// phone: "I have a ton of like sub-projects listed here... I'd like it ideally
-// to stay grouped by main parent project", with the side panel showing rows
+// EVERY FOLDER BELONGS TO ITS MAIN PARENT PROJECT (2026-10-06: the phone
+// listed a great many sub-projects, which should stay grouped by main parent
+// project, with the side panel showing rows
 // like <PROJECT>/BUILD/VIDEO/_NAMING beside <PROJECT> itself).
 // project-label.cjs names a folder by its whole path under the dev root, so
 // each sub-folder a session ever ran in became a project of its own: 434
-// distinct folders on his machine, and the new-session list had to be scrolled
+// distinct folders on one machine, and the new-session list had to be scrolled
 // end to end to find a project that had gone quiet for a few days.
 //
 // The rule, pure string work so the phone can run it on folder paths alone:

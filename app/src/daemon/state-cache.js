@@ -1,8 +1,8 @@
 'use strict';
 
-// A SESSION RECORD IS READ WHEN IT CHANGES, NOT ON EVERY REQUEST (2026-10-20,
-// Pat: "computer is dragging ass ... that message has been sending for over a
-// minute", after restarting Harbor five times that day just to get a send in).
+// A SESSION RECORD IS READ WHEN IT CHANGES, NOT ON EVERY REQUEST (2026-10-20:
+// the computer crawled and one message sat sending for over a minute, after
+// restarting Harbor five times that day just to get a send in).
 //
 // Every keeper-bound verb (screen, input, resize, process, terminate, annotate)
 // opened and read its session's state file only to learn the keeper's pipe

@@ -1,4 +1,4 @@
-// Live proof for "wtf? fix your shit for gemini" (2026-11-25): a Gemini window showed a "Claude is asking" card built
+// Live proof for the fake Gemini question card (2026-11-25): a Gemini window showed a "Claude is asking" card built
 // from a numbered list in Gemini's reply, with "needs your answer", while Gemini was still working. The REAL agy 1.5.14
 // in a ConPTY (scratch profile, Hydrogen low, windowless node-pty, no daemon, no window). Turn 1 replies with a
 // numbered list; turn 2 keeps agy working; during turn 2 the window's card poll (getMenu) runs with the pre-fix module

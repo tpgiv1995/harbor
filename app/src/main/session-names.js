@@ -1,8 +1,7 @@
 'use strict';
 
-// CUSTOM SESSION NAMES (2026-11-15, Pat: "can you add a feature that lets me
-// rename session/chat names in harbor? like a little pencil icon where i could
-// type in a custom title").
+// CUSTOM SESSION NAMES (2026-11-15): rename a session in Harbor through a
+// pencil icon that takes a custom title.
 //
 // A name is Harbor's own record, kept beside config.json, and never written
 // into the session: Claude Code's `/rename` would have to be TYPED into a live

@@ -82,7 +82,7 @@ test('parseMenu returns null for a normal composer (no menu footer)', () => {
 });
 
 // Real shape captured 2026-07-20 from the live pane of session 0cbdeeb7 (the
-// send Pat could not deliver): a PreToolUse hook confirmation. Its footer is
+// send that could not be delivered): a PreToolUse hook confirmation. Its footer is
 // "Esc to cancel · Tab to amend · ctrl+e to explain", NOT the select-menu
 // "Enter to select … navigate" footer, which is exactly why the first Q/A
 // implementation never rendered it and the window was a dead end.
@@ -169,7 +169,7 @@ test('parseMenu still parses a dialog with a queued message echoed below it', ()
   // Live-caught 2026-07-20 (third real shape): a message sent while the
   // session is blocked renders as a queued echo BELOW the dialog footer. A
   // trailing-line count guard read that as a stale frame and refused to
-  // parse, so the card vanished exactly when Pat had already tried to talk
+  // parse, so the card vanished exactly when the user had already tried to talk
   // to the session. Only composer chrome below the footer means ghost.
   const menu = parseMenu([
     ' Hook PreToolUse:Bash requires confirmation for',
@@ -185,9 +185,9 @@ test('parseMenu still parses a dialog with a queued message echoed below it', ()
     '',
     ' Esc to cancel · Tab to amend · ctrl+e to explain',
     '',
-    '  ❯ [Image #3] can you tell me which openAI key',
-    '    we are using here so i can adjust billing',
-    '    to ensure it auto-tops off moving forward?',
+    '  ❯ [Image #3] can you show me where the report',
+    '    totals come from so i can check the maths',
+    '    and make sure they stay right from now on?',
   ].join('\n'));
   assert.ok(menu, 'queued-echo trailing lines must not void the live dialog');
   assert.deepEqual(menu.options.map((o) => [o.index, o.label]), [[1, 'Yes'], [2, 'No']]);
@@ -302,7 +302,7 @@ test('parseMenu marks an unclipped menu clipped:false', () => {
 
 // Real shape live-caught 2026-07-26 from pane w5:p1 (the prose is neutralised;
 // the wrap points and lengths are the captured ones, "Add
-// customisable date range"), the screen Pat screenshotted: a BATCHED
+// customisable date range"), from a screenshot: a BATCHED
 // AskUserQuestion. It has a tab strip for three questions, a wrapped option
 // label, a "(Recommended)" marker, and, because the pane is wide enough, the
 // selected option's description in a boxed SECOND COLUMN to the right of the
@@ -475,9 +475,9 @@ test('the one-tab strip of a single-question dialog stays out of the question', 
 
 // GROUND TRUTH, captured from a real Claude Code AskUserQuestion on 2026-08-09
 // by driving one in an isolated pty (fixtures alongside). The CLI's footer had
-// moved and Harbor was still matching the old wording, which is why Pat had no
-// way to reach question 2 of a batch: "ability to switch to previous / next
-// questions with arrow keys ... it completely is busted".
+// moved and Harbor was still matching the old wording, which is why there was no
+// way to reach question 2 of a batch: the arrow keys did not switch between
+// questions.
 const realAsk = (name) => fs.readFileSync(
   path.join(__dirname, '../fixtures/askuserquestion', name),
   'utf8',
@@ -582,11 +582,11 @@ test('one answered tab and two open ones parse as three tabs, the answered one m
 });
 
 test('the review screen with a message queued under it is still the review screen', () => {
-  // The shape self-captured on 2026-09-01: Pat typed while the batch sat on
+  // The shape self-captured on 2026-09-01: text was typed while the batch sat on
   // "Ready to submit your answers?", the CLI echoed it under the options, and
   // the footerless review parsed as unrecognized.
   const review = fixture('askuserquestion/real-batch-review-2.1.258.txt').replace(/\s+$/, '');
-  const withEcho = `${review}\n  ❯ [Image #1] also the header looks off on the second page, fix that after\n    this lands\n`;
+  const withEcho = `${review}\n  ❯ [Image #1] also the footer sits low on the third sheet, sort that after\n    this lands\n`;
   const menu = parseMenu(withEcho);
   assert.ok(menu, 'the review screen must parse with the echo below it');
   assert.deepEqual(menu.options.map((o) => o.label), ['Submit answers', 'Cancel']);
@@ -631,7 +631,7 @@ test('a stale review above a working turn is not a dialog, even with a queued ec
   assert.equal(parseMenu(withProse), null, 'prose at the margin under the echo means the review is history');
 });
 
-// Claude Code 2.1.303's cache warning after /effort (Pat, 2026-10-21): no
+// Claude Code 2.1.303's cache warning after /effort (2026-10-21): no
 // footer, a "▔" top edge, and an explanation the 120-column pane wraps at a
 // different word in each capture. It fell to the raw-screen panel as an
 // "unrecognized prompt"; it is a plain two-choice question.

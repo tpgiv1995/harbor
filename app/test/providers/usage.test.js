@@ -384,7 +384,7 @@ test('fetchOauthUsage hands back the provider\'s Retry-After on a 429 (seconds, 
   assert.equal((await read('817')).retryAfterMs, 817_000);
   assert.equal(parseRetryAfter('Mon, 23 Nov 2026 18:53:00 GMT', Date.parse('2026-11-23T17:53:00.000Z')), 3_600_000);
   assert.equal((await read(null)).retryAfterMs, DEFAULT_RETRY_AFTER_MS);
-  // A long Retry-After is kept only up to the cap (Work, 2026-11-23: told
+  // A long Retry-After is kept only up to the cap (2026-11-23: one plan was told
   // 3600 s at 19:10Z, answering 200 at 19:52Z while the rail sat on "94%+").
   assert.equal(MAX_RETRY_AFTER_MS, 15 * 60 * 1000);
   assert.equal((await read('3600')).retryAfterMs, MAX_RETRY_AFTER_MS);
@@ -397,8 +397,8 @@ test('fetchOauthUsage hands back the provider\'s Retry-After on a 429 (seconds, 
 
 // ---- 2026-11-23, the same afternoon: the stale marks above were honest but not
 // the fix. Nine idle plans showed "N%+" because their ACCESS token had lapsed
-// (the login was fine), and Harbor never refreshes a token. Pat: "this happens
-// when we havent used one of them in a few days but the credentials are good".
+// (the login was fine), and Harbor never refreshes a token. It happens when a
+// plan has not been used for a few days though its credentials are good.
 // The provider now asks the Claude CLI to renew it (`claude -p /usage`, a local
 // command, no model call) and reads the live number right after.
 
@@ -594,7 +594,7 @@ test('every usage read carries the plan\'s login, and a new sign-in shows within
   const before = await provider.getUsage('planc');
   assert.equal(before.login.ended, true);
   assert.equal(typeof before.weeklyPct, 'number', 'the usage fields are untouched; the surfaces decide what to draw');
-  // Pat signs in again: the file changes, and the cached read gives way within the minute.
+  // A new sign-in: the file changes, and the cached read gives way within the minute.
   files.set(path.join('/planc', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: Date.parse('2026-12-20T11:30:00Z'), refreshTokenExpiresAt: Date.parse('2027-01-17T03:31:00Z') } }));
   advance(30 * 1000);
   assert.equal((await provider.getUsage('planc')).login.ended, true, 'read again inside the minute');

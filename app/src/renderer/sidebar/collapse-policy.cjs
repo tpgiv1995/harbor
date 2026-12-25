@@ -30,7 +30,7 @@
  * so no future edit can quietly reconnect it, and the suite passes
  * `timeFilterActive: true` anyway to assert exactly that.
  *
- * Reported by Pat 2026-08-08: "projects are not collapsing in side panel".
+ * Reported 2026-08-08: projects in the side panel did not collapse.
  */
 function collapseForView({
   collapsedProjects = new Set(),
@@ -57,8 +57,7 @@ function collapseForView({
  * by a time chip or the project filter keeps whatever collapse the user gave
  * it, because expanding what you cannot see is not what the button offered.
  *
- * Ask: Pat, 2026-08-25, "collapse all / expand all button at top of left side
- * panel".
+ * Added 2026-08-25, at the top of the left side panel.
  */
 function planCollapseAll({
   projects = [],

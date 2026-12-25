@@ -36,9 +36,9 @@ test('missing or nonsense facts mean no chip, never a guessed one', () => {
 });
 
 test('the chip text is a bare minutes-left countdown while warm and cold when expired', () => {
-  // Label history, both corrections Pat's: "cache 17m" failed its first real
+  // Label history, two corrections: "cache 17m" failed its first real
   // read (left, or 17 minutes old?), and the disambiguated "cache 17m left"
-  // was too much text for a chip he now understands. The label is the bare
+  // was too much text for a chip once understood. The label is the bare
   // countdown; the tooltip owns the explanation.
   const now = 1_000_000_000;
   const warm = describeCacheFreshness(cacheFreshness({ touchedMs: now - 13 * 60_000, ttlMs: 60 * 60_000, now }));

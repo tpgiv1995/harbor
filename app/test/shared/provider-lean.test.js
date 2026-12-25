@@ -65,8 +65,8 @@ test('Lean OpenAI sends general work, writing included, to GPT but keeps Claude-
   assert.equal(leanRoute('lean-openai', 'review', ROOMY).reason, 'A different model catches mistakes the author misses.');
 });
 
-// Pat, 2026-10-18: Balanced means "work should go where it is best done (visual
-// / image stuff goes to gpt, pretty much all else goes to claude)". The
+// Pat, 2026-10-18: Balanced sends work where it is best done, images to GPT and
+// nearly everything else to Claude. The
 // 2026-10-05 rule that sent large general jobs to a GPT seat with room was
 // temporary, and it is gone: a roomy seat no longer pulls general work off Claude.
 test('Balanced sends each kind where it is best done and keeps general work on Claude, large or not', () => {

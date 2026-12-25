@@ -6,14 +6,13 @@
 // symptom was a session he did not ask for:
 //
 //   2026-07-20: gated on a live drivable pane, so changing the model of a
-//   session running in an outside terminal launched a new one ("the only route
-//   is to create a new session"). Fixed by routing the switch through
+//   session running in an outside terminal launched a new one, and
+//   there was no other way to do it. Fixed by routing the switch through
 //   adopt/resume instead of narrowing the question.
 //
 //   2026-08-02: gated on the id not being provisional, so changing the model of
 //   a session started SECONDS AGO launched another one, in the same project,
-//   with its own window ("it created a whole new window/session instead of what
-//   it should do which is just update the current one").
+//   with its own window, instead of updating the current one.
 //
 // A `pane:<id>` window is not "no session": Claude Code writes no transcript
 // until the first message, so a brand-new session HAS no id of its own yet and

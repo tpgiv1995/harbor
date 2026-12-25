@@ -5,8 +5,8 @@
 // evidence as its answer card.
 //
 // EVERY such dialog counts, not only the model-switch one this store first
-// carried (2026-10-14, Pat: "i had my mahjong session sitting on a request to
-// me for a while and didnt see it because its been showing like a blue 5").
+// carried (2026-10-14: a session sat on a request for a while unseen, behind
+// a blue badge showing 5).
 // A permission prompt the hook lane hands back to the CLI (a guard ask, a
 // simple Bash command, ExitPlanMode) draws only in the terminal, and on the
 // session daemon nothing else reports it: the daemon sends no agent status and

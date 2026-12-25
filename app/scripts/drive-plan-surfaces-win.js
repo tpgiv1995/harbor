@@ -1,22 +1,22 @@
 'use strict';
 
-// Windows prod-drive for every surface that lists the plans (2026-10-21, Pat added a
-// fifth Claude plan, G, and asked for "the ui everywhere in harbor" to carry it). An
+// Windows prod-drive for every surface that lists the plans (2026-10-21: a fifth
+// Claude plan, G, was added and every surface in Harbor had to carry it). An
 // ISOLATED Harbor (tmp userData and state, no daemon start, born offscreen) runs on a
 // COPY of the real ~/.harbor/config.json, so it renders exactly the profile list the
 // live app does: five Claude plans and three codex plans, eight in all.
 //
-// Since 2026-10-29 (a sixth Claude plan, I, and Pat: "remove all the buttons in the side panel
-// except for the claude plan buttons ... keep one 'o' button for other ... via the modal") the
+// Since 2026-10-29 (a sixth Claude plan, I, and the
+// side panel cut to the Claude plan buttons plus one 'o' button for the others, via the modal) the
 // rail head and a hovered project row draw one button per Claude plan plus one "+O", and no
 // per-project Orch chip; "+O" must open the Session configuration window on the first other
 // provider with that provider's plans in its Plan picker.
 //
-// Since 2026-11-19 (the eleventh and twelfth Claude plans, B and C; Pat: "start to think the 'one
-// button per claude plan' ui and do like a 'picker'") the rail head and a hovered project row hold ONE
+// Since 2026-11-19 (the eleventh and twelfth Claude plans, B and C; one button
+// per plan gave way to a picker) the rail head and a hovered project row hold ONE
 // split button: "+<letter>" starts the plan picked last and the chevron opens the plan picker, one row
 // per Claude plan with its usage, then Other. The drive proves the picker lists every Claude plan in
-// config order, fits Pat's window without scrolling, starts a plan from its typed letter (which then
+// config order, fits the window without scrolling, starts a plan from its typed letter (which then
 // becomes the "+" plan), and that Other opens the Session configuration window on the other provider.
 //
 // What it proves, at the rail widths that matter (the default the app picks for this
@@ -379,8 +379,8 @@ async function main() {
       }
     }
 
-    // 2b. No heading (2026-11-09, Pat: "get rid of the 'plans' icon and text ... along with
-    // the 5 hours and this week headers ... just start with first plan at the top"). Checked
+    // 2b. No heading (2026-11-09: no plans icon or text and no 5 hours and this week
+    // headers; the list starts with the first plan at the top). Checked
     // on a TALL window as well: under 700px tall a media query already hid the old heading,
     // so Pat's short window alone could not tell the two builds apart on screen.
     for (const height of [574, 900]) {

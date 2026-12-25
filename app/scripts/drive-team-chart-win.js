@@ -323,7 +323,7 @@ async function main() {
 
     // The board: Fit is the default; zoom out, Ctrl+wheel, 100%, and back to
     // Fit. At every zoom no two cards may overlap and every card keeps the
-    // short, wide shape (Pat: "a little more 'horizontal' even than in miro").
+    // short, wide shape (a little more horizontal even than Miro's).
     const BOARD = `(() => {
       const b = document.querySelector('.tc-board'); const br = b.getBoundingClientRect();
       const cards = [...document.querySelectorAll('.tc-card')];
@@ -398,8 +398,8 @@ async function main() {
     await cdp.click('.tc-zoom-fit');
     await sleep(300);
 
-    // Deeper than one level (Pat: "ensure that the draw arrows work properly
-    // beyond just 1 level"): the invented team, its lines checked at every zoom.
+    // Deeper than one level, where the drawn arrows must work
+    // too: the invented team, its lines checked at every zoom.
     const team = fixtureTeam(Date.now());
     await cdp.eval(`window.__harborTeamFixture = ${JSON.stringify(team)}; window.dispatchEvent(new Event('harbor-team-fixture')); true`);
     await waitFor(cdp, `Boolean(document.querySelector('.tc-card[data-member-id="cabin"]'))`, 'the invented team');

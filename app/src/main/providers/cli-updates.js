@@ -2,12 +2,12 @@
 
 // CLI update checker: "an update is available" for the three provider CLIs
 // (claude, codex, cursor), the way the Claude desktop app does it. Built
-// 2026-09-03 to Pat's rule: check automatically, NEVER install on its own, and
+// 2026-09-03 to one rule: check automatically, NEVER install on its own, and
 // show what an update changes and what it may break in Harbor BEFORE the click.
 //
-// The fear this exists to answer, verbatim: "an update that reverts a change
-// we've made and then we flail and burn usage like crazy for something that
-// changed in the update". So the checker does three things a version number
+// The fear this exists to answer: an update that reverts a change made to a
+// CLI, then wasted effort and burned usage chasing what the update changed.
+// So the checker does three things a version number
 // alone cannot:
 //
 //   1. It reads the release notes for exactly the versions being crossed
@@ -102,14 +102,14 @@ function isNewer(latest, installed) {
 // (conversation.md for the ask sheet and transcript, providers.md for launch,
 // homes and the model catalog, sessiond.md for the screen model).
 //
-// REVERTED is deliberately provider-independent and listed first: "an update
-// that reverts a change we've made" is the exact failure Pat named, and a
+// REVERTED is deliberately provider-independent and listed first: an update
+// that undoes an earlier change is the exact failure feared, and a
 // revert can appear in any CLI's notes.
 const REVERTED_FLAG = {
   id: 'reverted',
   // "revert" plus the words a changelog actually uses for the same act: roll
-  // back / rollback, back out / backout, reinstate. This is the exact fear Pat
-  // named ("an update that reverts a change we've made"), so the net is wide.
+  // back / rollback, back out / backout, reinstate. This is the failure feared
+  // most, so the net is wide.
   re: /\brevert(s|ed|ing)?\b|\broll(s|ed|ing)?[\s-]?back\b|\brollback\b|\bback(s|ed|ing)?[\s-]?out\b|\bbackout\b|\bre-?instate(s|d)?\b/i,
   why: 'This line UNDOES an earlier change. If Harbor was built against the behaviour being reverted, the update silently takes it back.',
   verify: 'npm test -- --exclude daemon --exclude bin',
@@ -134,7 +134,7 @@ const USAGE_FLAG = {
 
 const FOOTPRINT_FLAG = {
   id: 'footprint',
-  // A worktree line counts when worktrees are made, left or cleaned (Pat's
+  // A worktree line counts when worktrees are made, left or cleaned (the
   // October sprawl), not when a sandbox merely applies inside one; "on disk"
   // alone is where a file sits, not how much of the disk it takes. A time limit
   // on background commands is how long leftover processes may live.

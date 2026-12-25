@@ -212,7 +212,7 @@ const REMOTE_SAFE = new Set([
   // The window header's live working meter (tokens and elapsed time Claude's
   // status line shows mid-turn), parsed off the pane. Read-only and numbers
   // only; local-only until 2026-10-11, when the phone header began showing it
-  // (Pat: the phone "doesnt show like session context or stuff like that").
+  // (Pat: the phone was not showing session facts such as context use).
   'session:work-meter',
   // Lists the realtime voice names. Read-only, mints nothing, costs nothing.
   // voice:token and whisper:transcribe are deliberately NOT here: one mints an

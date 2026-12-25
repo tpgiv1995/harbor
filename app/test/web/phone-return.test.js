@@ -1,7 +1,7 @@
 'use strict';
 
-// Returning to the phone app is not a reload (2026-10-11, Pat: "if i leave the
-// app for like 5 seconds and return to it ... it reloads and takes a while").
+// Returning to the phone app is not a reload (2026-10-11: leaving the app for
+// a few seconds and coming back reloaded it, slowly).
 // Two-sided where it matters: the page coming back reconnects at once (and a
 // failing link still backs off), a socket that only claims to be open is
 // replaced (and one that answers is kept), the cache keeps what fits and

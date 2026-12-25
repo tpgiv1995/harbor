@@ -2,8 +2,8 @@
 
 // Shipped renderer and phone bundle, real transcript parser and sidebar model,
 // synthetic fixtures. Proves that a Codex window's header reads like a Claude
-// one (2026-10-31, Pat: a Codex window was "missing a ton of information and
-// elements (context, cache, etc...)"): the plan badge inside the model chip,
+// one (2026-10-31: a Codex window was missing much of its information, context
+// and cache among it): the plan badge inside the model chip,
 // the effort badge, the context ring and the bottom "CTX n%", and, while the
 // task runs, the live elapsed time and output tokens. The cache countdown is a
 // Claude fact (the Anthropic prompt cache's TTL); Codex records none, so its

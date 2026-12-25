@@ -14,7 +14,7 @@ const STORAGE_TOKEN = 'harbor-web-token';
 
 // Close codes a browser can hand back with no `reason` string attached
 // (a server-set reason always wins when present). Named here because
-// "code 1006" means nothing to Pat mid-incident; "the connection dropped
+// "code 1006" means nothing mid-incident; "the connection dropped
 // without a clean close" does.
 const CLOSE_CODE_HINTS = {
   1000: 'closed normally',
@@ -128,9 +128,9 @@ function wsUrlFromHttp(serverUrl, token) {
   return base.toString();
 }
 
-// RETURNING TO THE APP MUST NOT FEEL LIKE A RELOAD (Pat, 2026-10-11: "if i
-// leave the app for like 5 seconds and return to it (without closing the app)
-// it reloads and takes a while"). iOS closes a backgrounded web app's socket
+// RETURNING TO THE APP MUST NOT FEEL LIKE A RELOAD (2026-10-11: after a few
+// seconds away, returning to the open app reloaded it, slowly). iOS closes a
+// backgrounded web app's socket
 // (the server log is a wall of 1006 closes), and this client then waited a
 // FIXED 4 s before even trying again, on a return that the page itself can
 // see happening. Now: the page coming back (visibilitychange to visible,
@@ -141,7 +141,7 @@ function wsUrlFromHttp(serverUrl, token) {
 const RECONNECT_STEPS_MS = [250, 1000, 2000, 4000];
 const PROBE_MS = 2500;
 const WAKE_DEBOUNCE_MS = 400;
-// A HANDSHAKE THAT NEVER FINISHES IS A FAILURE TOO (2026-10-21, Pat's phone sat
+// A HANDSHAKE THAT NEVER FINISHES IS A FAILURE TOO (2026-10-21, a phone sat
 // on "Connecting…" and "Cannot reach harbor-server" at 08:14 while the server
 // answered loopback in milliseconds). A socket opened while iOS was still
 // bringing the Tailscale tunnel back can sit in CONNECTING until the OS gives up
@@ -217,8 +217,8 @@ export function createRpcClient({
   // or rejects; there is no third outcome, and a socket that dies is not
   // permission to invent one.
   //
-  // This is the defect Pat photographed on 2026-08-08: his phone showed
-  // "sending: /clear" with the send spinner turning and his typed text still in
+  // This is the defect photographed on 2026-08-08: a phone showed
+  // "sending: /clear" with the send spinner turning and the typed text still in
   // the box, permanently. `session:send` had gone out, the socket was closed
   // under it by the queue overflow, and the pending entry simply sat in this
   // map for the life of the page. The composer awaits that promise before it

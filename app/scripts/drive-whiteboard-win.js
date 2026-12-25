@@ -997,8 +997,8 @@ async function main() {
 
     // --- Regression: shapes palette, drag-to-draw polys, text-in-shape, arrow finish hint,
     //     offset connect dots, zoom-to-fit. Driven on the MAIN window with real input on a
-    //     fresh board (Pat's report: "3 fucking shapes", the arrow "just kept going", and
-    //     "no way to edit text in a shape"). ---
+    //     fresh board (reported: only 3 shapes, an arrow that never stopped, and
+    //     no way to edit text in a shape). ---
     const press = (x, y, type, clickCount = 1, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: buttons ?? (type === 'mousePressed' ? 1 : 0), clickCount });
     const moveTo = (x, y, buttons = 0) => cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons });
     const dragOut = async (x0, y0, x1, y1) => { await moveTo(x0, y0); await press(x0, y0, 'mousePressed'); await moveTo((x0 + x1) / 2, (y0 + y1) / 2, 1); await moveTo(x1, y1, 1); await press(x1, y1, 'mouseReleased'); };
@@ -1284,8 +1284,8 @@ async function main() {
     check(await cdp.eval("document.querySelectorAll('.wb-connect-dot').length === 0"), 'connect dots did not retract when the cursor left the shape and its dots');
     await cdp.shot('25-connect-corridor');
 
-    // --- Text colour on a bound LABEL (Pat: "i still cant edit like the text color for text i
-    // have like on a sticky note"). A sticky's label and a shape's caption are bound text
+    // --- Text colour on a bound LABEL (the colour of text on a sticky note still could
+    // not be edited). A sticky's label and a shape's caption are bound text
     // elements, so selecting the container and changing its (often transparent) border never
     // touched them. The new Text target recolours the label itself. Driven against a real bound
     // label the earlier specs already created (the "Inside" rectangle or a table cell). ---
@@ -1319,7 +1319,7 @@ async function main() {
       await cdp.shot('26-text-colour');
     }
 
-    // --- Opacity / transparency (Pat: "add like a transparency option ... 0-100% for shapes") ---
+    // --- Opacity / transparency (a 0-100% option for shapes) ---
     // Wave C: the 0-100% slider lives in the Fill popover and sets element opacity.
     await cdp.eval("window.__harborBoardApi.updateScene({ appState: { selectedElementIds: { 'cc-target': true } } })");
     await waitFor(cdp, "Boolean(document.querySelector('.wb-float-bar'))", 'floating card for opacity');

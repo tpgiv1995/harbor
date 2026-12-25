@@ -2,8 +2,8 @@
 //
 // iOS can discard a backgrounded web app outright, and then a return to it is a
 // full boot: before this, nothing was on screen until the socket connected and
-// the whole session list and transcript arrived again (Pat, 2026-10-11: "it
-// reloads and takes a while"). The last session list and the last few open
+// the whole session list and transcript arrived again (2026-10-11). The last
+// session list and the last few open
 // conversations' recent blocks are kept here, painted on boot, and replaced the
 // moment the server answers. Bounded on purpose: localStorage is a few MB per
 // origin and a full write must never throw into a render.

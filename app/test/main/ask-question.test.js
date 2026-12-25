@@ -4,14 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizeAsk, mergeAsk, matchQuestionIndex } = require('../../src/main/ask-question.js');
 
-// Live-caught 2026-07-27, Pat: "not even showing the actual question, fix." The
+// Live-caught 2026-07-27: the card did not show the actual question. The
 // pty viewport had scrolled the question and option 1 off the top, and the pane
 // buffer holds only the visible screen, so the card could only say so. The
 // transcript's own AskUserQuestion tool_use had the whole thing.
 //
 // This payload is the SHAPE of a real one, taken from
 // ~/.claude/projects/-home-you-dev-example-chatbot.../ab235f0b….jsonl
-// (tool_use toolu_01ACzpkiEsJ8Wj43XnXqiX4a, three minutes before Pat's
+// (tool_use toolu_01ACzpkiEsJ8Wj43XnXqiX4a, three minutes before the reported
 // screenshot).
 const ASK = {
   questions: [

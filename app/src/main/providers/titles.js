@@ -36,9 +36,9 @@ const SYSTEM = [
 // that stops it, exactly as CHILD_TASK_PREFIX stops a BATCH TITLE worker.
 const TITLER_CHILD_SIGNATURE = 'You name terminal coding sessions';
 
-// THE SAME CALL ALSO DESCRIBES A TEAM MEMBER (2026-11-02, the team chart; Pat:
-// every card says "in one or two plain-English sentences, what that session or
-// agent is working on now"). A description is a second `claude -p` call with
+// THE SAME CALL ALSO DESCRIBES A TEAM MEMBER (2026-11-02, the team chart:
+// every card says in a sentence or two what that session or agent is working
+// on now). A description is a second `claude -p` call with
 // its own opening line, and that line is a SECOND child signature: the titler
 // must never title a description call, and a description call must never be
 // described, for exactly the 2026-08-24 reason above. Both signatures are
@@ -64,9 +64,9 @@ function isTitlerChildPrompt(prompt) {
 // and `Object.hasOwn(titles, id)` then made it permanent. That is a snapshot of
 // the OPENING PROMPT: a session titled seconds after it started is named for
 // the request, and requests routinely open with "look at this" or "the build is
-// broken" and end up being something else entirely. Pat's complaint on
-// 2026-08-12 was exactly this - the rail "just takes the first message like it
-// normally does" - and the Linux install had a hook that re-named a session
+// broken" and end up being something else entirely. The complaint on
+// 2026-08-12 was exactly this - the rail still named a session from its first
+// message - and the Linux install had a hook that re-named a session
 // after a few messages, which did not survive the move to the Legion.
 //
 // So the sidecar records the DEPTH each title was minted at (1 = opening prompt

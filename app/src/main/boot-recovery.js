@@ -2,8 +2,8 @@
 
 // WHAT HARBOR DOES WHEN ITS RENDERER NEVER ARRIVES.
 //
-// Live-caught 2026-08-29, reported as "cant even open harbor, just a black
-// screen... in the past i think ive just restarted my computer". Pat launched
+// Live-caught 2026-08-29: Harbor opened to a black screen, and restarting the
+// computer had been the only known way out. Pat launched
 // Harbor at 23:15:35 while an agent session's `npm run build` was replacing
 // dist/. Vite renames every hashed asset and rewrites index.html, so a launch
 // that lands mid-build can read an index.html whose chunks no longer exist:

@@ -1,7 +1,7 @@
 'use strict';
 
-// HARBOR'S SESSIONS RUN ABOVE THE BATCH WORK THEY START (2026-11-18, Pat:
-// "harbor is absolutely fucked right now"). Every Claude in a Harbor pane was
+// HARBOR'S SESSIONS RUN ABOVE THE BATCH WORK THEY START (2026-11-18, when
+// Harbor had all but stopped working). Every Claude in a Harbor pane was
 // found at BELOW NORMAL priority: the live sessiond had been started by
 // something that runs below normal (Task Scheduler's default priority is 7,
 // below normal), and Windows hands IDLE and BELOW NORMAL down to every child,

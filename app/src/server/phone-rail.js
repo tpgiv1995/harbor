@@ -2,8 +2,8 @@
 
 // The phone's view of the rail: only what its drawer can show.
 //
-// Pat, 2026-10-11: "if i leave the app for like 5 seconds and return to it
-// (without closing the app) it reloads and takes a while." Measured on the live
+// 2026-10-11: after a few seconds away, returning to the open app reloaded it,
+// slowly. Measured on the live
 // server that night: every phone (re)connect fetched the WHOLE rail model,
 // 3.96 MB covering 4,368 sessions of history, received the same 3.96 MB again
 // as a push right after, and re-fetched it every 15 s, while the drawer's

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-// RENAME A SESSION IN PLACE (2026-11-15, Pat: "like a little pencil icon where
-// i could type in a custom title"). The one editor behind every pencil: the
+// RENAME A SESSION IN PLACE (2026-11-15): a pencil that takes a custom title.
+// The one editor behind every pencil: the
 // rail row and the window header. Enter or leaving the field saves, Escape puts
 // the old title back, and saving an empty field brings the automatic title back
 // (main/session-names.js). An unchanged title saves nothing, so opening the

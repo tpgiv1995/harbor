@@ -8,15 +8,15 @@ const path = require('node:path');
 
 const { createPendingAskReader } = require('../../src/main/providers/pending-ask.js');
 
-// Live-caught 2026-07-27 (Pat's second report the same day, and the angriest):
+// Live-caught 2026-07-27 (the second report that day):
 // the question card STILL said "the question text and option 1 scrolled out of
 // the terminal view" even though the transcript merge shipped that morning.
 //
-// The merge itself was fine. Replaying Pat's real transcript through the real
+// The merge itself was fine. Replaying the real transcript through the real
 // parser sets pendingAsk correctly, and merging it onto the real clipped
 // fixture produces the full question. What failed was WHERE the card looked:
 // `pendingAsk` was a side effect of the streaming transcript TAIL, so it was
-// only ever as current as the last read that landed. His window proved it: at
+// only ever as current as the last read that landed. The window proved it: at
 // 20:51 it was still rendering the conversation as of 20:38:24, missing both
 // the assistant briefing (20:38:46) and the AskUserQuestion (20:38:55) that
 // the card was, at that moment, asking about.

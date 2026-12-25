@@ -64,9 +64,9 @@
   /* Slate design tokens, retoned 2026-07-18: neutral grey-slate ground (the
      tone picked off the recessed window) with a brand Luminous Blue
      #437FFE as the one light (brand: dark ground, blue light, gold gild).
-     RESTORED 2026-11-09 evening after a day of Lighthouse glass (Pat: "get rid
-     of the frosted glass look and go back to what we had. keep the layout
-     changes and keep the lighthouse background image"). The photograph stays
+     RESTORED 2026-11-09 evening after a day of Lighthouse glass (the frosted
+     glass look went; the layout changes and the lighthouse background image
+     stayed). The photograph stays
      as the ground (.ground). Slate's surfaces were see-through over a flat
      #0b0c0f, and over a photograph that would put the picture behind every
      line of text, so each Slate material is composited over #0b0c0f and
@@ -81,7 +81,7 @@
   --ac-rgb: 67 127 254;
   /* Selection wears the gild, not a second blue: the blue accent already
      means "this session is live / mid-turn", so a blue outline on the
-     selected window made two different states read as one (Pat, 2026-07-25). */
+     selected window made two different states read as one (2026-07-25). */
   --sel: #e8973f;
   --sel-rgb: 232 151 63;
   --live: #24b27c;
@@ -123,7 +123,7 @@
      dark halo so it reads over the brightest stars. */
   --halo: 0 1px 2px #04070de6, 0 0 10px #04070db3;
 
-  /* The whiteboard: a solid dark canvas (Pat, 2026-11-09), and panels that stay
+  /* The whiteboard: a solid dark canvas (2026-11-09), and panels that stay
      fully opaque over it. `--ink` is the text tone on them. The canvas colour is
      also the board's default background in board-ink.cjs; keep the two in step. */
   --wb-canvas: #141a26;
@@ -617,7 +617,7 @@ button { font-family: inherit; }
   margin: 12px 4px 8px;
 }
 
-/* The eyebrow and +profile buttons share ONE line (Pat, 2026-09-05: the wrap
+/* The eyebrow and +profile buttons share ONE line (2026-09-05: the wrap
    was pushing the buttons to a wasteful second row). The count between them is
    the only elastic element: it grows to push the buttons to the right edge and
    shrinks (with an ellipsis) if the rail is dragged narrow, so the buttons keep
@@ -895,8 +895,8 @@ button { font-family: inherit; }
 .sidebar-search-clear:hover { background: var(--surface-2); color: var(--tx); }
 
 /* 6px inline, not 4px: the Archive pill is the last thing in this box and at a
-   wide rail it ended up kissing the container's own border (Pat-flagged
-   2026-08-11, "pills overlapping container"). 4px reads as a rendering fault
+   wide rail it ended up kissing the container's own border (2026-08-11, pills
+   overlapping their container). 4px reads as a rendering fault
    next to the pill's 6px corner radius. */
 .sidebar-controls {
   margin: 8px 0 0;
@@ -1005,7 +1005,7 @@ button { font-family: inherit; }
   font-size: 16px;
 }
 
-/* Sort / project filter / collapse-all (Pat, 2026-08-25).
+/* Sort / project filter / collapse-all (2026-08-25).
    Their own row above the grouping toggle. The two chips SHARE the row on
    equal flex tracks and ellipsize their value, so a project named
    "Example Reporting" cannot push the collapse button out of the rail: the
@@ -1654,7 +1654,7 @@ button { font-family: inherit; }
 
 /* ── Rail meters: the per-plan usage breakdown pinned at the bottom.
    Overflow-PROOF: the rail clips its own content, every group shrinks, and
-   nothing may ever draw over the stage (Pat-flagged clipping). ── */
+   nothing may ever draw over the stage (flagged clipping). ── */
 .rail-meters {
   flex: 0 0 auto;
   max-width: 100%;
@@ -2020,7 +2020,7 @@ button { font-family: inherit; }
    `white-space: nowrap` (see below) and a non-wrapping centred flex row that
    outgrows its parent overflows SYMMETRICALLY -- half out the left, half out the
    right -- which is why the empty stage rendered its buttons hanging off both
-   edges of the dashed card (Pat-flagged 2026-08-11, measured at 371px of buttons
+   edges of the dashed card (flagged 2026-08-11, measured at 371px of buttons
    in a 299px box: 36.2px out each side). The count is user-determined, so no
    fixed card width can be the whole answer; wrapping is what makes it
    impossible. */
@@ -2066,7 +2066,7 @@ button { font-family: inherit; }
 .slot-btn:hover { background: rgba(255, 255, 255, 0.09); }
 
 /* Window header */
-/* The header is a vertical STACK now (Pat, 2026-08-31): a top row carrying the
+/* The header is a vertical STACK now (2026-08-31): a top row carrying the
    project name and the pinned controls, then the session title on its own full
    width row, then one status+chips row. This is what lets the title use the whole
    card width and the controls sit in the top-right corner. */
@@ -2183,8 +2183,8 @@ button { font-family: inherit; }
 /* ── Grid density ──────────────────────────────────────────────────────────
    Past 2 columns a cell is too narrow for one header line, so the chips drop to
    a second line INSIDE the header instead of being squeezed out of existence.
-   Pat's note was "theres a lot of room still for each window but honestly the
-   ui wastes most of it" (2026-07-27), so the answer is to spend a few vertical
+   There was still room in each window and the header wasted most of it
+   (2026-07-27), so the answer is to spend a few vertical
    pixels and keep every fact, not to start hiding things. Keyed on
    data-grid-cols, which Stage.jsx already sets; focus mode forces cols=1, so a
    focused window gets the full single-line header back. */
@@ -2193,13 +2193,13 @@ button { font-family: inherit; }
   padding: 8px 11px 9px;
 }
 
-/* At density the title drops nearly to the project slug's size (Pat, 2026-08-31),
+/* At density the title drops nearly to the project slug's size (2026-08-31),
    which both shortens the header and fits more of the title before it clips. */
 .grid4[data-grid-cols="3"] .wh .ti,
 .grid4[data-grid-cols="4"] .wh .ti { font-size: 11px; }
 
-/* Denser conversation rows at density, for the same "stop wasting the room"
-   reason: the padding is tuned for a full-width window and eats most of a
+/* Denser conversation rows at density, so room is not wasted: the padding is
+   tuned for a full-width window and eats most of a
    558px cell. */
 .grid4[data-grid-cols="4"] .conv { padding: 10px 12px; }
 
@@ -2217,8 +2217,8 @@ button { font-family: inherit; }
   .wh .wh-meta { gap: 7px; }
   .wh .ti { font-size: 11px; }
 
-  /* KEEP EVERY FACT, TIGHTER (Pat, 2026-08-31, "the layout is genuinely
-     inefficient... free up a lot of space"). Chip SIZING keys off the measured
+  /* KEEP EVERY FACT, TIGHTER (2026-08-31: the layout wasted space that had to
+     be freed). Chip SIZING keys off the measured
      width here, NOT the count-based cols rules: a 3-up window on a huge display
      is roomy and must not compact. No chip is removed; the strip just shrinks so
      the 2-line header eats less of a small card. */
@@ -2247,7 +2247,7 @@ button { font-family: inherit; }
 
 /* NARROW CELL: 4-up on a 150%-scaled Legion is a ~330px cell, where the keycap +
    icon + four control buttons on line 1 crushed the title to "HiggU trai..." even
-   after the chips wrapped (Pat, 2026-08-31, at 150% scaling). The fix keeps the
+   after the chips wrapped (2026-08-31, at 150% scaling). The fix keeps the
    two-block layout (identity + controls on line 1, chips on line 2) rather than
    giving the title its own row: an own-row title pushed the controls to a third
    line, and on a LIVE/ACTIVE card the identity (project + title + runstate) plus
@@ -2274,14 +2274,13 @@ button { font-family: inherit; }
   .grid4[data-grid-rows="3"] .wh .wh-meta { flex-wrap: nowrap; overflow: hidden; }
 }
 
-/* NO HIDING TIER (Pat, 2026-11-10: "the recent harbor updates took away my
-   buttons in condensed card view (the id copy button, terminal view, etc) -
-   need thos eback. i also cant see the plan in the card ... no one told you to
-   do these"). The Lighthouse glass day added a max-width 300px tier that hid
+/* NO HIDING TIER (2026-11-10: an update had removed buttons from condensed
+   cards, copy id and terminal view among them, and the plan badge, none of it
+   asked for). The Lighthouse glass day added a max-width 300px tier that hid
    the +, copy id and >_ buttons, the effort tag and the plan badge, and it
    fired on Pat's ordinary 12-window grid. A narrow window keeps every control
    and every chip; the tiers only shrink them. Never add a display:none for a
-   window control or a header chip without Pat asking.
+   window control or a header chip unless asked to.
    Pat's own maximized 4-by-3 grid is about 272px a cell and keeps the full
    pre-glass header (24px buttons) untouched. Only the narrowest cells (4-up in
    a 956px window, about 153px) get the tight tier below, which fits everything
@@ -2462,8 +2461,8 @@ button { font-family: inherit; }
 .orch-run-batches { display: grid; gap: 6px; }
 .orch-run-batch { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(110px, auto) minmax(190px, auto); gap: 12px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.025); color: var(--sub); font-size: 11px; }
 .orch-run-batch.quiet { box-shadow: inset 3px 0 #d69a37; color: #f1bd62; background: rgba(214,154,55,.08); }
-/* A run's batches grouped by status (2026-10-12, Pat: "green for done, blue for
-   running ... red for error ... grey for the 'not started' status"). The dots
+/* A run's batches grouped by status (2026-10-12: green for done, blue for
+   running, red for error, grey for not started). The dots
    are static status lights: no pulse, no transition (the no-animations rule).
    Running is the accent blue because blue already means "working" everywhere
    in Harbor; done and error reuse the Orch panel's own green and red. */
@@ -2591,10 +2590,10 @@ button { font-family: inherit; }
 /* Honest no-percent state: token count on a flat ring (no fraction is known,
    so no conic fill pretends one is). */
 /* A token count is 4-5 glyphs ("212k", "1.2m"); the 24px circle's 17px bubble
-   fits two, so the count overflowed the ring and read as broken (Pat,
-   2026-08-12: "context little visual is fucked"). The no-percent state is a
-   PILL: the chip grows to hold its number instead of the number escaping the
-   chip. Percentage states keep the circle; two digits and a % fit it. */
+   fits two, so the count overflowed the ring and read as broken (2026-08-12).
+   The no-percent state is a PILL: the chip grows to hold its number instead
+   of the number escaping the chip. Percentage states keep the circle; two
+   digits and a % fit it. */
 .gauge.gauge-tokens { background: rgba(255, 255, 255, 0.12); width: auto; min-width: 24px; border-radius: 999px; }
 .gauge.gauge-tokens > span {
   color: var(--sub);
@@ -2799,8 +2798,8 @@ button { font-family: inherit; }
 }
 .conv-queue-state.waiting { color: var(--warn); }
 
-/* A message another session sent (2026-11-02, Pat: "it looks like i sent that
-   message"). A small grey caption inside a bubble on Pat's side still read as
+/* A message another session sent (2026-11-02: it looked like the user's own
+   message). A small grey caption inside a bubble on Pat's side still read as
    his own, so a peer message sits on the OTHER side, in the accent's tint and
    edge, and names its sender in the accent colour before the text. */
 .conv-user.peer {
@@ -3647,15 +3646,15 @@ button { font-family: inherit; }
 .voice-status.error { color: #ffb3b3; }
 
 /* In-window question card: the ANSWER SHEET (2026-09-03, rebuilt from the
-   remote-control card after Pat's "busted ... clunky from the start").
+   remote-control card, which was broken and clunky from the start).
    Rendered INSIDE the session window (.win2) whose agent is parked on a Claude
    dialog, pinned at the bottom of that window's conversation so the question
    and its answer live where they are being asked. The whole batch is laid out
    from the transcript, choices stay local until one Submit, and no arrow key
    reaches the pty (stage/AskCard.jsx, model in stage/ask-sheet.cjs).
    The card may SHRINK and takes at most 68% of the window, with its body as
-   the part that gives, behind a VISIBLE scrollbar: "i am scrolled down as far
-   as possible and its still cut off" (Pat, 2026-07-27) was an invisible one. */
+   the part that gives, behind a VISIBLE scrollbar: content still cut off when
+   scrolled all the way down (2026-07-27) had an invisible one. */
 .ask {
   position: relative;
   flex: 0 1 auto;
@@ -4102,8 +4101,8 @@ button { font-family: inherit; }
    possible even in a dense grid. A 16-window stage gives each tile ~210px, and
    under an 84px header the card's own head + foot chrome left the OPTIONS a ~6px
    sliver: the question rendered but its choices did not, so the only way to
-   answer was to expand the window (live-caught 2026-09-04, Pat: the Q&A "pushed
-   up" the controls and he could not answer without full screen; the card looked
+   answer was to expand the window (live-caught 2026-09-04: the Q&A pushed the
+   controls up and it could not be answered without full screen; the card looked
    present while being useless). When a window has an ask card up (:has(.ask)),
    the past conversation and the meta-chip row are not the job, so they yield
    their room to the card; the card then grows past its 68% cap and shows the
@@ -4167,7 +4166,7 @@ button { font-family: inherit; }
 /* The + and the mic are one row of controls even when they sit on opposite
    sides of a grown composer: both ride the BOTTOM edge, at the same offset.
    flex-start here left the mic pinned to the top while + stayed at the
-   bottom, which read as two unrelated buttons (Pat, 2026-07-25). */
+   bottom, which read as two unrelated buttons (2026-07-25). */
 .compose-input-wrap {
   position: relative;
   display: flex;
@@ -4198,8 +4197,8 @@ button { font-family: inherit; }
   flex: 1 1 auto;
 }
 
-/* The .slash-hint VALID/UNKNOWN pill lived here until 2026-07-27. Pat called
-   its alignment broken and doubted it was needed, and both were true: the token
+/* The .slash-hint VALID/UNKNOWN pill lived here until 2026-07-27. Its alignment
+   was broken and it was not needed: the token
    colour above and the inset line under the input already say the same thing,
    and the pill's own box was the misalignment (margin-top with no
    margin-bottom, in a row whose every other control rides 9px off the bottom).
@@ -4256,7 +4255,7 @@ button { font-family: inherit; }
   line-height: 1.35;
 }
 
-/* "Ready for you, and you haven't checked it."
+/* Ready for the user and not yet looked at.
    Two states, deliberately different colours: violet = the turn finished,
    amber = it is waiting on an answer from you. Amber matches the existing
    needs-your-answer language elsewhere in the app rather than inventing a
@@ -4552,7 +4551,7 @@ button { font-family: inherit; }
 
 .ubar-input li { margin: 1px 0; }
 
-/* A numbered list changes its MARKER STYLE as it nests (Pat, 2026-09-05):
+/* A numbered list changes its MARKER STYLE as it nests (2026-09-05):
    numbers at the top, lowercase letters one level in, lowercase roman two in,
    and a bare dash at every level below that, the way Word and Docs step an
    outline. Only a PLAIN ordered list gets this: a list the user auto-formatted
@@ -4709,7 +4708,7 @@ button { font-family: inherit; }
 
 .compose-link-close:hover { background: var(--surface-2); color: var(--tx); }
 
-/* Sits beside the mic (Pat, 2026-07-26), so it copies the mic's metrics
+/* Sits beside the mic (2026-07-26), so it copies the mic's metrics
    exactly: same box, same bottom offset, same resting colour. Two adjacent
    controls at different sizes read as a mistake. */
 .compose-format-toggle:disabled { opacity: 0.4; cursor: default; }
@@ -4745,8 +4744,8 @@ button { font-family: inherit; }
 .ubar-status .mswitch .model-acct { width: 16px; height: 16px; flex-basis: 16px; }
 .mswitch-caret { display: none; font-size: 9px; opacity: 0.72; }
 
-/* The send button carries a WHITE icon (Pat, 2026-07-27: the old near-black
-   glyph on blue read as tacky). Keeping the mark pure white against the accent
+/* The send button carries a WHITE icon (2026-07-27: the old near-black glyph
+   on blue looked cheap). Keeping the mark pure white against the accent
    is what makes it look like a button rather than a character that happens to
    sit on a coloured square, so the colour here is not a token. */
 .ubar .send {
@@ -4863,8 +4862,8 @@ button { font-family: inherit; }
   font-size: 12px;
   outline: none;
 }
-/* One boxed group per provider (Pat, 2026-10-13: "a section for claude then
-   section for codex and section for cursor"), headed by the provider's logo. */
+/* One boxed group per provider (2026-10-13: Claude, then Codex, then Cursor),
+   headed by the provider's logo. */
 /* Match the rail reset badge's font and ordinary digit spacing. */
 .plan-usage-unavailable.is-warning { color: var(--warn); }
 /* Heavy lifting: four equal segments, the whiteboard's segmented-control look. */
@@ -6096,8 +6095,8 @@ button { font-family: inherit; }
    long capability list (plugins + 178 slash commands, present only once a
    session HAS capabilities) pushed the footer past max-height and overflow
    hidden ate it. The Apply button was then unreachable, which is exactly why
-   changing a running session's model or effort "did nothing" while the same
-   modal worked at creation time (Pat, live-caught 2026-07-25). The scroll area
+   changing a running session's model or effort did nothing while the same
+   modal worked at creation time (live-caught 2026-07-25). The scroll area
    is the only thing that may shrink; the action row always stays on screen. */
 .new-session-popover>*{flex:0 0 auto}
 .model-chip{font:inherit;cursor:pointer}
@@ -6353,7 +6352,7 @@ button { font-family: inherit; }
 /* ── Drag and drop: the whole window is the landing zone ─────────────────────
    The overlay is pointer-events:none on purpose. It must never sit between the
    pointer and the app, or the drop lands on the overlay and the drag reads as
-   dead. The composer ring is the "snap to the text bar" cue: the drop can land
+   dead. The composer ring is the snap-to-the-text-bar cue: the drop can land
    anywhere, but the eye is told where the files are going. */
 .drop-zone {
   position: fixed;
@@ -9115,7 +9114,7 @@ body.wb-dot-grid .whiteboard-canvas .excalidraw canvas {
 .live-voice-act.you b { color: var(--ac2); opacity: 1; }
 
 /* Voice picker in the plus-menu. Exists because the point of live voice mode was
-   that Pat disliked the voices he was offered elsewhere. */
+   to get better voices than were offered elsewhere. */
 .voice-pick {
   display: flex;
   flex-wrap: wrap;
@@ -10834,8 +10833,8 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .tc-legend-line.reviews { stroke-dasharray: 6 4; }
 .tc-empty { margin: 10px 0; color: var(--sub); font-size: 13px; }
 
-/* The board (Pat, 2026-11-02: "more like whats in miro", cards "a little more
-   'horizontal'"): a dotted canvas, each project a frame, cards one fixed
+/* The board (2026-11-02, after Miro, with cards a little wider): a dotted
+   canvas, each project a frame, cards one fixed
    312x158 size so rows line up. Zoom is CSS zoom on .tc-world (it reflows);
    the lines are one svg on .tc-board-inner, outside the zoom, above the
    frames and below the cards. */

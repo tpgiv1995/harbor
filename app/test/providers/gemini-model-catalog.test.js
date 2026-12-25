@@ -138,7 +138,7 @@ test('two refreshes at once share one agy run', async (t) => {
   assert.equal(runs, 1);
 });
 
-// 2026-11-26, Pat: "i started on the gemini orchestrator neon model option. but now its showing hydrogen?" The session ran
+// 2026-11-26: a session started on the Gemini orchestrator Neon option showed Hydrogen. The session ran
 // as "Orchestrator (Neon)" (agy's own status line) while its steps were stamped gemini-4-neon-xhigh and gemini-4-hydrogen-xhigh
 // in runs; the window named the newest step's model. agy's status line names the model by the label `agy models` prints.
 test('the model a session was given comes from agy\'s status line, mapped from its label to agy\'s id', () => {

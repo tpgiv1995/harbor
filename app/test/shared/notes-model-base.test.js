@@ -1,6 +1,6 @@
 'use strict';
-// note.update with op.base (2026-11-27, Pat: "I keep having mobile harbor
-// overwrite harbor notes"; docs/BACKLOG.md "Notes sync"). The two incidents of
+// note.update with op.base (2026-11-27: the phone kept overwriting Harbor's
+// notes; docs/BACKLOG.md "Notes sync"). The two incidents of
 // 2026-11-25 on an agent's board note, replayed against the reducer:
 // a draft the phone stored on Nov 23 wrote itself over the live note, and a
 // phone that saved the whole body it had loaded dropped an edit made meanwhile.

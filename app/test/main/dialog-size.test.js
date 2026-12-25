@@ -175,10 +175,10 @@ test('taking control waits out an in-flight sizing instead of racing it', async 
   assert.deepEqual(order, ['sized', 'acquired']);
 });
 
-// Live-caught an hour after the sizing shipped: two of Pat's twelve panes were
+// Live-caught an hour after the sizing shipped: two of twelve live panes were
 // still 23x54, because sizing only ran from the question card's poll and that
 // poll only exists while a session has an OPEN WINDOW. A session can be asked a
-// question with its window closed, and he would open it onto exactly the
+// question with its window closed, and it would then open onto exactly the
 // clipped dialog this was supposed to end.
 test('the sweep sizes every pane, including ones no window is watching', async () => {
   const bridge = bridgeWith([]);
@@ -232,8 +232,8 @@ test('the sweep leaves a pane with the raw terminal open alone', async () => {
   assert.deepEqual(sized, []);
 });
 
-// A RAW VIEW OWNS ITS PANE'S SIZE ACROSS CLIENTS (2026-11-06, Pat: "look at the
-// scrambled lettering"). The phone server's bridge grew a pane Pat was watching
+// A RAW VIEW OWNS ITS PANE'S SIZE ACROSS CLIENTS (2026-11-06: scrambled
+// lettering). The phone server's bridge grew a pane that was being watched
 // raw on the desktop to 120x60 and the desktop view scrambled.
 test('a dialog resize the daemon refuses is a failure the bridge retries, not a success', async () => {
   const client = {

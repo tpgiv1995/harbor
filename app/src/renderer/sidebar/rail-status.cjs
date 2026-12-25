@@ -1,14 +1,13 @@
 'use strict';
 
-// ONE STATUS LIGHT PER RAIL ROW (2026-10-06). Pat: "feels like we should
-// somehow combine these into 1 status spot and just have different colors for
-// different status", then "we should definitely have a different indication
-// for something not running vs something dormant". A row used to carry two
-// dots: the run state before the provider logo, and a "needs your look" dot
-// before the title (renderer/stage/unseen-completions.cjs), and the
+// ONE STATUS LIGHT PER RAIL ROW (2026-10-06). One status spot with a color
+// per status, and a different mark for not running than for dormant. A row
+// used to carry two dots: the run state before the provider logo, and a
+// "needs your look" dot before the title
+// (renderer/stage/unseen-completions.cjs), and the
 // "finished" dot was the same blue as "working". This decides the ONE state
-// the light shows, in the order Pat would act on them: an answer he owes,
-// then work in flight, then a finished turn he has not seen, then a session
+// the light shows, in the order to act on them: an answer owed,
+// then work in flight, then a finished turn not yet seen, then a session
 // that is merely ready, then one Harbor put to sleep, then nothing running.
 // The project header's count (`.pg-attn`) still counts blocked and finished.
 

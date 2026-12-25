@@ -3,9 +3,8 @@
 
 // Drive: the phone's Sessions list must name every Codex session (2026-10-31).
 //
-// Pat, with a phone screenshot: "Codex (or any non-Claude) sessions don't show
-// up in mobile but I think they show up like as a perpetually 'hung' live
-// session." The phone server built its rail with no `profiles`, so provider
+// Codex (and other non-Claude) sessions were missing on the phone, showing
+// instead as live sessions that looked hung forever. The phone server built its rail with no `profiles`, so provider
 // history and the linker saw only the default ~/.codex and every live Codex pane
 // in another Codex home was a row titled "Live session".
 //

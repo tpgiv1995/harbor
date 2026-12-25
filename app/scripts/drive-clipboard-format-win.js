@@ -1,7 +1,7 @@
 'use strict';
 
-// Windows prod-drive for formatted copy and paste (2026-11-21, Pat: "less of a
-// pain in the ass to copy and paste data in and out of harbor"). An ISOLATED
+// Windows prod-drive for formatted copy and paste (2026-11-21: copying data
+// in and out of Harbor was too much work). An ISOLATED
 // Harbor (tmp userData and state, the real transcript corpus read-only, no
 // daemon start), born offscreen by HARBOR_E2E, never focused.
 //

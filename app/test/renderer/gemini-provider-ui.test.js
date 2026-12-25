@@ -111,8 +111,8 @@ test('a Gemini plan is a choice only between two roots; Cursor never; Claude and
 
 // -- Window: terminal fallback, read-only rule, plan badge -------------------------------------------------
 
-// 2026-11-24 (Pat, on a new Gemini window that opened on agy's colour page in a raw terminal: "you didn't even bother
-// to build out a harbor screen for gemini"): a new Gemini window is the designed window, like codex and cursor, and
+// 2026-11-24 (a new Gemini window opened on agy's colour page in a raw terminal, with no
+// Harbor screen for it): a new Gemini window is the designed window, like codex and cursor, and
 // Google's first-run pages come up as the Gemini setup card (GeminiSetupCard.jsx, main/gemini-first-run.js).
 test('a new Gemini pane with no transcript yet shows the designed window, not its terminal', () => {
   const PANE = { paneId: 'p1' };

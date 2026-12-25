@@ -1,7 +1,7 @@
 'use strict';
 
-// Pat, 2026-08-10: "my harbor app keeps closing unexpectedly. twice now this has
-// happened". The journal showed the renderer dying at 02:20:29 and the main
+// 2026-08-10: the Harbor app closed unexpectedly twice.
+// The journal showed the renderer dying at 02:20:29 and the main
 // process surviving it for eleven minutes, publishing into a frame that was
 // gone and logging 704 errors, holding the single-instance lock the whole time
 // so the launcher did nothing.

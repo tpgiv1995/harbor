@@ -113,7 +113,7 @@ const PAGE_DRIVER = `
           firstPrompt: prompt,
           lastActive: new Date(1700000000000 + n * 1000).toISOString(),
           lastActiveMs: 1700000000000 + n * 1000 + seq,
-          home: ['personal', 'team', 'work'][n % 3],
+          home: ['personal', 'team', 'third'][n % 3],
           provider: n % 5 === 0 ? 'codex' : 'claude',
           model: null,
           isLive: n % 97 === 0,

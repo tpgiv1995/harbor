@@ -4,7 +4,7 @@ You are the adversarial reviewer for an uncommitted change in this repo (C:\dev\
 
 ## What Pat asked for
 
-Pat (the owner), looking at the Orch view: "one of the whole points of this orchestration diagram / visual view update was to see these little sub workers. you can play around with how best to do this but showing all these down below defeats the whole point. need to get these included". Below the team chart (a Miro-style board of agent cards with reporting lines, landed 2026-11-02) sat a long separate "Sub-sessions" list: Codex sub-agents (thread_spawn children like "Rawls (/root/runtime_foundations)"), approval reviews, headless `claude -p` runs (sdk-cli entrypoint), `codex exec` roots and batch workers, grouped by parent or "Without a known parent".
+Pat (the owner), looking at the Orch view: a main point of the chart was to see the little sub-workers on it, so listing them all below it defeats that; they go on the chart, drawn however works best. Below the team chart (a Miro-style board of agent cards with reporting lines, landed 2026-11-02) sat a long separate "Sub-sessions" list: Codex sub-agents (thread_spawn children like "Rawls (/root/runtime_foundations)"), approval reviews, headless `claude -p` runs (sdk-cli entrypoint), `codex exec` roots and batch workers, grouped by parent or "Without a known parent".
 
 ## What the change does
 

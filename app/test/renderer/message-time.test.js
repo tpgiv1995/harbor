@@ -1,7 +1,7 @@
 'use strict';
 
-// The time on each prompt and reply (2026-11-16, Pat: "time stamps on messages
-// ... needs to be in my timezone"): src/renderer/stage/message-time.cjs.
+// The time on each prompt and reply (2026-11-16: messages need time stamps, in
+// the reader's timezone): src/renderer/stage/message-time.cjs.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

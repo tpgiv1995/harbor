@@ -9,8 +9,8 @@
 // for 90 seconds precisely BECAUSE it just died. That day the session daemon
 // restarted at 20:14:13.665Z, Harbor's in-flight send found its pane gone 78ms
 // later, and the send log then shows two sessions refusing four times over four
-// minutes at 21s, 34s, 68s and 78s, with Pat's typed messages stranded in their
-// composers: "i get that error all the time and youve never fixed it".
+// minutes at 21s, 34s, 68s and 78s, with typed messages stranded in their
+// composers, and the same error kept coming back.
 //
 // The guard is a PROXY. Harbor answers the real question instead (the tee names
 // the owning pid, /proc says whether it lives, a scan says whether anything

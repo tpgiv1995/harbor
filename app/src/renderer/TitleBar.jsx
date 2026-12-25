@@ -393,9 +393,9 @@ function WorkersChip({ workers, onOpenWorker }) {
 // nothing here installs anything until a click says so. The menu shows WHAT the
 // update changes (the release-note lines for exactly the versions being
 // crossed) and WHAT IT MAY BREAK IN HARBOR (lines matching a Harbor contract
-// are highlighted with the reason and the proof command), because "an update
-// reverted something we built and we burned a day on it" is the failure this
-// exists to prevent.
+// are highlighted with the reason and the proof command), because an
+// update that silently undoes something we built, and costs a day to find, is
+// the failure this exists to prevent.
 function relAgo(iso) {
   if (!iso) return 'never';
   const t = Date.parse(iso);

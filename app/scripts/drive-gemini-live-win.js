@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// LIVE END-TO-END PROOF that Gemini is a real Harbor provider (2026-11-23, Pat: "Make Gemini a Harbor provider
-// first"; "be sure we get the gemini icon like we have for claude / codex / cursor for those sessions").
+// LIVE END-TO-END PROOF that Gemini is a real Harbor provider (2026-11-23: Gemini comes in as a
+// provider of its own, with its icon on its sessions as Claude, Codex and Cursor have).
 //
 // The REAL app (built renderer, real main process) runs hidden and offscreen against an ISOLATED store, config,
 // session daemon and profile (the README capture's isolation, scripts/lib/capture-runtime.cjs), with ONE escape:

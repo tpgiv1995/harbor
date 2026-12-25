@@ -2,8 +2,8 @@
 
 // WHAT HARBOR DOES WHEN ITS OWN RENDERER DIES.
 //
-// Live-caught 2026-08-10, reported as "my harbor app keeps closing
-// unexpectedly". At 02:20:29 the render frame went away and the main process
+// Live-caught 2026-08-10, reported as the app closing by itself, again and
+// again. At 02:20:29 the render frame went away and the main process
 // carried on as if nothing had happened: it kept publishing sidebar updates
 // into a frame that no longer existed, logged 704 copies of
 //

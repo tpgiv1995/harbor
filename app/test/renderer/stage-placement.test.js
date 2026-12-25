@@ -36,9 +36,9 @@ test('invalid requested cells fall back to reading order; manual positions are p
   }
 });
 
-// 2026-10-07, Pat dragged a window from the middle of a full 4x4 stage to the
-// empty cell after the last window and it "left behind a 'gap'": "the others
-// would 'slide' and adjust and there wouldn't be that gap".
+// 2026-10-07: dragging a window from the middle of a full 4x4 stage to the
+// empty cell after the last window left a gap behind. The other windows should
+// slide and adjust so that no gap stays.
 const slots = (tiles) => Object.fromEntries(tiles.map(t => [t.sessionId, t.slot]));
 const grid = (n) => Array.from({ length: n }, (_, i) => tile(`w${i}`, i));
 
@@ -58,8 +58,8 @@ test('the last window still moves into the empty cell after it (three windows, o
   assert.deepEqual(slots(placed), { w0: 0, w1: 1, w2: 3 });
 });
 
-// Same evening, Pat: "i would want it to slide in between the two, not swap.
-// swap is a terrible design choice".
+// Same evening: a drop between two windows slides the dragged one in between
+// them; it never swaps.
 test('dropping onto another window slides the windows between, never swaps', () => {
   assert.deepEqual(slots(placeDraggedTile({ tiles: grid(5), sessionId: 'w1', cell: 3 })), { w0: 0, w1: 3, w2: 1, w3: 2, w4: 4 }, 'forward: w2 and w3 slide back, w1 takes cell 3');
   assert.deepEqual(slots(placeDraggedTile({ tiles: grid(5), sessionId: 'w3', cell: 1 })), { w0: 0, w1: 2, w2: 3, w3: 1, w4: 4 }, 'backward: w1 and w2 slide on, w3 takes cell 1');

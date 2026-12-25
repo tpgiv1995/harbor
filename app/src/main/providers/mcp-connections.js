@@ -2,9 +2,9 @@
 
 // CONNECTIONS: Harbor's own surface for Claude Code's /mcp (2026-10-24, Pat,
 // after a claude.ai connector showed "needs authentication" and /mcp left him
-// at a raw-screen panel whose cursor he could not see: "this probably applies
-// to a lot of the like settings and config options that you can do in the
-// claude code cli so please review and provide a better interface").
+// at a raw-screen panel whose cursor he could not see; he asked for a better
+// interface to this and to the other settings the CLI keeps behind such
+// screens).
 //
 // Every fact comes from the CLI itself, run for the SESSION'S config home and
 // folder, never from a scraped screen:

@@ -49,12 +49,12 @@ function planLabel(session, profiles) {
   return planName(profiles, session?.home || session?.account) || 'Plan';
 }
 
-// CONNECTION STATE COSTS ONE PILL, NEVER HALF THE SCREEN (2026-10-21, Pat: "if
-// it disconnects then theres this massive fucking pinned header section that
-// takes up over half the screen"). A drop used to add a full-width banner row to
+// CONNECTION STATE COSTS ONE PILL, NEVER HALF THE SCREEN (2026-10-21: a
+// disconnect pinned a header section over more than half of the screen). A drop
+// used to add a full-width banner row to
 // the header AND a "Cannot reach harbor-server" card above the conversation,
 // 340px together on a 932px phone, and with the keyboard up that pushed the box
-// he was typing in under the keyboard. The state now lives in a pill on the
+// being typed in under the keyboard. The state now lives in a pill on the
 // header's identity row: "Reconnecting" for the first seconds, "Offline" after.
 // Tapping it retries at once and says why; the conversation, the list and the
 // typed text all stay where they are. The full-screen explanation is kept for the

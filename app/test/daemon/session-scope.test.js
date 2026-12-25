@@ -99,8 +99,8 @@ systemdTest('2b. the CPU ceiling is derived the same way, and the desktop outran
   // The hole the memory work left: `CPUQuotaPerSecUSec=infinity` and no
   // CPUWeight, so one session's headless-Chrome render sweep took 9.5 cores,
   // pinned the package at 105C and held the fans at maximum with nothing
-  // anywhere saying no. Pat reported it as the laptop "kicking on the
-  // afterburners" for no reason that passed his sniff test.
+  // anywhere saying no. Pat reported it as the laptop's fans
+  // running at full speed for no reason he could see.
   const big = cpuLimits(24);
   assert.equal(big.usable, 16, 'a third of 24 cores stays out of Harbor\'s reach');
   assert.equal(big.quotaPercent, 1600, 'systemd wants a percentage per core');

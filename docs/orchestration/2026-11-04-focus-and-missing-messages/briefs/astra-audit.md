@@ -13,7 +13,7 @@ foreground, which is literally bug 1). Do not use the browser MCP or god Chrome.
 tests (`cd app; npm test -- <filter>`, one filter per run), never the full suite. Committed fixtures must be
 SYNTHETIC: this repo is published publicly; real logs stay in `private/` (gitignored).
 
-## Bug 1: "taken out of the text box while typing"
+## Bug 1: focus leaves the text box mid-typing
 Pat types in a session's message box (`app/src/renderer/stage/ComposeEditor.jsx`, a contenteditable) and
 keys suddenly stop landing; he must click back in. Many times a day, worst tonight.
 
@@ -47,7 +47,7 @@ WSL/Windows likely to steal focus the same way? Is the 9bcc636 win32 maximize ch
 `isMaximized()` consumers, the title bar maximize button, saved window state on quit)? Explain 22:54:20 if
 the evidence allows.
 
-## Bug 2: "missing messages, mainly mine, when I scroll up"
+## Bug 2: messages missing on scroll-up, mostly the user's own
 Claude session's claims: a window opens on its last 1 MB (`MAX_INITIAL_BYTES`, `app/src/main/providers/transcript.js`)
 and no desktop code ever pages back (`pageTranscript` has no caller); busy transcripts make 1 MB about 20
 minutes; every restart/reload (five tonight, `private/inputs/harbor-boots.jsonl`) cut each window to that.

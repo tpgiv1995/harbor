@@ -2,7 +2,7 @@
 
 Branch `mobile-qol-2026-10-31`, base `44fc1ed`. Three changes from Pat's screenshot of a working session on his iPhone:
 Stop leaves its own row, a "new session here" button, a one-tap "copy session id" button. Then two rounds of feedback
-on the composer (Pat: "this looks terrible ... you shouldnt be trying to invent this stuff yourself every time", then a
+on the composer (Pat rejected the look and did not want it invented from scratch each time, then sent a
 screenshot of Claude's phone composer) and an adversarial review of the first commit. Everything was built into a
 scratch folder (`_astra\dist-web`) and driven there; `app\dist-web` and the live phone server were not touched.
 

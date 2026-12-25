@@ -219,8 +219,8 @@ export function CommandBar({
   // which colours ranges without touching the DOM. Both mechanisms existed only
   // because a textarea can neither grow nor colour part of its own text.
 
-  // The format toolbar is a toggle next to the mic (Pat, 2026-07-26: "just like
-  // MS Teams"), and Teams remembers whether you left it open.
+  // The format toolbar is a toggle next to the mic (2026-07-26, as in MS
+  // Teams), and Teams remembers whether you left it open.
   const [formatOpen, setFormatOpen] = useState(() => {
     try { return window.localStorage.getItem('harbor-compose-format') === '1'; } catch { return false; }
   });
@@ -324,8 +324,8 @@ export function CommandBar({
   const shownSuggestion = wantsSuggestion ? suggestion : null;
 
   // Selecting a window ARMS the composer: rail click, tile click, Ctrl+digit
-  // and Alt+arrows all land ready to type (Pat, 2026-07-25: "i dont want to
-  // have to click into the text box every time"). Once per selected session,
+  // and Alt+arrows all land ready to type (2026-07-25: no click into the text
+  // box needed). Once per selected session,
   // when it first becomes typeable, so a mid-session capability change never
   // re-steals focus from something else.
   const armedForRef = useRef(null);
@@ -690,7 +690,7 @@ export function CommandBar({
       ? sendState.detail || PHASE_TEXT[sendState.phase]
       // A finished resume used to clear the line to nothing, so the only
       // feedback for "Resume" was a flicker and then silence, which reads as a
-      // dead button (Pat, 2026-07-25). A terminal phase that carries a detail
+      // dead button (2026-07-25). A terminal phase that carries a detail
       // says what happened; index.jsx clears it after 2.5s.
       : sendState?.phase === 'sent' && sendState.detail
         ? sendState.detail
@@ -752,7 +752,7 @@ export function CommandBar({
 
   // Recognition runs over the WHOLE draft (see slash-tokens.cjs): the leading
   // token keeps command-intent semantics, a known command later in the text
-  // (Pat's /quality-at-the-end pattern) recolors too, and only the token still
+  // (the /quality-at-the-end pattern) recolors too, and only the token still
   // being typed at the end of the draft drives the popup.
   const knownCommandNames = useMemo(() => new Set(allCommands.map((c) => c.name)), [allCommands]);
   const draftSlashTokens = useMemo(() => parseSlashTokens(text), [text]);
@@ -998,7 +998,7 @@ export function CommandBar({
               {/* LIVE voice mode, distinct from the mic beside it: the mic dictates
                   into this draft, this opens a spoken conversation with an agent
                   that can read and drive the open sessions. Two different things,
-                  so two buttons (Pat asked for it next to the mic, 2026-07-27). */}
+                  so two buttons (next to the mic, 2026-07-27). */}
               {liveVoice ? (
                 <button
                   type="button"
@@ -1036,7 +1036,7 @@ export function CommandBar({
             ) : null}
           {/* Both buttons draw real icons rather than the bare glyphs they used to
               (↑ and ■). The send glyph inherited a near-black colour on a blue
-              gradient, which is the "tacky" Pat flagged 2026-07-27; a white
+              gradient, which looked cheap (2026-07-27); a white
               stroked mark reads as a button at 40px and matches the mic and format
               controls, which have been SVGs all along. */}
           {showStop ? (
@@ -1203,7 +1203,7 @@ export function CommandBar({
                   <div className="cap-sec">
                     <div className="cap-sec-h">Live voice</div>
                     {/* The picker exists because the whole point of the feature was
-                        that Pat disliked the voices he was offered elsewhere. The
+                        to get better voices than were offered elsewhere. The
                         list is the REALTIME set; a voice cannot change mid-call
                         once audio has been emitted, so a change made while live
                         says it applies to the next one rather than silently not

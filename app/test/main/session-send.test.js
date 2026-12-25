@@ -64,7 +64,7 @@ test('link registry sets, resolves, prunes by pane and ttl', () => {
 // (2026-08-09). `makeHarness` has 95 call sites and several run it more than
 // once, so ONE `npm test` left about 2,900 `harbor-session-send-test-*`
 // directories behind, roughly two thirds of the 4,400 the whole suite creates.
-// Pat's /tmp had reached 18,842 entries, and /tmp here is a TMPFS, so every one
+// The machine's /tmp had reached 18,842 entries, and /tmp here is a TMPFS, so every one
 // of those was RAM on a box whose actual problem is memory pressure.
 // `scripts/sweep-test-tmp.js` is the net that catches whatever a killed run
 // abandons; this is the source, and a suite should not need the net on a run
@@ -282,7 +282,7 @@ test('damaged divider: real confirmation remains blocked and refuses a send', as
   assert.equal(h.sent.length, 0);
 });
 // Claude Code's cold-resume warning (2.1.304 turned it on for Pro and Max; the
-// server switch `tengu_amber_tally` was already live on four of Pat's homes on
+// server switch `tengu_amber_tally` was already live on four config homes on
 // 2026-10-24). It asks before a send into an inactive conversation whose resume
 // would cost 5% or more of the 5-hour limit, keeps the typed message in the
 // box, and when another server switch is on puts the default focus on "Start a
@@ -557,7 +557,7 @@ test('keys the session refuses fail the send at once, without waiting for the pr
 // the clipboard when it reaches the chord, so a pane that never read its chord
 // could attach the NEXT image put there. While that pane is still frozen on the
 // same screen, other images go by path and the clipboard is left alone (never
-// cleared: that wiped Pat's own copy and could not stop the late read anyway).
+// cleared: that wiped the user's own copy and could not stop the late read anyway).
 test('while a frozen pane still owes its clipboard read, the next image goes by path and the clipboard is untouched', async () => {
   const h = makeHarness({ panes: ['pane-1', 'pane-2'], controlled: 'pane-2' });
   const FROZEN = `✻ Working… (frozen)\nconversation\n${PROMPT_RULE}\n❯ \n${PROMPT_RULE}`;
@@ -943,7 +943,7 @@ test('a strict send to a session the inbox registry marks cleared types nothing;
       (error) => error.code === 'SESSION_CLEARED' && error.clearedInto === NEW,
     );
     assert.deepEqual(typed(h), []);
-    const plain = await send.send({ sessionId: OLD, text: 'Pat typing into the window he sees', pane: target });
+    const plain = await send.send({ sessionId: OLD, text: 'typed into the window that is open', pane: target });
     assert.equal(plain.ok, true);
   } finally {
     if (saved === undefined) delete process.env.HARBOR_INBOX_DIR; else process.env.HARBOR_INBOX_DIR = saved;
@@ -1095,7 +1095,7 @@ test('a strict send whose session is cleared during the final pane lookup launch
   }
 });
 
-// Round ten: an agent's message never reopens a session; Pat's still does.
+// Round ten: an agent's message never reopens a session; a typed one still does.
 test('a strict send with no live pane is refused and launches nothing; a plain send resumes', async () => {
   const h = makeHarness({ panes: [] });
   h.deps.readPane = async () => '  ready\n──────────────\n❯\n──────────────\n  opus 5 xhigh\n  hint';
@@ -1105,8 +1105,8 @@ test('a strict send with no live pane is refused and launches nothing; a plain s
     (error) => error.code === 'NO_LIVE_PANE',
   );
   assert.deepEqual(h.resumeCalls, [], 'nothing launched for the agent');
-  await send.send({ sessionId: 'sess-closed', text: 'from Pat', resumeOnly: true }).catch(() => {});
-  assert.equal(h.resumeCalls.length, 1, 'Pat\'s own send still resumes');
+  await send.send({ sessionId: 'sess-closed', text: 'from you', resumeOnly: true }).catch(() => {});
+  assert.equal(h.resumeCalls.length, 1, 'a typed send still resumes');
 });
 
 // Round nine: the image checks read the wide frame.
@@ -1157,7 +1157,7 @@ test('a text send never rides behind a screenshot paste the pane has not read', 
     (error) => error.code === 'EARLIER_IMAGE_IN_PROMPT',
   );
   assert.deepEqual(typed(h), [IMAGE_PASTE]);
-  // Pat sends or clears it: the prompt no longer holds the chip, and the pane is free.
+  // The user sends or clears it: the prompt no longer holds the chip, and the pane is free.
   claude.screen = `conversation\n${PROMPT_RULE}\n❯ \n${PROMPT_RULE}\n  ⏵⏵ bypass permissions on`;
   await send.send({ sessionId: 's-shot', text: 'an unrelated message', pane: target }).catch(() => {});
   assert.ok(typed(h).includes('an unrelated message'), 'typed once the screenshot left the prompt');
@@ -1498,7 +1498,7 @@ test('a picture path Claude leaves as text is refused with no Enter, and owes no
   );
   assert.equal(typed(h).filter((x) => x === '\r').length, 0, 'no Enter');
   assert.equal(typed(h).filter((x) => x === 'look at this').length, 0, 'the caption was not typed behind it');
-  assert.match(pane.draft, /unreadable\.png/, 'the path is left in the prompt for Pat to clear');
+  assert.match(pane.draft, /unreadable\.png/, 'the path is left in the prompt to clear by hand');
   // Nothing is owed: the next send is refused at once for the draft, not held
   // waiting for a chip that will never come.
   await assert.rejects(send.send({ sessionId: 's-literal', text: 'next', pane: target }), (error) => error.code === 'PROMPT_BUSY');
@@ -2183,9 +2183,9 @@ test('an Enter Claude swallowed is pressed again while the message still sits in
   const pane = composerPane(h, { swallowEnters: 1 });
   const send = createSessionSend(h.deps);
 
-  await send.send({ sessionId: 's-swallowed', text: 'group the outlined squares together', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  await send.send({ sessionId: 's-swallowed', text: 'stack the numbered labels on a line', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
 
-  assert.deepEqual(typed(h), ['group the outlined squares together', '\r', '\r']);
+  assert.deepEqual(typed(h), ['stack the numbered labels on a line', '\r', '\r']);
   assert.equal(pane.draft, '');
 });
 
@@ -2203,7 +2203,7 @@ test('the image send that failed live: a swallowed Enter after an image and a pa
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   const pane = composerPane(h, { swallowEnters: 1 });
   const send = createSessionSend(h.deps);
-  const body = 'love this visual but can you check on the outlined ones?\n\nadditionally group them by sub-group';
+  const body = 'nice layout so far but can you fix up the shaded panels?\n\nalternatively sort those by sections';
 
   await send.send({ sessionId: 's-image-swallowed', text: body, images: ['/cache/shot.png'], pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
 
@@ -2308,9 +2308,9 @@ test('composerSendState reads the 2.1.295 prompt shapes it used to miss', () => 
   assert.equal(composerSendState(enterFixture('shell-mode-prompt-2.1.295.txt'), { text: '!echo something else' }), 'pending');
 });
 
-// 2026-10-14, Pat from the phone: "FYI" with a screenshot sat on "sending" for
-// three minutes and was refused, and the next session's first message ("What's
-// the deal? Fix please", also with a screenshot) was refused while Claude
+// 2026-10-14, from the phone: "FYI" with a screenshot sat on "sending" for
+// three minutes and was refused, and the next session's first message (also
+// with a screenshot) was refused while Claude
 // actually submitted it. The phone server has no clipboard, so it types the
 // upload's path on an "Image:" line above the message, and CLI 2.1.299 turns a
 // pasted image path into an [Image #N] chip. The prompt showed the message, as
@@ -2341,16 +2341,16 @@ test('a short phone message with an image is sent when Claude draws the path as 
   const target = { paneId: 'pane-1', workspaceId: 'ws-1' };
 
   await send.send({ sessionId: 's-phone-fyi', text: 'FYI', images: [PHONE_SHOT], pane: target });
-  await send.send({ sessionId: 's-phone-fyi', text: 'What\u2019s the deal? Fix please', images: [PHONE_SHOT], pane: target });
+  await send.send({ sessionId: 's-phone-fyi', text: 'Here\u2019s the page. Any notes?', images: [PHONE_SHOT], pane: target });
 
   // Each picture is pasted by itself and its chip seen before the caption is
   // typed (round twenty-eight).
   assert.deepEqual(typed(h), [
     `\x1b[200~"${PHONE_SHOT}"\x1b[201~`, 'FYI', '\r',
-    `\x1b[200~"${PHONE_SHOT}"\x1b[201~`, 'What\u2019s the deal? Fix please', '\r',
+    `\x1b[200~"${PHONE_SHOT}"\x1b[201~`, 'Here\u2019s the page. Any notes?', '\r',
   ], 'each typed once, each submitted with one Enter');
   assert.equal(pane.draft, '');
-  assert.deepEqual(pane.echoed, ['[Image #13]FYI', '[Image #14]What\u2019s the deal? Fix please']);
+  assert.deepEqual(pane.echoed, ['[Image #13]FYI', '[Image #14]Here\u2019s the page. Any notes?']);
 });
 
 // 2026-10-28, Claude Code 2.1.311: a path that shares its line with other words
@@ -2383,7 +2383,7 @@ test('two phone images each get a line of their own', async () => {
 // Round twenty-eight: each picture is pasted by itself, and the first paste
 // needs an empty prompt (round fourteen), as the desktop's always did. A chip
 // cannot say which picture it is, so an earlier try in the prompt is left for
-// Pat to send or clear, and nothing is typed twice.
+// the user to send or clear, and nothing is typed twice.
 test('a phone image message already in the prompt is never typed again: the send is refused and the prompt left as it was', async () => {
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   delete h.deps.setXClipboardImage;
@@ -2417,10 +2417,10 @@ test('a prompt that never shows the typed text gets no Enter, an honest error, a
   send.emitter.on('status', (s) => { if (s.phase === 'error') errors.push(s.detail); });
 
   await assert.rejects(
-    send.send({ sessionId: 's-deaf', text: 'i like the calm stone a lot more', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } }),
+    send.send({ sessionId: 's-deaf', text: 'the second header reads far best', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } }),
     (error) => error.code === 'PROMPT_NEVER_HELD' && /did not press Enter and nothing was sent/.test(error.message),
   );
-  assert.deepEqual(typed(h), ['i like the calm stone a lot more'], 'Enter is never pressed blind');
+  assert.deepEqual(typed(h), ['the second header reads far best'], 'Enter is never pressed blind');
   assert.match(errors[0] || '', /prompt never showed your text/);
   const log = await readSendLog(h.deps.sendLogFile, (rows) => rows.some((r) => r.phase === 'prompt-never-held'));
   assert.ok(log.some((r) => r.phase === 'prompt-never-held' && r.state === 'pending'));
@@ -2458,11 +2458,11 @@ test('a dim suggested prompt that reads like the message is not the message', as
 
 // 2026-10-10: a brand-new cdt-app session drew its empty prompt, then kept
 // Harbor's typing in its startup buffer for over half a minute on a machine at
-// 100% CPU. Harbor gave up after 7.5 s and said "nothing was sent", Pat sent
-// again, Harbor typed the message a second time, and both copies landed in the
+// 100% CPU. Harbor gave up after 7.5 s and said "nothing was sent", the message
+// was sent again, Harbor typed it a second time, and both copies landed in the
 // prompt later. composerPane's renderDelayReads stands in for that buffer: the
 // typing shows only after that many reads.
-const NEW_SESSION_MESSAGE = 'pick up three pieces of cdt-app work; read the findings first';
+const NEW_SESSION_MESSAGE = 'take on three parts of the reports work; read the notes first';
 
 test('a starting Claude that shows the typing late still gets it once, with one Enter, and says why it waits', async () => {
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
@@ -2629,7 +2629,7 @@ test('a different message after a refusal is not typed on top of the earlier one
     (e) => e.code === 'PROMPT_HOLDS_EARLIER',
   );
   assert.deepEqual(typed(h), [NEW_SESSION_MESSAGE], 'neither the rewrite nor an Enter went in');
-  assert.equal(pane.draft, NEW_SESSION_MESSAGE, 'the earlier message is left in the prompt for Pat');
+  assert.equal(pane.draft, NEW_SESSION_MESSAGE, 'the earlier message is left in the prompt');
 });
 
 test('a prompt already holding the message twice gets nothing typed and no Enter', async () => {
@@ -2647,15 +2647,15 @@ test('a prompt already holding the message twice gets nothing typed and no Enter
   assert.deepEqual(typed(h), []);
 });
 
-// 2026-11-04, Pat from the phone: "I'm in a death loop on this mobile session
-// where it won't let me send messages". His message ended "Send to me via /dm",
+// 2026-11-04, from the phone: one session went into a loop where no message
+// could be sent. The message ended in "/dm",
 // and Claude 2.1.316 drew the rest of the matching command after it ("/dml-log
 // +3"), which only Tab takes. Harbor read that as part of the message, refused
 // every send as "never shown", and each give-up let the next send type the
 // message again behind the copy already there, until the prompt held three.
-const GHOST_MESSAGE = 'Not sure I quite loved the back of the card (with the name and details). Can you clean that up?\n\n'
-  + 'Then can you make a simple high quality animation of the front flipping over to show the detail, and shuffling '
-  + 'through each of the three cards? Send it to me via /dm';
+const GHOST_MESSAGE = 'The header on the report page sits too low (above the title and totals rows). Can you raise it?\n\n'
+  + 'Then can you make a short and very smooth animation of the panel sliding open to show the totals, and stepping '
+  + 'through each of the three pages? Send it to me via /dm';
 const endsInSlashWord = (draft) => (/(?:^|\s)\/[\w:.-]*$/.test(draft) ? 'l-log +3' : '');
 const LONG_AGO = () => new Date(Date.now() - 12 * 60 * 60_000).toISOString();
 
@@ -2799,9 +2799,9 @@ test('a frame with no prompt box right after Enter is read again, not taken as d
   };
   const send = createSessionSend(h.deps);
 
-  await send.send({ sessionId: 's-blank', text: 'group them by sub-group', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  await send.send({ sessionId: 's-blank', text: 'sort those by team name', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
 
-  assert.deepEqual(typed(h), ['group them by sub-group', '\r', '\r']);
+  assert.deepEqual(typed(h), ['sort those by team name', '\r', '\r']);
   assert.equal(pane.draft, '');
 });
 
@@ -3075,8 +3075,8 @@ test('codexBoxState reads the real Codex box: stuck, taken, placeholder, footer 
   assert.equal(codexBoxState(codexFixture('codex-0.165.0-update-screen-120.txt'), { text: 'x' }), 'noprompt');
 });
 
-// A CODEX ON ULTRA EFFORT DRAWS ITS BOX WITH "»" (2026-11-05, Pat: "codex not
-// working on new session"). Codex 0.166.0 starts with "›" and, once startup
+// A CODEX ON ULTRA EFFORT DRAWS ITS BOX WITH "»" (2026-11-05, a new session
+// that did not work). Codex 0.166.0 starts with "›" and, once startup
 // ends, redraws the box as "» Ask Codex to do anything" on ultra and on no
 // other effort (measured on gpt-6-astra and gpt-6.1-sol, every effort, in a
 // throwaway home); the transcript keeps "›" for earlier prompts. Harbor knew
@@ -3106,7 +3106,7 @@ test('a send into an Ultra Codex (box drawn with ») is typed, submitted and con
   assert.equal(typed(h).filter((t) => t === '\r').length, 1, 'one Enter, taken');
 });
 
-// A LONG PASTE TAKES CODEX SECONDS TO SHOW (2026-11-05, Pat's 21,300-character
+// A LONG PASTE TAKES CODEX SECONDS TO SHOW (2026-11-05, a 21,300-character
 // handoff): on Windows it arrives one key event per character and nothing is
 // drawn until the last one, measured at 0.7 to 0.85 ms per character (21,300
 // characters: 14.7 s at 4 load workers, 18.0 s at 10). The old wait was 60
@@ -3323,7 +3323,7 @@ test('a Codex box holding a pasted block shaped like this message, which this Ha
 });
 
 test('a send into a working Codex reads the box over its key-hint footer', async () => {
-  const text = "also - please adjust your settings to be on 'max' effort or tell me how to";
+  const text = "also - please switch the export over to the 'wide' style or show me how to";
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   const pane = codexPane(h, { working: true, burstReads: 2 });
   await createSessionSend(h.deps).send({ sessionId: 'pane:codex-working', text, provider: 'codex', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
@@ -3678,7 +3678,7 @@ for (const { name, text, expected } of [
   });
 }
 
-// 2026-11-04, Pat: "i keep having text get cut off in this chat". Every
+// 2026-11-04, typed text was arriving cut off. Every
 // one-line send over 1,024 characters since Oct 30 reached Claude as its last
 // piece only (1,611 sent, 587 arrived; 1,092 sent, 68 arrived), because it was
 // typed in one write and the CLI keeps only the last 1,024-character piece of a
@@ -3892,9 +3892,9 @@ test('resume into a working turn delivers (queues) the message instead of report
   Date.now = () => now;
   try {
     const send = createSessionSend(h.deps);
-    const res = await send.send({ sessionId: 'busy-resume', text: 'closer but still not quite right' });
+    const res = await send.send({ sessionId: 'busy-resume', text: 'nearly there, one more small fix' });
     assert.equal(res.ok, true);
-    assert.deepEqual(h.sent.map((s) => s.text), ['closer but still not quite right', '\r']);
+    assert.deepEqual(h.sent.map((s) => s.text), ['nearly there, one more small fix', '\r']);
   } finally {
     Date.now = realNow;
   }
@@ -4535,7 +4535,7 @@ test('Claude /effort handles the same post-send full-history confirmation', asyn
 });
 
 // The real 2.1.303 dialog wraps its explanation at the pane edge, at a
-// different word per capture; the one-line match missed both (Pat, 2026-10-21).
+// different word per capture; the one-line match missed both (2026-10-21).
 for (const [fixtureName, level] of [['claude-2.1.303-effort-xhigh-120.txt', 'xhigh'], ['claude-2.1.303-effort-high-120.txt', 'high']]) {
   test(`Claude /effort confirms the real wrapped cache warning (${fixtureName})`, async () => {
     const dialog = fs.readFileSync(path.join(__dirname, '../fixtures/effort-switch', fixtureName), 'utf8');
@@ -5156,8 +5156,8 @@ test('opening a window sizes its pane so a dialog can fit in it', async () => {
 test('a dialog that still comes back clipped makes Harbor size the pane again', async () => {
   // Ink redraws on SIGWINCH, proven on a real dialog: growing the pty while the
   // dialog is already up makes Claude repaint the whole thing, question and
-  // option 1 included. So a clipped read is not a thing to describe to Pat, it
-  // is a thing to fix, and this is the retry that fixes it in place.
+  // option 1 included. So a clipped read is not a thing to describe to the user,
+  // it is a thing to fix, and this is the retry that fixes it in place.
   const h = makeHarness({ panes: ['pane-1'] });
   h.deps.readPane = async () => [
     "     tail of option 1's clipped description",
@@ -5179,8 +5179,8 @@ test('a dialog that still comes back clipped makes Harbor size the pane again', 
 // cannot be verified on a row the pane does not draw. That reasoning is still
 // exactly right, and it is why the walk keys on the option NUMBER and re-reads
 // after every keystroke: it steps the highlight up until the row scrolls into
-// view and only then presses Enter. Refusing outright just meant Pat did the
-// arrowing himself on a card that was already showing him the option.
+// view and only then presses Enter. Refusing outright just meant the user did the
+// arrowing by hand on a card that was already showing the option.
 test('answerMenu walks up to an option the viewport had scrolled off the top', async () => {
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   // A 3-row window over a 5-row menu, starting scrolled past option 1. Moving
@@ -5285,8 +5285,8 @@ test('answerMenu keeps its bearings when the list scrolls under the walk', async
   assert.equal(h.sent.map((s) => s.text).at(-1), '\r');
 });
 
-// ---- structural guard (Pat mandate 2026-07-21): a blocked pane must NEVER
-// be a dead end. Six dialog shapes were each fixed only after Pat hit them
+// ---- structural guard (mandate 2026-07-21): a blocked pane must NEVER
+// be a dead end. Six dialog shapes were each fixed only after they were hit
 // live; the guard inverts the design so an UNRECOGNIZED blocker still yields
 // an answerable in-window panel (raw screen tail + direct keys) instead of
 // nothing, and self-captures the screen as a fixture for the next parser fix.
@@ -5420,7 +5420,7 @@ test('getMenu fallback ignores the blank rows a visible-screen read pads below a
   assert.equal(menu?.fallback, true, 'blank grid rows must not hide the dialog from the classifier');
 });
 
-// Pat, 2026-07-25: "the resume functionality doesn't even work". A pane whose
+// 2026-07-25: resume did nothing. A pane whose
 // claude exited survives at a shell prompt with no agent_session, and
 // resolvePane accepts an unnamed pane on purpose (agent detection lags
 // 60-150s). resumeOnly then returned ok having done NOTHING: the button was
@@ -5500,7 +5500,7 @@ test('the recent scrape still wins when it has the dialog', async () => {
 });
 
 // Live-caught 2026-07-28, and the panel is worse than the dead end it replaced:
-// Pat's window put "NEEDS YOUR ANSWER" over a session that was simply idle with
+// a window put "NEEDS YOUR ANSWER" over a session that was simply idle with
 // a draft typed into it, hiding the composer behind a panel answering nothing.
 // Two things had to be wrong at once, and both are pinned here.
 const composerFixture = (name) => fs.readFileSync(
@@ -5541,10 +5541,10 @@ test('a dialog whose selected row starts with the pointer still gets a panel', a
   assert.ok(menu.screen.join('\n').includes('Rewind'));
 });
 
-// Live-caught 2026-10-13: Pat answered three numbered questions with "1. yes
+// Live-caught 2026-10-13: three numbered questions were answered with "1. yes
 // ... 2. ... 3. ...", so Claude's prompt line read "❯ 1. yes - ...", which is a
 // menu's selected row. The send stopped with "a prompt appeared in the session
-// while Harbor was typing", the answer panel offered keys over his own draft,
+// while Harbor was typing", the answer panel offered keys over the typed draft,
 // its Enter submitted it, and the retry typed it again: Claude got it twice.
 // Real 2.1.296 screens (idle, and mid-turn), words replaced.
 test('a draft that starts with a numbered list is not a question', async () => {
@@ -5613,7 +5613,7 @@ test('a real dialog question on its own line still counts as blocked', async () 
 });
 
 // ---- the dead end from the OTHER side (live-caught 2026-08-02) -------------
-// Pat's send refused with "the session is showing a prompt Harbor cannot fully
+// A send was refused with "the session is showing a prompt Harbor cannot fully
 // read; use the answer panel in its window" while the window showed an ordinary
 // idle session, "ready", and no panel to answer. Two causes, both pinned here.
 //
@@ -5621,8 +5621,8 @@ test('a real dialog question on its own line still counts as blocked', async () 
 // "compacting": BLOCKED_CHROME_RE matched that word MID-SENTENCE, exactly the
 // way "Do you want" used to match Claude's prose before it was anchored on
 // 2026-07-28. A session near its context limit talks about compacting
-// constantly, which is precisely when it happens. Real bytes from the pane he
-// was locked out of (`herdr pane.read`, 16 lines, recent, strip_ansi).
+// constantly, which is precisely when it happens. Real bytes from the pane that
+// was locked out (`herdr pane.read`, 16 lines, recent, strip_ansi).
 test('Claude\'s recap saying the next step is "compacting" is prose, not a blocker', async () => {
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   h.deps.readPane = async () => composerFixture('idle-composer-recap-mentions-compacting.txt');
@@ -5752,7 +5752,7 @@ async function readSendLog(logFile, done, deadlineMs = 5000) {
   }
 }
 
-// Live-caught 2026-07-28: Pat sent the same message to a session twice and it
+// Live-caught 2026-07-28: the same message was sent to a session twice and it
 // landed nowhere. Not in that session's transcript, not in another's, not even
 // as text in the pane's composer, and afterwards there was no way to tell WHICH
 // decision dropped it. A send that leaves no evidence can only be guessed at.
@@ -5855,9 +5855,9 @@ test('the pane is sized BEFORE the settle, never during it', async () => {
 //
 // Harbor pressed Enter first. So every typed answer declined the whole question
 // set (all of it, not just the one question), then typed the words into the
-// main composer and sent them as an ordinary chat message. Pat, exactly:
-// "when i hit 'type something' it doesnt give me a way to type anything" and
-// "i FUCKING HATE that it currently does submits everything when i hit enter".
+// main composer and sent them as an ordinary chat message. The result: "type
+// something" gave no way to type anything, and Enter submitted everything when
+// it should not have.
 const TEXT_MENU = [
   'Which solo option?',
   '  1. Solo one',
@@ -6168,16 +6168,16 @@ test('a row with no checkbox refuses to be ticked instead of reporting success',
   assert.equal(h.sent.filter((s) => s.text === ' ').length, 0, 'no Space was sent at it');
 });
 
-// PAT'S PHONE TEXT INTO CODEX (2026-11-01, three refusals while he watched):
+// PHONE TEXT INTO CODEX (2026-11-01, three refusals in a row):
 // "didn’t…" arrived in Astra's box as "didnt", so the box never matched and no
 // Enter was pressed. Codex sends now carry the ASCII twins.
 test('a Codex send with smart punctuation types its ASCII twins and is submitted', async () => {
-  const text = 'It should have done a lot more research\u2026 If it didn\u2019t then it didn\u2019t do what I asked \u2013 \u201cfully\u201d';
+  const text = 'The report should list every last file\u2026 If it can\u2019t then it can\u2019t meet the brief set \u2013 \u201cwhole\u201d';
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   h.deps.platform = 'win32';
   const pane = codexPane(h, { dropsSymbols: true });
   await createSessionSend(h.deps).send({ sessionId: 'pane:codex-phone', text, provider: 'codex', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
-  const ascii = 'It should have done a lot more research... If it didn\'t then it didn\'t do what I asked - "fully"';
+  const ascii = 'The report should list every last file... If it can\'t then it can\'t meet the brief set - "whole"';
   assert.deepEqual(typed(h), [`\x1b[200~${ascii}\x1b[201~`, '\r']);
   assert.deepEqual(pane.echoed, [ascii]);
 });
@@ -6486,7 +6486,7 @@ test('round 4: an image-only Codex send is not stopped by the text check', async
   assert.equal(pane.echoed.length, 1);
 });
 
-// 2026-11-02, Pat's screenshot into this very session: "failed: could not
+// 2026-11-02, seen in a screenshot of a live session: "failed: could not
 // confirm the message reached the session" on a message that had arrived. A
 // mid-turn send with a picture is queued as "[Image #8] <text>", and the
 // queued_command that carries the picture stores its prompt as a list of parts.
@@ -6496,7 +6496,7 @@ test('2026-11-02: a queued image send confirms by its enqueue, and only with the
   const path = require('node:path');
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'harbor-send-'));
   const file = path.join(dir, 't.jsonl');
-  const text = 'i dont have a way to send messages now that are queued';
+  const text = 'the queue label still shows after the reply has landed';
   await fsp.writeFile(file, `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: `[Image #8] ${text}` })}\n`);
   const send = createSessionSend(makeHarness({ panes: ['pane-1'] }).deps);
   const prepared = { path: file, preSize: 0 };
@@ -6957,7 +6957,7 @@ test('2026-11-02: the queued_command that carries a picture confirms its send (i
   const path = require('node:path');
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'harbor-send-'));
   const file = path.join(dir, 't.jsonl');
-  const text = 'now cant even see images? dude clean your shit up';
+  const text = 'now the export button is gone, please put it back';
   await fsp.writeFile(file, `${JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: [
     { type: 'text', text: `[Image #9] ${text}` },
     { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },

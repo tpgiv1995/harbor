@@ -27,7 +27,7 @@ function terminalView({ session, data, pane, tty } = {}) {
   //
   // Gemini's provisional pane (2026-11-24) is the designed window, like codex and cursor. Until then
   // (2026-11-23, DESIGN D12) it fell back to its terminal so Google's first-run pages could be answered
-  // there; Pat opened a new Gemini window onto a raw terminal and called it no Harbor screen at all.
+  // there; a new Gemini window then opened onto a raw terminal, with no Harbor screen at all.
   // Those pages are now the Gemini setup card in the window (GeminiSetupCard.jsx, main/gemini-first-run.js).
   const id = String(session?.id || '');
   const unnamed = id.startsWith('live:');
@@ -38,10 +38,10 @@ function terminalView({ session, data, pane, tty } = {}) {
   };
 }
 
-// WHERE THE KEYBOARD GOES WHEN A WINDOW IS CLICKED (2026-10-24, Pat on /mcp:
-// "if you toggle it back to the terminal then that doesnt work either"). He
-// opened >_ and clicked the window's focus button a second later; the button
-// kept keyboard focus, so every key he pressed went to it and the dialog in
+// WHERE THE KEYBOARD GOES WHEN A WINDOW IS CLICKED (2026-10-24: on /mcp,
+// switching back to the terminal did not work either). After opening >_, a
+// click on the window's focus button a second later left keyboard focus on
+// the button, so every key pressed went to it and the dialog in
 // the terminal never moved (driven: three Down presses after that click left
 // the /mcp pointer where it was; a click inside the terminal fixed it, and
 // nothing on screen said so). A window showing its terminal is a terminal: a

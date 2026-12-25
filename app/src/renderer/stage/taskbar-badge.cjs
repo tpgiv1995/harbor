@@ -38,13 +38,13 @@ function taskbarBadgeKey(plan) {
 // The App recomputes the plan on every transcript update of every open window, so the scheduler
 // sends only when what the taskbar would show changes; re-sending the same badge is harmless to
 // Windows (an identical set on a showing overlay is invisible, filmed 2026-10-04) but pointless.
-// The 2026-09-29 "blink" ("i see '2' and it shows for a couple seconds, goes away, then pops up
-// again with 2") was NOT a replayed identical set, as first believed: app.setBadgeCount was
+// The 2026-09-29 "blink" (the number 2 showed for a couple of seconds, went away and came back)
+// was NOT a replayed identical set, as first believed: app.setBadgeCount was
 // wiping the overlay every few seconds and each re-send popped it back (main/index.js
 // setAppBadgeCount).
 //
-// And only a change may restart the coalescing clock (2026-10-04, "i dont get the blue / yellow
-// alert numbers anymore"). When each recompute re-armed the timer, any window streaming faster
+// And only a change may restart the coalescing clock (2026-10-04, when the blue and yellow
+// alert numbers had stopped appearing). When each recompute re-armed the timer, any window streaming faster
 // than the delay kept the badge from ever being sent (scripts/drive-taskbar-badge-win.js: a
 // question raised while another window streamed, 36 updates in 4s, zero sends).
 function createTaskbarBadgeScheduler({

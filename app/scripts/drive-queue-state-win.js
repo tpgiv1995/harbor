@@ -2,9 +2,8 @@
 
 // Shipped renderer, real transcript parser and sidebar model, synthetic fixture.
 // Proves that messages waiting in Claude's own queue SHOW in the Harbor window
-// (2026-11-01, Pat: "a lot more messages that are sticking in the queue when i
-// enter the terminal view. it'd be nice to have some visibility into this in
-// the 'harbor view'"): a waiting bubble is drawn dashed with "Waiting in
+// (2026-11-01: many more messages sat in the queue than the Harbor view showed,
+// seen only in the terminal view): a waiting bubble is drawn dashed with "Waiting in
 // Claude's queue" under it, one Claude took after 70 s says "Waited 1m 10s",
 // one taken at once says nothing, and the header counts what still waits,
 // background results included. A message another session sent is labelled

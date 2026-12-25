@@ -1,15 +1,15 @@
 'use strict';
 
 // A SLOW CLIENT MUST NOT BE DISCONNECTED FOR RECEIVING A STORM OF SNAPSHOTS
-// (live-caught 2026-08-06, on Pat's phone).
+// (live-caught 2026-08-06, on a real phone).
 //
-// He opened Harbor on his phone and it showed "Cannot reach harbor-server",
+// Harbor was opened on the phone and showed "Cannot reach harbor-server",
 // then connected for about half a second, then went back to Disconnected, over
 // and over. The server log showed four clients authenticating successfully
 // within twelve seconds, so the handshake was never the problem: the socket was
 // being closed immediately after it opened.
 //
-// Measured against his running machine with a real WebSocket client: 50 pushes
+// Measured against the running machine with a real WebSocket client: 50 pushes
 // in 20 seconds, 48 of them `transcript:update` for ONE session, identical
 // content, in bursts of about thirteen every five seconds. The queue's own
 // comment already records that such a payload is 0.19 to 0.50 MB, so one burst
@@ -21,7 +21,7 @@
 // The MOBILE-9 security gate proves a slow client drops terminal FRAMES rather
 // than growing unbounded, and it passes, because terminal frames are the one
 // channel with an eviction rule. Nothing covered the channel that was actually
-// killing him.
+// killing the connection.
 //
 // The fix is coalescing, not a bigger cap: these payloads are whole-state
 // snapshots, so a newer one supersedes an older one and dropping the older is
@@ -144,7 +144,7 @@ test('channels that are NOT snapshots keep their append-only behaviour', () => {
   assert.equal(coalesceKey('transcript:update', [{}]), null);
 });
 
-// AN APPEND IS A DELTA AND MUST NEVER BE COALESCED (live-caught by Pat on his
+// AN APPEND IS A DELTA AND MUST NEVER BE COALESCED (live-caught on a
 // phone, 2026-08-07).
 //
 // `transcript:update` carries two shapes. `{ replace: blocks }` is the whole
@@ -167,7 +167,7 @@ test('two appends MERGE into one item and neither loses its blocks', () => {
 
   // ONE slot, so a burst cannot grow the backlog without bound...
   assert.equal(queue.length, 1, 'appends must not accumulate; that is what closes a slow connection');
-  // ...and BOTH messages are still in it, which is the half that matters to Pat.
+  // ...and BOTH messages are still in it, which is the half that matters.
   assert.match(queue.items[0].text, /b1/, 'the first append must survive the merge');
   assert.match(queue.items[0].text, /b2/, 'the second append must survive the merge');
 });
@@ -217,8 +217,8 @@ test('byte accounting stays exact when an append merges', () => {
   assert.equal(queue.bytes, actual, 'a merge that mis-accounts bytes leaks the queue toward its cap');
 });
 
-// A NEWER SNAPSHOT OVERTOOK THE APPEND IT ALREADY CONTAINED (2026-10-06, Pat:
-// "messages appear to be sending and receiving twice in harbor").
+// A NEWER SNAPSHOT OVERTOOK THE APPEND IT ALREADY CONTAINED (2026-10-06:
+// messages appeared to be sent and received twice in Harbor).
 //
 // A replace takes its predecessor's position, which is AHEAD of an append queued
 // after that predecessor. The client then received the full list, already

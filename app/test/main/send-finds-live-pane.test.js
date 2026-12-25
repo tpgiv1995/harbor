@@ -1,7 +1,7 @@
 'use strict';
 
 // A SEND THAT NAMES ONLY A SESSION FINDS THAT SESSION'S LIVE PANE (2026-11-15,
-// Pat: "what caused a second vox session?").
+// after a second vox session appeared).
 //
 // Vox (5894c81a) was idle in pane e08b9799. A peer session sent it a note
 // through the phone server naming only the session id; that process had no

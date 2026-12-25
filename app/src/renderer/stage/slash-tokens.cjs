@@ -2,8 +2,8 @@
 
 // Slash-command recognition over the WHOLE draft, not just position 0.
 //
-// Pat, 2026-07-25: "in longer messages the slash command doesnt get
-// 'recognized' with the different text". His long messages carry the command
+// 2026-07-25: in longer messages a slash command was not recognized or shown
+// in its own colour. Long messages often carry the command
 // after other text (the /quality-appended-at-the-end pattern), and the old
 // parser anchored on the start of the draft, so recognition simply never ran.
 //

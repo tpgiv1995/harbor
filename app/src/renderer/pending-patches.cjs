@@ -3,15 +3,15 @@
 // Keep fields until their exact value is acknowledged. A newer field must not
 // erase an older failed field, and an older success must not erase newer typing.
 //
-// 2026-09-20 ("typing in notes gives a flash of a message about 'unsaved changes'... on
-// like every key you type"): "has a pending edit" is true from every keystroke until its
+// 2026-09-20 (typing in notes flashed an unsaved-changes message on every key): "has a
+// pending edit" is true from every keystroke until its
 // debounced save lands 400 ms later, so a banner keyed on it flashed a sentence and a
 // Retry button on each key. needsAttention is the banner's rule instead: a save that was
 // REFUSED shows at once, and an edit still unsaved STALLED_MS after its LAST change is
 // stuck (a hung save, or a draft restored from storage that nothing flushed). Ordinary
 // typing restarts the window on every change, so it never trips it.
 //
-// 2026-11-27 (Pat: "I keep having mobile harbor overwrite harbor notes"; docs/BACKLOG.md
+// 2026-11-27 (mobile Harbor kept overwriting notes; docs/BACKLOG.md
 // "Notes sync"): a field's pending value used to travel alone, so a save replaced whatever
 // the store held, and a draft this device kept in storage since last week wrote itself over
 // a newer note. Every pending field now also keeps its BASE, the value the editor showed

@@ -1,7 +1,7 @@
 'use strict';
 
-// LIVE Windows proof for on-demand transcript images (2026-11-05, Pat: images
-// are "a common pain point in harbor").
+// LIVE Windows proof for on-demand transcript images (2026-11-05: images
+// were a common trouble in Harbor).
 //
 // A conversation block used to carry every image as a base64 data URI, held in
 // main's heap, copied into the renderer's heap and sent whole to the phone; to

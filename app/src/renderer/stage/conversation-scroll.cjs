@@ -1,8 +1,7 @@
 'use strict';
 
-// Where a conversation window stays scrolled (2026-11-16, Pat: "when im
-// minimized out of a chat/session for some reason the windows sometimes just
-// scroll to the top of the chat").
+// Where a conversation window stays scrolled (2026-11-16: after being
+// minimized, windows sometimes scrolled to the top of the chat).
 //
 // A window is in one of two places: FOLLOWING (pinned to the latest message,
 // new replies keep it there) or READING (left on a message somewhere above;
@@ -99,7 +98,8 @@ const readingPlace = (anchor) => (anchor && anchor.key ? { follow: false, key: a
 // events extends the grace. The window's OWN corrections (restore setting
 // scrollTop) are announced with expect() and recognised as 'ours': they never
 // extend the grace, or a stream of replies landing every half second would keep
-// "Pat is scrolling" alive forever and let a browser nudge through as his.
+// "the user is scrolling" alive forever and let a browser nudge through as
+// his.
 function createPlaceKeeper({ initial = FOLLOW, now = () => Date.now(), graceMs = USER_SCROLL_GRACE_MS } = {}) {
   let place = initial || FOLLOW;
   let intentUntil = 0;

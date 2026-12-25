@@ -1,7 +1,7 @@
 'use strict';
 
-// COPYING OUT OF HARBOR GIVES CLEAN FORMATTING (2026-11-21, Pat: "less of a
-// pain in the ass to copy and paste data in and out of harbor"). Chromium's
+// COPYING OUT OF HARBOR GIVES CLEAN FORMATTING (2026-11-21, so data copies in
+// and out of Harbor easily). Chromium's
 // own copy of a conversation window put Harbor's dark theme on the clipboard
 // as inline styles (measured from the real OS clipboard: text
 // rgb(246, 247, 255) on background rgb(11, 12, 15), 12.5px Schibsted

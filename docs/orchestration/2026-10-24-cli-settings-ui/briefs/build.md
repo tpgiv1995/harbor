@@ -2,9 +2,9 @@
 
 You are building a Harbor feature end to end in the git worktree `C:\dev\.orch\harbor\cli-settings-ui` (branch `cli-settings-ui`, cut from `board-agent-write` at 800e4bb). The orchestrator (a Claude session) reviews, merges and publishes; you do not merge, push or publish.
 
-## What Pat asked (2026-10-24, verbatim)
+## What Pat asked (2026-10-24)
 
-> see screenshot related to the zoom issue. this probably applies to a lot of the like settings and config options that you can do in the claude code cli so please review and provide a better interface and ui/ux for this in harbor (and you have it the worst way where you cant do it in the harbor interface but then if you toggle it back to the terminal then that doesnt work etiher...)
+From a screenshot of the Zoom sign-in problem: many of the Claude Code CLI's settings and config options probably have it too, so review them and give Harbor a better interface for them. As it stood this could not be done in Harbor, and toggling to the terminal did not work either.
 
 Context: Pat needed to sign the "claude.ai Zoom for Claude" connector back in (it showed "needs authentication"). He opened a new session in `~\Documents\Obsidian\Wiki` on his personal plan (`.claude` home) and typed `/mcp`. Harbor drew its "NEEDS YOUR ANSWER · unrecognized prompt" fallback panel (raw screen tail plus arrow/Space/Enter/Esc keys). He could not complete the sign-in there, and toggling the window to the `>_` raw terminal did not work either.
 

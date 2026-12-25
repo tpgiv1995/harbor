@@ -1,7 +1,7 @@
 'use strict';
 
-// CURSOR HAS TWO POOLS, AND A SPENT ONE IS NEVER ROOM (2026-11-24, Carrier Bridge OO 695; Pat: "we've been going off
-// of you saying we were at like 5-6% this whole time... thats 100% on you"). Cursor's own usage call reports
+// CURSOR HAS TWO POOLS, AND A SPENT ONE IS NEVER ROOM (2026-11-24, Carrier Bridge OO 695: usage had been reported
+// as about 5 to 6% all along, wrongly). Cursor's own usage call reports
 // totalPercentUsed (a blended 8.2% that night), autoPercentUsed (Auto and Composer, 0.5%) and apiPercentUsed (the
 // frontier models: Opus, Sonnet, GPT, Gemini, Fable, 100%). Harbor showed and routed on the blend, so a team was told
 // it had room while every frontier model refused "You've hit your usage limit". The pools are read, worded and routed

@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 
-// TYPING IS FOCUS PLUS A KEYBOARD THAT IS ACTUALLY UP (2026-10-21, Pat: "if i
-// try to type anything then the keyboard takes up the other half of the screen
-// so i cant see a single line of my actual text"). While it holds, the shell
-// drops what a person typing does not need (the bottom tabs, the header's
-// second row, the home-bar inset the keyboard already covers), so the box being
-// typed in and the conversation above it get the screen.
+// TYPING IS FOCUS PLUS A KEYBOARD THAT IS ACTUALLY UP (2026-10-21: with the
+// keyboard up, not one line of the text being typed could be seen). While it
+// holds, the shell drops what a person typing does not need (the bottom tabs,
+// the header's second row, the home-bar inset the keyboard already covers), so
+// the box being typed in and the conversation above it get the screen.
 //
 // Focus is the intent. The keyboard is read against the TALLEST visible height
 // seen at this width, never against innerHeight: standalone Safari may resize

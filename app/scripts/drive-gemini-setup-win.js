@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// LIVE PROOF of the Gemini setup card (2026-11-24, Pat, on a new Gemini window that opened on Antigravity's raw
-// colour-scheme page: "you didn't even bother to build out a harbor screen for gemini").
+// LIVE PROOF of the Gemini setup card (2026-11-24: a new Gemini window opened on Antigravity's raw
+// colour-scheme page, with no Harbor screen for it).
 //
 // The REAL app (built renderer, real main process) runs hidden and offscreen against an ISOLATED store, config,
 // session daemon and profile (scripts/lib/capture-runtime.cjs), with HARBOR_ALLOW_REAL_LAUNCH=1 so New session

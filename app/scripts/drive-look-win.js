@@ -332,10 +332,10 @@ async function main() {
           const b = el.getBoundingClientRect();
           if (b.right > r.right + 0.5 || b.left < r.left - 0.5 || b.width <= 0) out.push(name + ' outside window ' + w.dataset.sessionId);
         }
-        // No narrow tier may hide a window control or a header chip (Pat,
-        // 2026-11-10: the glass day's 300px tier hid +, copy id, >_, the effort
-        // tag and the plan badge on his 12-cell grid, and "no one told you to do
-        // these"). Every one that is rendered must be visible and inside the window.
+        // No narrow tier may hide a window control or a header chip
+        // (2026-11-10: the glass day's 300px tier hid +, copy id, >_, the effort
+        // tag and the plan badge on a 12-cell grid, which nobody had asked
+        // for). Every one that is rendered must be visible and inside the window.
         for (const el of w.querySelectorAll('.wh-ctl button, .wh .model .eff, .wh .model-acct, .wh .cache-chip')) {
           const b = el.getBoundingClientRect();
           const what = el.className.split(' ').find((c) => /tile-|tty|eff|model-acct|cache-chip/.test(c)) || el.className;

@@ -1,7 +1,7 @@
 'use strict';
-// CUSTOM SESSION NAMES (2026-11-15, Pat: "can you add a feature that lets me
-// rename session/chat names in harbor? like a little pencil icon where i could
-// type in a custom title"). The name is Harbor's own record beside config.json,
+// CUSTOM SESSION NAMES (2026-11-15: a session can be renamed in Harbor, from a
+// pencil icon that takes a custom title).
+// The name is Harbor's own record beside config.json,
 // never typed into the session (that would wake a sleeping one and bill a
 // turn). These specs pin the store, and the bridge both rails are built from:
 // a rename shows at once in the bridge that made it AND in a second bridge on
@@ -26,7 +26,7 @@ function tempFile(t) {
 
 test('a name is cleaned, capped, saved, replaced and cleared, and the file survives garbage', (t) => {
   const file = tempFile(t);
-  assert.equal(cleanSessionName('  Vox \n on   work  '), 'Vox on work');
+  assert.equal(cleanSessionName('  Vox \n on   spare  '), 'Vox on spare');
   assert.equal(cleanSessionName('x'.repeat(500)).length, NAME_MAX);
   assert.deepEqual(readSessionNames(file), {}, 'no file is no names');
 

@@ -2,9 +2,9 @@
 
 // Shipped renderer, real transcript parser and sidebar model, synthetic fixture.
 // Proves the header of a window whose turns are opened by OTHER SESSIONS and
-// background results tells the truth (2026-11-06, Pat, on a dispatcher window
-// reading "Thinking... 28m 39s · ↓ 84k 20 queued": "20 queued? no way thats
-// right?"). Nothing was queued and the step was 10 seconds old:
+// background results tells the truth (2026-11-06: a dispatcher window
+// reading "Thinking... 28m 39s · ↓ 84k 20 queued", a count nobody could believe).
+// Nothing was queued and the step was 10 seconds old:
 // - a relayed message's `remove` drops the `hop-chain` tag its `enqueue` had,
 //   so exact-text pairing left every message taken mid-turn "waiting";
 // - a content-less `dequeue` was credited to the oldest entry, so one stale
@@ -50,7 +50,7 @@ function fixture(cwd, now) {
   // record was ever written for it.
   queue('enqueue', relayed('Hold pass 7 until the CI run is green.', true), 2_000_000);
   // Pat's own prompt, typed into the idle dispatcher 28m 40s ago.
-  lines.push({ type: 'user', cwd, timestamp: at(1_720_000), promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human', turnPosition: { promptIndex: 6, turnIndex: 525 }, message: { role: 'user', content: 'the new console looks great, much faster' } });
+  lines.push({ type: 'user', cwd, timestamp: at(1_720_000), promptSource: 'typed', origin: { kind: 'human' }, turnOrigin: 'human', turnPosition: { promptIndex: 6, turnIndex: 525 }, message: { role: 'user', content: 'the new console works well on the wide screen, please check ' } });
   assistant(1_700_000, [{ type: 'text', text: 'Thanks. Passing that on to the lane.' }], 84_000, 'end_turn');
   done(1_699_000);
   // A background result opens a turn; two relayed messages are absorbed

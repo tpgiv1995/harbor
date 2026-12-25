@@ -1,9 +1,8 @@
 'use strict';
 
-// LIVE Windows proof for "it was when i highlighted text in session window of
-// file path, hit ctrl + c, then in another session's textbox hit ctrl + v and it
-// didnt show up. had to right click and manually hit copy and then paste for it
-// to work" (Pat, 2026-11-04).
+// LIVE Windows proof that a file path highlighted in one session's window and
+// copied with ctrl+C pastes into another session's text box (2026-11-04: it
+// took a right click and a manual copy).
 //
 // Cause: the command bar arms its message box whenever the SELECTED SESSION
 // changes (CommandBar's armedForRef effect, 2026-07-25). Dragging to highlight

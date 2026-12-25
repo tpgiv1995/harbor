@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Workflow-run visibility for a session's window (Pat, 2026-07-24: "both are
-// running dynamic workflows. i have zero insight into this").
+// Workflow-run visibility for a session's window (2026-07-24: running dynamic
+// workflows could not be seen at all).
 //
 // There is NO live progress file anywhere: the Workflow harness keeps phase
 // and label state in-process and writes a rich completion record only at the

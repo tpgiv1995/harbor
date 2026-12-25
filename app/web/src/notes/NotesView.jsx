@@ -32,8 +32,8 @@ function sameTags(a, b) {
 // body flows beneath with no field chrome, actions live behind a menu, and it
 // auto-saves on close. A note left completely empty is discarded (no litter).
 //
-// It never writes back text it only showed (2026-11-27, Pat: "I keep having mobile
-// harbor overwrite harbor notes"; docs/BACKLOG.md "Notes sync"). It used to load the
+// It never writes back text it only showed (2026-11-27, mobile Harbor kept
+// overwriting notes; docs/BACKLOG.md "Notes sync"). It used to load the
 // note once and, on close, send the whole title, body and tags it held, so an edit
 // made elsewhere while it was open (an agent updating a board note)
 // was erased by a body nobody here had typed in, and it showed a draft this phone had

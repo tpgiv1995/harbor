@@ -216,7 +216,7 @@ function effortFromSetEffortStdout(text) {
 // incidents in four days (2026-07-18 through 2026-07-21) each traced to a
 // percentage computed from a GUESSED denominator: a family default, an
 // assumed 1M, a table missing a new model id. The invariant since
-// 2026-07-21 (Pat mandate): Harbor never invents a denominator. A percent
+// 2026-07-21: Harbor never invents a denominator. A percent
 // comes from Claude's own math (the statusline tee, or a window LEARNED
 // numerically from a pairable tee and persisted); otherwise the chip shows
 // the honest token count.
@@ -977,13 +977,14 @@ function buildDiffPreview(oldString, newString) {
 // (which carry the same text) match despite whitespace differences.
 //
 // A message from another session is keyed WITHOUT the attributes of its opening
-// tag (2026-11-06, Pat: "20 queued? no way thats right?"). Claude 2.1.316 writes
-// the enqueue of a relayed message with a `hop-chain="..."` attribute and the
-// `remove` that takes it mid-turn without one (154 such enqueues in three days,
-// no remove carrying it), so the exact key never paired them and every message
-// another session sent while Claude worked stayed "waiting" for good: 121
-// phantom entries across 40 sessions, 20 in Pat's dispatcher window. Two equal
-// bodies from different senders sharing a key is harmless: either one settles.
+// tag (2026-11-06, a count of 20 queued that could not be right). Claude 2.1.316
+// writes the enqueue of a relayed message with a `hop-chain="..."` attribute and
+// the `remove` that takes it mid-turn without one (154 such enqueues in three
+// days, no remove carrying it), so the exact key never paired them and every
+// message another session sent while Claude worked stayed "waiting" for good:
+// 121 phantom entries across 40 sessions, 20 in Pat's dispatcher window. Two
+// equal bodies from different senders sharing a key is harmless: either one
+// settles.
 const PEER_OPEN_TAG = /<cross-session-message\b[^>]*>/g;
 function normalizeQueuedKey(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim().replace(/^<cross-session-message\b[^>]*>/, '<cross-session-message>');
@@ -1017,8 +1018,8 @@ function isPeerMessage(raw) {
   return /^<cross-session-message[\s>]/.test(String(raw ?? '').trim()) || Boolean(typedSenderParts(raw));
 }
 
-// A message another session TYPED into this one (2026-11-02, Pat: "how come
-// the one in image 1 looks different?"). Sessions on different plans, and every
+// A message another session TYPED into this one (2026-11-02, one drawn unlike
+// the other peer messages). Sessions on different plans, and every
 // message between Claude and Codex, go through C:\tools\harbor-peek\type.cjs,
 // which types into the pane the way Pat would, so the transcript held a plain
 // user message and the window drew it as his. The typer now opens each message
@@ -1033,8 +1034,8 @@ function typedSenderParts(raw) {
   return body ? { from: match[1].trim(), body } : null;
 }
 
-// The sender's name and the message, out of the wrapper (2026-11-01, Pat: "clear
-// issues communicating between sessions"). Every peer bubble used to read
+// The sender's name and the message, out of the wrapper (2026-11-01, messages
+// between sessions were hard to read). Every peer bubble used to read
 // `<cross-session-message from="uds:\\.\pipe\LOCAL\cc-msg-…" from-name="…"
 // from-mode="prompting">` before a word of the message, so a window full of
 // session traffic was mostly pipe names. The name is the session's own label
@@ -1078,8 +1079,8 @@ function userTextFor(raw) {
   // Strip every harness-injected wrapper; if nothing human remains, it was
   // never a message.
   //
-  // <pasted_content> is the one wrapper whose INSIDE is human (2026-09-20, Pat, with a
-  // screenshot of his own bubble: "wtf is that 'pasted content id'?"). Claude Code 2.1.27x
+  // <pasted_content> is the one wrapper whose INSIDE is human (2026-09-20: a sent bubble
+  // showed a "pasted content id" nobody had typed). Claude Code 2.1.27x
   // records a large paste as <pasted_content id="9d3b"> ... </pasted_content id="9d3b">,
   // the closing tag carrying the id too, and Harbor sends every message as a bracketed
   // paste, so his own words came back wearing the CLI's markup. Keep the words, drop the
@@ -1401,7 +1402,7 @@ class TranscriptParser {
     const taken = this.reconcileDequeues(text, ts, changed);
     // A turn opened by another session's message or a background result is a
     // task like any other: the header's clock and token count belong to it, not
-    // to the last prompt Pat typed (2026-11-06: "Thinking... 28m 39s · ↓ 84k" on
+    // to the last typed prompt (2026-11-06: "Thinking... 28m 39s · ↓ 84k" on
     // a step 10 seconds old, in a dispatcher whose turns all start this way).
     // Typed and queued prompts start their turn where their bubble is drawn.
     const origin = obj.origin?.kind;
@@ -1444,9 +1445,9 @@ class TranscriptParser {
     block.key = `b${this.seq++}`;
     this.blocks.push(block);
     while (this.blocks.length > MAX_BLOCKS) {
-      // THE NEWEST ROWS ARE NEVER EVICTED (2026-11-06, Pat: "why does the
-      // harbor ui so frequently just look frozen while theres all this activity
-      // in terminal view?"). The tiers below protect images and Pat's own turns,
+      // THE NEWEST ROWS ARE NEVER EVICTED (2026-11-06: windows often looked
+      // frozen while the terminal view showed plenty of activity). The tiers
+      // below protect images and Pat's own turns,
       // and nothing bounded how many of those a window could hold. A cdt-app lead
       // that read PDF page renders all night and took Pat's prompts reached 240
       // protected rows (182 prompts, 58 pictures, measured by replaying its real
@@ -1466,8 +1467,8 @@ class TranscriptParser {
       // preserving early inline images in a long transcript. Drop the oldest
       // block in the lowest-priority tier that still exists.
       //
-      // A PEER MESSAGE IS NOT PAT'S OWN TURN (2026-10-22, Pat: "i only see
-      // cross section messages to it and dont see any agent turns"). A lead
+      // A PEER MESSAGE IS NOT PAT'S OWN TURN (2026-10-22: a window showed
+      // only messages from other sessions and no agent turns). A lead
       // session that other sessions message all night received 227 of them;
       // protected as user turns they filled all 240 slots and every agent row
       // was evicted the moment it arrived, while the `>_` terminal showed the
@@ -1592,8 +1593,8 @@ class TranscriptParser {
     this.setTurnMeta(turn, outputTokens, durationMs, changed);
   }
 
-  // CODEX CONTEXT AND TASK TOKENS (2026-10-31, Pat: a Codex window "missing a
-  // ton of information (context, cache, etc)"). Codex writes a token_count
+  // CODEX CONTEXT AND TASK TOKENS (2026-10-31: a Codex window showed no
+  // context, cache and much else). Codex writes a token_count
   // event after every model request:
   //   info.last_token_usage     that ONE request. total_tokens (input plus
   //                             output) is what the context holds right now:
@@ -1774,15 +1775,16 @@ class TranscriptParser {
 
     // A message the user sends WHILE Claude is busy is queued, not written as a
     // normal user message, so without this it stays invisible the whole time
-    // Claude works (live-caught: Pat's messages "not showing in chat"). The TEXT
-    // is on the queue-operation `enqueue` (always present, even for text-only
-    // messages); any pasted IMAGES are on the paired queued_command attachment
-    // (older records use an array; current text-only records use a string).
+    // Claude works (live-caught: queued messages were missing from the chat).
+    // The TEXT is on the queue-operation `enqueue` (always present, even for
+    // text-only messages); any pasted IMAGES are on the paired queued_command
+    // attachment (older records use an array; current text-only records use a
+    // string).
     // Render one bubble and reconcile the attachment with its enqueue.
     //
-    // WAITING IS SHOWN UNTIL CLAUDE TAKES IT (2026-11-01, Pat: "a lot more
-    // messages that are sticking in the queue when i enter the terminal view.
-    // it'd be nice to have some visibility into this in the 'harbor view'").
+    // WAITING IS SHOWN UNTIL CLAUDE TAKES IT (2026-11-01: messages stuck in
+    // the queue could be seen only in the terminal view, not in the Harbor
+    // view).
     // A queued message is read only at Claude's next tool-batch boundary: across
     // six live cdt-app transcripts, enqueue to pick-up was 22 s at the median, 86 s
     // at p90 and up to 531 s, and the window showed the bubble as if it had been
@@ -1858,8 +1860,8 @@ class TranscriptParser {
         // The bubble was drawn from its enqueue, often minutes earlier: a
         // message queued mid-turn gets its queued_command (the one record that
         // carries the IMAGES) only when Claude absorbs it. Without reporting the
-        // block changed, the window kept the text-only bubble and Pat's
-        // screenshot never appeared (2026-11-02, "now cant even see images?").
+        // block changed, the window kept the text-only bubble and the pasted
+        // screenshot never appeared (2026-11-02).
         if (this.blocks.includes(existing) && !changed.includes(existing.key)) changed.push(existing.key);
       } else {
         this.push({ kind: 'user', text: user?.text || '', images, ts, queued: true, queueState: 'delivered' });
@@ -1936,7 +1938,7 @@ class TranscriptParser {
           // Sonnet 5.5 the short notes the model writes between tool calls
           // ("Setting up two worktrees off HEAD...") come back as thinking
           // blocks WITH text, and hiding them left windows silent for whole
-          // turns (Pat, 2026-09-28). Only non-empty text is shown, as a
+          // turns (2026-09-28). Only non-empty text is shown, as a
           // progress line, and it never becomes the "last assistant" block.
           const text = clipProse(String(part.thinking || '').trim());
           if (text) this.push({ kind: 'progress', text, ts });
@@ -2009,7 +2011,7 @@ class TranscriptParser {
           this.header.lastSignal = user ? 'user-turn' : (item.phase === 'commentary' || item.delivery === 'async' ? 'user-turn' : 'idle');
         }
       } else if (item.type === 'CommandExecution' && this.codexCodeMode) {
-        // ONE ROW PER COMMAND (2026-10-29, Pat: "cant see any agent work").
+        // ONE ROW PER COMMAND (2026-10-29: agent work could not be seen).
         // Codex code mode runs its shell work inside `exec` cells of
         // JavaScript, often several commands to a cell, and the cell's row
         // names only the first working call: across 3,239 real cells, 2,059
@@ -2250,9 +2252,8 @@ async function readPrefixImageBlocks(filePath, endOffset, provider = 'claude') {
   return images;
 }
 
-// THE USER'S OWN MESSAGES ABOVE THE WINDOW COME BACK (2026-11-04, Pat: "im
-// also seeing that im missing messaging in my harbor transcripts repeatedly...
-// like looking back up in chat and i see missing messages (mainly from me)").
+// THE USER'S OWN MESSAGES ABOVE THE WINDOW COME BACK (2026-11-04: scrolling
+// back showed messages missing, mostly the user's own).
 // A window opens on its last MAX_INITIAL_BYTES, and nothing ever pages a
 // desktop window back (pageTranscript has no desktop caller). In a busy session
 // that megabyte is minutes: measured on this very session, 17.3 MB, the last
@@ -2267,10 +2268,9 @@ async function readPrefixImageBlocks(filePath, endOffset, provider = 'claude') {
 // A cap keeps a chatty session from filling the window with prompts and
 // starving the live rows (the peer-message lesson).
 //
-// CLAUDE'S REPLIES ABOVE THE WINDOW COME BACK TOO (2026-11-15, Pat, after
-// restarting Harbor mid-read: "im now missing messages from session 3156e3c0...
-// i was literally in the middle of reading a reply when i restarted it and now
-// its gone"). The 11-04 fix left Claude's prose out on the theory that the
+// CLAUDE'S REPLIES ABOVE THE WINDOW COME BACK TOO (2026-11-15: after a restart
+// of Harbor mid-read, the reply being read was gone from session 3156e3c0). The
+// 11-04 fix left Claude's prose out on the theory that the
 // 240-block trim would evict it again. That holds only when the tail is full of
 // rows, and the CLI now writes about 1 MB of bookkeeping (api-request-blob,
 // prompt_snapshot, instructions, skill listings) every few minutes: on that
@@ -2635,8 +2635,8 @@ async function readPrefixBlocks(filePath, endOffset, provider = 'claude', { maxU
 // THE SESSION'S OPENING PROMPT IS NEVER OUT OF REACH (2026-08-13). A large
 // transcript initializes from its last MAX_INITIAL_BYTES, so the first thing
 // the user typed — the message the whole session is an answer to — fell outside
-// the parsed window and the tile opened on Claude replying to nothing. Pat:
-// "my first messages in each session are getting lost."
+// the parsed window and the tile opened on Claude replying to nothing, so
+// first messages looked lost.
 //
 // It is not a rare edge. A pasted screenshot rides in the JSONL as base64, so
 // ONE image-bearing first message is routinely larger than the entire window:
@@ -2804,9 +2804,9 @@ async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minC
   return { blocks: trimmed, hasMore };
 }
 
-// A SUB-AGENT'S WORK, SHOWN ON ITS "DELEGATED" ROW (2026-11-01, Pat: "in
-// harbor view it looks like shit is just stuck and literally like every 5 min
-// im clicking into terminal view"). The terminal draws a running sub-agent's
+// A SUB-AGENT'S WORK, SHOWN ON ITS "DELEGATED" ROW (2026-11-01: the Harbor
+// view looked stuck, and the terminal view had to be checked every few
+// minutes). The terminal draws a running sub-agent's
 // tool calls under its Agent row; the main transcript holds only the Agent
 // call and, at the end, its result, so the window showed one static row for
 // the whole run (and a background agent's row turns "done" at once while it
@@ -3495,9 +3495,9 @@ function createTranscriptProvider(options = {}) {
       let t = Date.now();
       try { meta = await getSessionMeta(sessionId); } catch { meta = null; }
       steps.metaMs = Date.now() - t;
-      // A NEW SESSION'S WINDOW BINDS THE MOMENT ITS FILE APPEARS (2026-11-06,
-      // Pat: "it wasnt even showing anything in harbor ui but in terminal you
-      // had been busy"). Claude creates the transcript on the first prompt, so
+      // A NEW SESSION'S WINDOW BINDS THE MOMENT ITS FILE APPEARS (2026-11-06:
+      // a window showed nothing while the terminal had been busy). Claude
+      // creates the transcript on the first prompt, so
       // a window opened at launch fails until then and the renderer retries
       // as soon as each attempt returns. Every attempt used to end in the
       // whole-store search, which took 14 to 81 seconds under load, so the file

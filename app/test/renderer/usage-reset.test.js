@@ -11,8 +11,8 @@ const {
   LOGIN_WARN_MS,
 } = require('../../src/renderer/sidebar/usage-reset.cjs');
 
-// Pat, 2026-07-27: "i need to be able to see the time that the weekly limits
-// reset." The rail showed "7/31" and nothing more, so the weekly badge is the
+// 2026-07-27: the time the weekly limits reset has to be visible.
+// The rail showed "7/31" and nothing more, so the weekly badge is the
 // contract under test: a date alone is the bug.
 //
 // Local-time construction on purpose. The badge is read by a human sitting in
@@ -21,7 +21,7 @@ const {
 const at = (y, m, d, h, min = 0) => Math.floor(new Date(y, m - 1, d, h, min, 0, 0).getTime() / 1000);
 
 test('the weekly badge carries the reset date AND time, not just the date', () => {
-  const resetsAt = at(2026, 7, 31, 20, 0); // the real sample from Pat's own cache
+  const resetsAt = at(2026, 7, 31, 20, 0); // the real sample from a live cache
   const badge = resetBadge(resetsAt, { window: 'weekly', nowMs: new Date(2026, 6, 27, 12, 0).getTime() });
   assert.equal(badge, '7/31 8pm');
   assert.match(badge, /8pm/, 'the time is the whole point of the fix');
@@ -127,7 +127,7 @@ test('ageText picks the coarsest honest unit', () => {
   assert.equal(ageText('nonsense', nowMs), 'at an unknown time');
 });
 
-// 2026-12-19, Pat: "my plans are expiring like within 24 hours". Claude ends
+// 2026-12-19, several plans' logins were about to expire at once. Claude ends
 // every login about four weeks after sign-in, the CLI warns three days ahead
 // only in its own terminal, and the rail drew an ended plan as "0%+".
 test('loginNotice: nothing to say for no login, or one ending more than three days out', () => {

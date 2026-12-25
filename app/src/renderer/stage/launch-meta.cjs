@@ -5,8 +5,8 @@
 // A new session writes no transcript until its first message, so for the whole
 // of that window the model chip has nothing to read: the header is null, and
 // the rail row (which is about identity, not configuration) carries no model
-// either. The chip therefore fell back to the bare provider label, and Pat's
-// report was exact: "i cant even see what model im in for these new sessions".
+// either. The chip therefore fell back to the bare provider label, so new
+// sessions showed no model at all.
 //
 // Harbor knows, though. It launched the CLI itself, with `--model` and
 // `--effort` on the argv, and the launch event carries both. The rules here are

@@ -132,7 +132,7 @@ const IMAGE_SESSION_ID = 'afa9ccb7-a5de-4803-8de7-c9b5a7436654';
 const TINY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 // Pick dead, non-worker sessions among the rail rows the virtual list has
-// actually rendered (a row must be in the DOM to be clicked like Pat would).
+// actually rendered (a row must be in the DOM to be clicked like a user would).
 // Recency alone is not death: a session idle in an outside terminal keeps a
 // live process while its transcript sits quiet past the 15-minute filter, and
 // its window flips to watch-only when the process-alive probe lands. The tee
@@ -183,7 +183,7 @@ async function renderedDeadSessions(page, limit = 1) {
   // the rail only knows about panes. The ownership ladder then finds its process
   // on the /proc scan and correctly refuses to call the owner gone, and the spec
   // fails for the most confusing reason available, which is that the product was
-  // right. Live-caught 2026-08-07 with two of the author's own sessions open in
+  // right. Live-caught 2026-08-07 with two open sessions of the machine's own in
   // this project.
   //
   // So the second question is the one the product itself asks, through the
@@ -312,7 +312,7 @@ test.describe('Harbor Slate E2E', () => {
       }, sessionId);
       await page.waitForSelector(`.win2[data-session-id="${sessionId}"]`, { timeout: 10000 });
 
-      // There is no Take over concept (Pat vetoed it 2026-07-20): the composer
+      // There is no Take over concept (vetoed 2026-07-20): the composer
       // stays enabled for a session living in an outside terminal, and the
       // placeholder says what Enter will do.
       await expect(page.locator('.takeover-chip')).toHaveCount(0);
@@ -364,10 +364,10 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Pat, 2026-07-25: "the resume functionality doesn't even work". A resume
-  // that refused was swallowed whole (.catch(() => {}) plus an ignored result),
-  // so a failed resume and a successful one looked identical on screen: a
-  // flicker, then nothing. The button must always say what happened.
+  // 2026-07-25: resume did nothing. A resume that refused was swallowed whole
+  // (.catch(() => {}) plus an ignored result), so a failed resume and a
+  // successful one looked identical on screen: a flicker, then nothing. The
+  // button must always say what happened.
   test('a resume that cannot finish says so in the command bar instead of failing silently', async () => {
     const { electronApp, page } = await launch({ HARBOR_FRESH_PANE_TIMEOUT_MS: '100' });
     try {
@@ -400,10 +400,10 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Pat, 2026-07-25: "in longer messages the slash command doesnt get
-  // 'recognized' with the different text". The old parser anchored on position
-  // 0 of the draft, so his append-/quality-at-the-end pattern never recolored,
-  // and the recolor mirror never followed a wheel scroll (its sync listener
+  // 2026-07-25: in longer messages a slash command was not recolored. The old
+  // parser anchored on position 0 of the draft, so an append-/quality-at-the-end
+  // pattern never recolored, and the recolor mirror never followed a wheel
+  // scroll (its sync listener
   // could not install after mount). Recognition must now work over the whole
   // draft, and the mirror must track the textarea's scroll.
   test('a slash command after text in a long draft is recognized and painted', async () => {
@@ -439,7 +439,7 @@ test.describe('Harbor Slate E2E', () => {
       // The colour lives in a CSS highlight range now, not in a mirrored DOM
       // copy of the text, so it is read from the highlight registry. The
       // VALID/UNKNOWN pill that used to be asserted here is gone (2026-07-27,
-      // Pat's call), so the surviving signals are what get checked: the token
+      // by decision), so the surviving signals are what get checked: the token
       // colour and the inset line on the input stack.
       await expect.poll(async () => (await highlightedSlashTokens(page)).ok).toEqual(['/compact']);
       await expect(page.locator('.ubar-input-stack')).toHaveClass(/slash-valid/);
@@ -475,8 +475,8 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Backlog item 2 (Pat, 2026-07-25): "no way to drag and drop files/images in
-  // here cleanly ... I somehow lost a window". There was no drop handling at
+  // Backlog item 2 (2026-07-25): files and images could not be dragged in
+  // cleanly, and a window was lost trying. There was no drop handling at
   // all, so Chromium's default navigated the window at the dropped file, taking
   // the whole app with it. The guard matters more than the feature, so this
   // asserts BOTH: the app never navigates, and the image lands in the selected
@@ -865,7 +865,7 @@ test.describe('Harbor Slate E2E', () => {
       await page.waitForTimeout(600);
       const meta = await openFirstSession(page);
 
-      // Conversation renders real parsed blocks (this is Pat's actual corpus).
+      // Conversation renders real parsed blocks (this is the machine's corpus).
       await page.waitForFunction(
         (id) => document.querySelector(`.win2[data-session-id="${id}"]`)
           ?.querySelectorAll('.conv-user, .conv-assistant, .conv-act').length > 0,
@@ -947,9 +947,9 @@ test.describe('Harbor Slate E2E', () => {
   // last 90 seconds, reading a hot transcript as a live writer. But a claude
   // WRITES ITS TRANSCRIPT ON THE WAY OUT, so a fleet killed together (that day:
   // a herdr daemon restart at 20:14:13.665Z that took every pane with it) is
-  // un-resumable for 90 seconds precisely BECAUSE it just died. Two of Pat's
-  // sessions refused four times over four minutes with his typed messages
-  // stranded in their composers. Harbor proves ownership from the process
+  // un-resumable for 90 seconds precisely BECAUSE it just died. Two sessions
+  // refused four times over four minutes with typed messages stranded in their
+  // composers. Harbor proves ownership from the process
   // instead (statusline tee pid, /proc, id scan) and passes --live-ok on proof.
   //
   // This spec seeds its OWN tee store (the sanctioned escape named in
@@ -1123,7 +1123,7 @@ test.describe('Harbor Slate E2E', () => {
   test('2c) the caret collapses a project in the DEFAULT view, not only under All', async () => {
     const { electronApp, page } = await launch();
     try {
-      // Pat, 2026-08-08: "projects are not collapsing in side panel". The rail's
+      // 2026-08-08: projects did not collapse in the side panel. The rail's
       // resting filter is the 48h chip, and the old rule ignored collapse
       // whenever ANY time filter was active, so the caret was dead in the only
       // view anyone actually sits in: it could not hide a session and it could
@@ -1159,7 +1159,7 @@ test.describe('Harbor Slate E2E', () => {
       expect(Number.isFinite(expanded)).toBe(true);
       expect(expanded).toBeGreaterThan(0);
 
-      // The click under test: the caret itself, which is what Pat clicks.
+      // The click under test: the caret itself, which is what a user clicks.
       await caret.click();
       await page.waitForTimeout(400);
 
@@ -1198,7 +1198,7 @@ test.describe('Harbor Slate E2E', () => {
       // are DISCOVERED now (config/homes.js) from whatever `.claude*` homes exist,
       // sorted with the primary first and the rest alphabetical, so both the
       // LABELS and the ORDER are properties of the machine. Hardcoding either
-      // asserts the author's setup and fails for everybody else, which is exactly
+      // asserts one machine's setup and fails for everybody else, which is exactly
       // how it failed here.
       const plans = await page.evaluate(async () => {
         const options = await window.harbor.session.newOptions();
@@ -1394,8 +1394,8 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Pat, 2026-07-25: "whenever i click on a harbor window i want it to auto
-  // 'start' the text box", plus arrow-key window navigation, moved to
+  // 2026-07-25: clicking a Harbor window should put the caret in its text box,
+  // plus arrow-key window navigation, moved to
   // Alt+arrows the same day so the auto-focused composer keeps Ctrl+arrow
   // word-jump. Clicking a window arms the composer, and Alt+arrows move the
   // selection spatially across the grid, landing ready to type.
@@ -1447,9 +1447,9 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Backlog item 1 (Pat, 2026-07-25): "an output viewing page in here ...
-  // toggle between agent view, the orchestration view, and an artifact
-  // viewer". Three top-level views switch from the title bar; Artifacts shows
+  // Backlog item 1 (2026-07-25): an output viewer, with a toggle between the
+  // agent view, the orchestration view, and an artifact viewer. Three top-level
+  // views switch from the title bar; Artifacts shows
   // agent-produced files grouped by project, HTML rendered live in a frame
   // that can never navigate the app.
   test('the Artifacts view lists agent-produced files and renders HTML without navigating the app', async () => {
@@ -1497,7 +1497,7 @@ test.describe('Harbor Slate E2E', () => {
       await expect(page.locator('.artifacts-group-label')).toHaveText('artifact-demo', { timeout: 15000 });
       await expect(page.locator('.artifact-card')).toHaveCount(3);
 
-      // Every card previews (Pat, 2026-07-25: "a preview of everything"):
+      // Every card previews (2026-07-25):
       // the image renders itself, and the HTML and PDF cards get GENERATED
       // thumbnails (offscreen capture, poppler). All must be real bytes
       // through the allowlisted scheme; naturalWidth proves each was served.
@@ -1527,8 +1527,8 @@ test.describe('Harbor Slate E2E', () => {
       await page.keyboard.press('Escape');
       await expect(page.locator('.artifact-viewer')).toHaveCount(0);
 
-      // PDFs render IN Harbor (Pat, 2026-07-25: "not something i have to open
-      // externally"): the viewer mounts the in-app PDF frame, and the scheme
+      // PDFs render IN Harbor (2026-07-25: nothing should need opening
+      // externally): the viewer mounts the in-app PDF frame, and the scheme
       // serves the bytes with range support (what the PDF viewer and <video>
       // seek with), proven by fetching through the page itself.
       await page.locator('.artifact-card.kind-pdf').click();
@@ -1563,7 +1563,7 @@ test.describe('Harbor Slate E2E', () => {
   // ─── Tasks view (2026-07-30) ──────────────────────────────────────────────
   // Every run points HARBOR_TASKS_FILE at a throwaway file, which is also half
   // the proof: the env override has to outrank the composed config, or an
-  // isolated Harbor would be editing Pat's real task list.
+  // isolated Harbor would be editing the real task list.
   const tasksNav = (page, label) => page.locator('.tasks-nav-btn')
     .filter({ has: page.locator('.tasks-nav-label', { hasText: new RegExp(`^${label}$`) }) });
   const taskRow = (page, title) => page.locator('.task-row')
@@ -1606,9 +1606,9 @@ test.describe('Harbor Slate E2E', () => {
       await expect(taskRow(page, 'Pull last year’s schedule')).toHaveAttribute('data-depth', '1');
 
       await taskRow(page, 'Pull last year’s schedule').locator('.task-addsub').click();
-      await page.locator('.tasks-subadd-input').fill('Ask Jordan for the vendor list');
+      await page.locator('.tasks-subadd-input').fill('Ask Quincy for the vendor list');
       await page.keyboard.press('Enter');
-      const level3 = taskRow(page, 'Ask Jordan for the vendor list');
+      const level3 = taskRow(page, 'Ask Quincy for the vendor list');
       await expect(level3).toHaveAttribute('data-depth', '2');
 
       // Three levels is the floor, and the UI enforces it structurally: a
@@ -1637,7 +1637,7 @@ test.describe('Harbor Slate E2E', () => {
       // process was told to use holds it, in the shape a human could edit.
       const written = JSON.parse(fs.readFileSync(tasksFile, 'utf8'));
       expect(written.tasks.map((t) => t.title)).toEqual([
-        'Renew the storage lease', 'Pull last year’s schedule', 'Ask Jordan for the vendor list',
+        'Renew the storage lease', 'Pull last year’s schedule', 'Ask Quincy for the vendor list',
       ]);
       expect(written.tasks.map((t) => t.done)).toEqual([false, false, false]);
 
@@ -1646,9 +1646,9 @@ test.describe('Harbor Slate E2E', () => {
       await page.waitForSelector('.rail', { timeout: 20000 });
       await expect(page.locator('.tasks-view')).toBeVisible({ timeout: 20000 });
       await expect(page.locator('.task-row')).toHaveCount(3);
-      await expect(taskRow(page, 'Ask Jordan for the vendor list')).toHaveAttribute('data-depth', '2');
+      await expect(taskRow(page, 'Ask Quincy for the vendor list')).toHaveAttribute('data-depth', '2');
 
-      // A star pins its task to the TOP of the list (Pat, 2026-08-02), and the
+      // A star pins its task to the TOP of the list (2026-08-02), and the
       // proof has to be the rendered order, not the flag on disk: the whole ask
       // is where the row sits. Two-sided, because a row that was already first
       // would pass either way.
@@ -1657,26 +1657,26 @@ test.describe('Harbor Slate E2E', () => {
       const titles = () => page.locator('.tasks-rows .task-row .task-title');
       await expect(titles()).toHaveText([
         'Renew the storage lease', 'Pull last year’s schedule',
-        'Ask Jordan for the vendor list', 'Call the vendor back',
+        'Ask Quincy for the vendor list', 'Call the vendor back',
       ]);
       await taskRow(page, 'Call the vendor back').locator('.task-star').click();
       await expect(titles()).toHaveText([
         'Call the vendor back', 'Renew the storage lease',
-        'Pull last year’s schedule', 'Ask Jordan for the vendor list',
+        'Pull last year’s schedule', 'Ask Quincy for the vendor list',
       ]);
       // A starred SUB-task rises among its own siblings and never leaves its
       // parent: pinning to the top of the list would tear the tree apart.
-      await taskRow(page, 'Ask Jordan for the vendor list').locator('.task-star').click();
+      await taskRow(page, 'Ask Quincy for the vendor list').locator('.task-star').click();
       await expect(titles()).toHaveText([
         'Call the vendor back', 'Renew the storage lease',
-        'Pull last year’s schedule', 'Ask Jordan for the vendor list',
+        'Pull last year’s schedule', 'Ask Quincy for the vendor list',
       ]);
-      await expect(taskRow(page, 'Ask Jordan for the vendor list')).toHaveAttribute('data-depth', '2');
+      await expect(taskRow(page, 'Ask Quincy for the vendor list')).toHaveAttribute('data-depth', '2');
       // And unstarring drops it back where its own order always said it was.
       await taskRow(page, 'Call the vendor back').locator('.task-star').click();
       await expect(titles()).toHaveText([
         'Renew the storage lease', 'Pull last year’s schedule',
-        'Ask Jordan for the vendor list', 'Call the vendor back',
+        'Ask Quincy for the vendor list', 'Call the vendor back',
       ]);
     } finally {
       await closeHarbor(electronApp, page);
@@ -1723,7 +1723,7 @@ test.describe('Harbor Slate E2E', () => {
       await page.locator('.task-editor-tag-input').fill('work');
       await page.keyboard.press('Enter');
       await expect(page.locator('.task-editor-tag')).toContainText('work');
-      await page.locator('.task-editor-notes').fill('Jordan has the vendor list; do not send before Thursday.');
+      await page.locator('.task-editor-notes').fill('Quincy has the vendor list; do not send before Thursday.');
       // Sub-tasks are addable from the editor too.
       await page.locator('.task-editor-subadd-input').fill('Confirm the effective date');
       await page.keyboard.press('Enter');
@@ -1795,7 +1795,7 @@ test.describe('Harbor Slate E2E', () => {
   });
 
   test('19) tasks: a Claude session editing through bin/harbor-tasks lands in the open app', async () => {
-    // Pat's ask (2026-07-30): his agents work with the list on request, from any
+    // The ask (2026-07-30): agents work with the list on request, from any
     // project and any config home. That only holds if an edit made OUTSIDE
     // Harbor reaches the open window without a reload, so this drives the real
     // CLI as a separate process against the same file the app is showing.
@@ -1858,8 +1858,8 @@ test.describe('Harbor Slate E2E', () => {
   });
 
   test('20) a FRESH session\'s model switches in its own pane, and never spawns a second session', async () => {
-    // Live-caught 2026-08-02: Pat started a session in Notes/Wiki, opened
-    // its config, changed the model, and got a SECOND window and a second
+    // Live-caught 2026-08-02: a session was started in Notes/Wiki, its config
+    // opened and the model changed, and that gave a SECOND window and a second
     // session in the same project. The config popover treated a provisional
     // `pane:<id>` window as "no session yet" and launched one. It is a running
     // claude in a real pane, so the switch is typed into that pane.
@@ -1913,8 +1913,8 @@ test.describe('Harbor Slate E2E', () => {
 
       const win = page.locator(`.win2[data-session-id="${provisionalId}"]`);
       await expect(win).toHaveCount(1);
-      // Pat, same day: "i cant even see what model im in for these new
-      // sessions". With no transcript the chip has nothing to read, so it reads
+      // Same day: the model of a new session could not be seen. With no
+      // transcript the chip has nothing to read, so it reads
       // the launch: the registry's own label, not the raw alias.
       await expect(win.locator('.model-chip')).toContainText('Opus 5');
       await expect(win.locator('.model-chip .eff')).toHaveText('xhigh');
@@ -2157,7 +2157,7 @@ test.describe('Harbor Slate E2E', () => {
       await expect(card).toBeVisible({ timeout: 25000 });
       // No transcript question to merge here, so the card shows what the pane
       // shows and invents nothing: no question line, real option numbers
-      // (2, 3, 5 select; 4 is the text option), and NOT the sentence Pat
+      // (2, 3, 5 select; 4 is the text option), and NOT the sentence
       // banned on 2026-07-27. This scene is the permanent stand-in for a
       // dialog Harbor could not un-clip; the pane-growing fix removes the
       // cause, this proves the residual case is still answerable.
@@ -2187,7 +2187,7 @@ test.describe('Harbor Slate E2E', () => {
   });
 
   test('6d) an UNRECOGNIZED dialog shape still yields an answerable in-window panel', async () => {
-    // The no-dead-end guard (Pat mandate 2026-07-21): six dialog shapes were
+    // The no-dead-end guard (mandate 2026-07-21): six dialog shapes were
     // each fixed only after a live hit. This drives a shape Harbor has NEVER
     // seen (lettered options, unknown footer): no parse is possible, so the
     // window must show the fallback panel: raw screen tail plus direct keys.
@@ -2251,7 +2251,7 @@ test.describe('Harbor Slate E2E', () => {
   });
 
   test('6e) a BATCHED AskUserQuestion renders its tab strip, labels and descriptions, and answers every question', async () => {
-    // The shape Pat screenshotted 2026-07-26: several questions behind one tab
+    // The shape screenshotted 2026-07-26: several questions behind one tab
     // strip, wrapped option labels, a "(Recommended)" marker, a description per
     // option. The card rendered it as two mangled one-line choices under a
     // run-on question built from the transcript prose above the dialog plus the
@@ -2347,7 +2347,7 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Live-caught 2026-07-27, Pat: "not even showing the actual question, fix."
+  // Live-caught 2026-07-27: the card did not show the actual question.
   // A dialog whose options carry long descriptions overflows the pty viewport,
   // and the pane buffer holds only the visible screen, so the question and the
   // first options are gone for good as far as the SCREEN is concerned. Claude's
@@ -2387,8 +2387,8 @@ test.describe('Harbor Slate E2E', () => {
       // A REAL transcript on disk, in Claude's own format, read by the real
       // reader. The seam substitutes only WHICH FILE, never the question: this
       // spec exists because the previous one handed the card a ready-made
-      // payload, so the READ was never gated, and the read is what failed Pat
-      // in the field (his window was thirteen minutes behind the question the
+      // payload, so the READ was never gated, and the read is what failed
+      // in the field (the window was thirteen minutes behind the question the
       // card was showing).
       const askDir = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-e2e-ask-'));
       const askFile = path.join(askDir, `${meta.id}.jsonl`);
@@ -2428,7 +2428,7 @@ test.describe('Harbor Slate E2E', () => {
       // The whole point: the question is SHOWN, not apologized for.
       await expect(card.locator('.tile-ask-q'))
         .toHaveText('How should I get you the census she needs?', { timeout: 12000 });
-      // The sentence Pat banned. It is gone from the source; this keeps it gone.
+      // The banned sentence. It is gone from the source; this keeps it gone.
       await expect(card).not.toContainText('scrolled out of the terminal view');
       await expect(card.locator('.tile-ask-clip')).toHaveCount(0);
 
@@ -2550,7 +2550,7 @@ test.describe('Harbor Slate E2E', () => {
   });
 
   // A multi-select question got NO card until 2026-07-27 and fell through to the
-  // raw-screen fallback panel, which is the shape Pat called unusable. It ticks
+  // raw-screen fallback panel, which is a shape reported as unusable. It ticks
   // and submits in the window now, and every step is verified against the
   // checkbox each row draws rather than assumed from the keystroke.
   test('6g) a multi-select question is ticked and submitted from its own window', async () => {
@@ -2614,14 +2614,14 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Live-caught 2026-07-27: Pat started typing into a brand-new session and a
+  // Live-caught 2026-07-27: typing began in a brand-new session and a
   // few seconds later the composer emptied itself. A new session opens as a
-  // provisional pane:<id> window he can type into at once, and its id UPGRADES
+  // provisional pane:<id> window that can be typed into at once, and its id UPGRADES
   // to the real session id the moment the transcript materializes. The draft
   // stayed keyed to the dead id, so the composer read the new one, found
-  // nothing, and rebuilt itself blank. He blamed the "/effort xhigh" auto-send,
-  // which was only the thing that TRIGGERED the upgrade that early; his first
-  // real message would have done the same.
+  // nothing, and rebuilt itself blank. The "/effort xhigh" auto-send looked to
+  // blame, but it was only the thing that TRIGGERED the upgrade that early; the
+  // first real message would have done the same.
   test('6h) a draft survives the session id upgrading under its window', async () => {
     const { electronApp, page } = await launch();
     try {
@@ -2641,7 +2641,7 @@ test.describe('Harbor Slate E2E', () => {
       const provisional = page.locator(`.win2[data-session-id="${paneKey}"]`);
       await expect(provisional).toBeVisible({ timeout: 15000 });
 
-      // Type the message Pat would be halfway through.
+      // Type the message a user would be halfway through.
       const typed = 'the thing i was in the middle of writing';
       await provisional.click();
       await page.locator('.ubar-input').fill(typed);
@@ -2657,7 +2657,7 @@ test.describe('Harbor Slate E2E', () => {
 
       // The window took the new id, and the text came with it. Exactly ONE
       // window holds it: this spec upgrades onto the id of a session it already
-      // opened from the rail, which is the real shape of Pat reopening a
+      // opened from the rail, which is the real shape of a user reopening a
       // session while its launch is still provisional, and two windows claiming
       // one session is a broken state (two transcripts of one file, two
       // composers, two drafts).
@@ -2714,7 +2714,7 @@ test.describe('Harbor Slate E2E', () => {
 
   // The composer shows real bold and real bullets, but a terminal cannot
   // receive either: what has to be right is the MARKDOWN it serializes to. So
-  // this drives the toolbar and the shortcuts the way Pat would and reads the
+  // this drives the toolbar and the shortcuts the way a user would and reads the
   // draft the send path would actually use, not the DOM it happens to build.
   test('12) the format toolbar and its shortcuts produce the markdown that gets sent', async () => {
     const { electronApp, page } = await launch();
@@ -2727,8 +2727,8 @@ test.describe('Harbor Slate E2E', () => {
       const input = page.locator('.ubar-input');
       await expect.poll(async () => composerEnabled(page)).toBe(true);
 
-      // The toolbar is a toggle beside the mic (Pat, 2026-07-26: "just like MS
-      // Teams"), closed until asked for.
+      // The toolbar is a toggle beside the mic (2026-07-26, as in MS Teams),
+      // closed until asked for.
       await expect(page.locator('.compose-format-bar')).toHaveCount(0);
       await page.locator('.compose-format-toggle').click();
       await expect(page.locator('.compose-format-bar')).toBeVisible();
@@ -2891,8 +2891,8 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Live-caught 2026-07-26, and it cost Pat ninety minutes: every gate run
-  // popped a GNOME file chooser on his real desktop. Electron does not draw
+  // Live-caught 2026-07-26, and it cost ninety minutes: every gate run
+  // popped a GNOME file chooser on the real desktop. Electron does not draw
   // showOpenDialog itself, it calls org.freedesktop.portal.FileChooser over the
   // SESSION BUS, and `env -u DISPLAY xvfb-run` isolates X11 and nothing else,
   // so the picker walked out of the harness and then BLOCKED the main process
@@ -3008,9 +3008,9 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  // Pat, 2026-08-14: with 12-14 windows open and a few actually running, he
-  // closes Harbor, comes back later, and cannot tell which sessions finished
-  // and are waiting for him. Backdating the watermark reproduces exactly that
+  // 2026-08-14: with 12-14 windows open and a few actually running, closing
+  // Harbor and coming back later left no way to tell which sessions finished
+  // and are waiting. Backdating the watermark reproduces exactly that
   // state, because "was away" and "watermark is old" are the same thing to the
   // rule.
   test('sessions that finished while you were away are marked, and checking one clears it', async () => {
@@ -3101,8 +3101,7 @@ test.describe('Harbor Slate E2E', () => {
       await expect.poll(async () => composerText(page)).toBe('');
       // TWO controls per chip since 2026-08-13: the thumbnail opens a preview,
       // the '×' removes. Until then the chip's only control was the '×', so the
-      // only thing a click on an attachment could do was destroy it (Pat:
-      // "clicking on it does nothing (unless you click the 'x')").
+      // only thing a click on an attachment could do was destroy it.
       expect(await page.locator('.image-chip .image-chip-open').count()).toBe(1);
       expect(await page.locator('.image-chip .image-chip-remove').count()).toBe(1);
 
@@ -3355,7 +3354,7 @@ test.describe('Harbor Slate E2E', () => {
     }
   });
 
-  test('11) drag placement: bottom-left window drops into the empty bottom-right cell (the Pat case)', async () => {
+  test('11) drag placement: bottom-left window drops into the empty bottom-right cell (the full-stage case)', async () => {
     const { electronApp, page } = await launch();
     try {
       const ids = await page.evaluate(async () => {

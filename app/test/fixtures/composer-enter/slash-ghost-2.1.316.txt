@@ -10,10 +10,10 @@
   ⎿  Tip: Use /btw to ask a quick side question without interrupting Claude's current work
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-❯ Not sure I quite loved the back of the card (with the name and details). Can you clean that up?
+❯ The header on the report page sits too low (above the title and totals rows). Can you raise it?
 
-  Then can you make a simple high quality animation of the front flipping over to show the detail, and shuffling
-  through each of the three cards? Send it to me via /dml-log +3
+  Then can you make a short and very smooth animation of the panel sliding open to show the totals, and stepping
+  through each of the three pages? Send it to me via /dml-log +3
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   personal  ·  Opus 5.5  ·  print  ·  ctx 55%  ·  5h --  ·  wk 59%  ·  $139.89                   3% until auto-compact
   ⏵⏵ bypass permissions on · 1 shell

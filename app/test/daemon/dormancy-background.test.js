@@ -3,8 +3,8 @@ const { execPath: guiNodeExec } = require('../support/gui-node.js');
 
 // A SESSION WAITING ON ITS OWN BACKGROUND WORK IS NOT IDLE (2026-10-24).
 //
-// Pat: "astra takes fucking forever to run but its fine as long as the
-// orchestrator ... can stay alive and just handle it once its done". A
+// A long codex run is fine as long as the orchestrator that waits on it stays
+// alive and handles the result once it is done. A
 // coordinator session launched a long codex run as a background Bash call,
 // ended its turn to wait for the completion notice, and was put to sleep "idle
 // for 70m with no cpu" five seconds after the run last wrote to its log: the

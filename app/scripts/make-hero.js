@@ -28,7 +28,7 @@
 //   grain. Cinematic, restrained, editorial. The right two thirds are nearly
 //   empty and almost black.
 //
-// The brief was "some type of hero image, but not too much / overstated", and
+// The brief was a hero image that is not overdone or overstated, and
 // the restraint is deliberate: no product mock-up, no gradient text, no
 // superlatives, one accent colour, and the only claim on it is the one the
 // README opens with. The provider marks are there because the single most

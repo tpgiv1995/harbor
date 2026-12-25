@@ -1,9 +1,8 @@
 'use strict';
 
 // The rail's multi-select project filter. Pure, so the gate can prove it
-// without a DOM. Ask: Pat, 2026-08-25, "filter button/option at top of left
-// side panel (click it and can select one or multiple different projects to
-// filter and show results for)".
+// without a DOM. Added 2026-08-25: a button at the top of the left side panel
+// that picks one or more projects to show.
 //
 // It narrows per SESSION, never per group, for the same reason the scratch
 // exclusion in filterProjects does: under DATE grouping one group holds

@@ -1,8 +1,8 @@
 'use strict';
 
 // MESSAGES BETWEEN SESSIONS GO INTO THE RECIPIENT'S OWN INBOX, NOT ITS PROMPT
-// (2026-11-18, Pat: "this bootleg process of sessions pretending to be me and
-// pasting in shit is not anywhere close to a 'best practice' approach").
+// (2026-11-18: sessions pasting into each other's prompts as if they were the
+// user was nowhere near best practice).
 //
 // Since Nov 17 every agent-to-agent message (100 to 200 an hour) was typed into
 // the recipient's terminal prompt and confirmed by reading the screen, which is
@@ -114,9 +114,9 @@ function withRegistry(env, fn, waitMs = 10_000) {
   return withLock(registryLockName(env), fn, { waitMs });
 }
 
-// WHICH SESSION A PIPE RUNS, IN ONE SMALL FILE PER PIPE (2026-12-22, Pat, on
-// "UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s": "have
-// gotten some of those today"). A start used to read EVERY record twice while
+// WHICH SESSION A PIPE RUNS, IN ONE SMALL FILE PER PIPE (2026-12-22, after
+// several "UserPromptSubmit hook ... harbor-inbox-hook timed out after 10s"
+// errors in one day). A start used to read EVERY record twice while
 // holding the lock above, once to find the session its pipe had been cleared
 // from and once to prune. At 4,800 records (two weeks of headless workers) that
 // was 0.3 s warm and 3.5 s cold per start, every other session's prompt waited

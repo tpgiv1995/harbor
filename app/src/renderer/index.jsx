@@ -103,9 +103,9 @@ const MAX_TILES = 16;
 const VOICE_TOOL_NAMES = voiceToolsModule.TOOL_NAMES;
 
 // Electron wraps a main-process throw as "Error invoking remote method 'x':
-// Error: <msg>". The wrapper is noise to a human reading the status bar (Pat
-// read one on 2026-08-12 and reasonably concluded Harbor was broken rather
-// than refusing); keep only the message.
+// Error: <msg>". The wrapper is noise to a human reading the status bar (one
+// read on 2026-08-12 looked like Harbor was broken rather than refusing);
+// keep only the message.
 function ipcErrorMessage(error) {
   return String(error?.message || error)
     .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
@@ -353,8 +353,8 @@ function App() {
   }, []);
 
   // Input flight recorder: every pointer gesture and drag decision lands in
-  // ~/.cache/harbor/input-diag.jsonl so a "drag does nothing" report can be
-  // read from disk instead of guessed at. Tiny, silent, always on.
+  // ~/.cache/harbor/input-diag.jsonl so a report of a drag doing nothing can
+  // be read from disk instead of guessed at. Tiny, silent, always on.
   useEffect(() => {
     const buffer = [];
     window.__harborDiag = { push: (e) => { buffer.push({ ...e, at: Date.now() }); } };
@@ -838,8 +838,8 @@ function App() {
     // The upgrade carries the launch config FORWARD onto the real id. A window
     // learns that id two ways, and only one of them knows what it was launched
     // with: the launch flow's own event has model/effort, the daemon's
-    // pane-to-session pairing has neither and can arrive first (2026-08-02, Pat:
-    // "i cant even see what model im in for these new sessions"). Merging keeps
+    // pane-to-session pairing has neither and can arrive first (2026-08-02: new
+    // sessions showed no model at all). Merging keeps
     // the chip honest for the whole stretch before the first message writes a
     // transcript to read it from.
     launchMetaRef.current.set(info.sessionId, mergeLaunchMeta(
@@ -1139,7 +1139,7 @@ function App() {
 
   // ---- live voice mode ----------------------------------------------------
   // Pat talks to a realtime OpenAI voice agent that can READ and DRIVE his open
-  // Claude sessions (Pat's choice, 2026-07-27; Anthropic has no voice API to
+  // Claude sessions (chosen 2026-07-27; Anthropic has no voice API to
   // speak them directly). These are the only capabilities it gets, and each one
   // reuses the exact path the keyboard uses, so a spoken send carries every
   // guard a typed one does and shows up in the conversation the same way.
@@ -1242,8 +1242,8 @@ function App() {
   }, [transcripts, sessionsWithSynthetic, voice]);
 
   // ---- one-click handoff chain -------------------------------------------
-  // /handoff -> /compact -> /pickup driven into ONE session (Pat picked the
-  // button shape over a pure command, 2026-08-29). The planner is pure
+  // /handoff -> /compact -> /pickup driven into ONE session (a button rather
+  // than a pure command, 2026-08-29). The planner is pure
   // (stage/handoff-chain.cjs); this owns the clock and the sends. Sends go by
   // the chain's own session id, so switching windows mid-chain never
   // retargets it, and they call session.send directly rather than
@@ -1401,7 +1401,7 @@ function App() {
   // pane the main side resolves from its link registry, so a model+effort
   // change never tries to adopt twice. Without this, changing an outside
   // session's model launched a brand-new session instead (live-caught
-  // 2026-07-20, Pat: "the only route is to create a new session").
+  // 2026-07-20).
   const reconfigureSelected = useCallback(async ({ model, effort } = {}) => {
     const session = sessionsWithSynthetic.get(selectedId);
     if (!session) return false;
@@ -1526,7 +1526,7 @@ function App() {
   // Windows OWN grid cells. Dropping onto another window slides the windows
   // between into the cell left behind (never a swap); dropping into an empty
   // cell moves the window and the windows after the cell it left slide back to
-  // close it (2026-10-07, Pat: no gap left behind, "slide ... not swap").
+  // close it (2026-10-07: no gap left behind, slide rather than swap).
   // The whole rule, and why a last window can still sit bottom-right with three
   // open, lives in stage-resolve.cjs placeDraggedTile.
   const placeTile = useCallback((sessionId, cell) => {
@@ -1543,7 +1543,7 @@ function App() {
   useEffect(() => {
     const onKey = (event) => {
       if (event.metaKey) return;
-      // Alt+arrows move the selection around the stage grid (Pat, 2026-07-25;
+      // Alt+arrows move the selection around the stage grid (2026-07-25;
       // moved off Ctrl the same day because the auto-focused composer needs
       // Ctrl+arrows for word-jump). Capture-phase and preventDefault so the
       // shortcut works even with focus in the composer or a terminal.

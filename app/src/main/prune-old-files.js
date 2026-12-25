@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// HARBOR'S OWN HAND-OFF IMAGES ARE DELETED AFTER 14 DAYS (2026-11-05, Pat
-// approved "delete pasted images after 14 days"). A pasted image
+// HARBOR'S OWN HAND-OFF IMAGES ARE DELETED AFTER 14 DAYS (2026-11-05,
+// approved by Pat). A pasted image
 // (~/.cache/harbor/pastes) or a phone upload (<userData>/server-upload/<run>)
 // is only a hand-off: the CLI copies the image into the transcript when the
 // message is sent, so the file is never read again. Nothing ever removed them:

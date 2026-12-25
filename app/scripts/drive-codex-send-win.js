@@ -5,8 +5,8 @@
 // the REAL installed Codex CLI in an ISOLATED daemon (relocated store, its own
 // cwd) and a THROWAWAY CODEX_HOME holding only a copy of one seat's auth.
 //
-// Live-caught 2026-10-28 (Pat: "have to send like every message in terminal
-// view"): three of five Codex sends (276, 360 and 649 characters) sat in Codex's
+// Live-caught 2026-10-28 (most messages had to be sent from the
+// terminal view): three of five Codex sends (276, 360 and 649 characters) sat in Codex's
 // prompt box unsubmitted until Pat opened the >_ terminal and pressed Enter,
 // while Harbor reported "sent". Codex on Windows reads raw key events, so a
 // paste arrives as a stream of keystrokes, and its paste-burst rule turns an

@@ -193,7 +193,7 @@ test.describe('Harbor on the sessiond backend', () => {
   });
 
   // The whole codex identity pipeline, driven through the real app on real
-  // machinery with only the codex FILES fabricated (2026-08-08, from Pat's
+  // machinery with only the codex FILES fabricated (2026-08-08, from a
   // live failure: a codex window showing an empty terminal and "has not named
   // its session yet" while the session wrote a 4.5MB conversation unseen).
   // Three fixes prove out together, and each had its own way of failing:

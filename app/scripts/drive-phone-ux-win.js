@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 'use strict';
 
-// The phone UX sweep drive (2026-10-21, Pat: "whenever i opened it and it has to
-// connect to server or if it disconnects then theres this massive fucking pinned
-// header section that takes up over half the screen and then if i try to type
-// anything then the keyboard takes up the other half").
+// The phone UX sweep drive (2026-10-21: while connecting or disconnected, a huge
+// pinned header took up over half the screen, and on typing the keyboard took
+// up the other half).
 //
 // Composes harbor-server on loopback with relocated stores, synthetic sessions,
 // fake launches and no daemon, serves the SHIPPED bundle (dist-web), and drives
@@ -850,9 +849,8 @@ const STATES = {
     await shot(page, '15-notes');
   },
 
-  // The phone notes editor never writes back text it only showed (2026-11-27, Pat:
-  // "I keep having mobile harbor overwrite harbor notes"; docs/BACKLOG.md "Notes
-  // sync"). A second store on the same file plays the other writer (an agent's
+  // The phone notes editor never writes back text it only showed (2026-11-27: mobile
+  // Harbor kept overwriting Harbor notes; docs/BACKLOG.md "Notes sync"). A second store on the same file plays the other writer (an agent's
   // board tool, the desktop, the CLI), exactly as on the Legion. Run these against
   // a bundle built before the fix and each one fails on its file check.
   async 'notes-close-keeps-outside-edit'(page) {

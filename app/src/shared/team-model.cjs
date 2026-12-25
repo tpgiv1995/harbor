@@ -24,14 +24,14 @@ const WORKING_FRESH_MS = 3 * 60 * 1000;
 const PLAN_NEAR_LIMIT_PCT = 90;
 const MANY_TEST_RUNS = 4;
 const USAGE_STALE_MS = 6 * 60 * 60 * 1000;
-// SUB-WORKERS ON THE CHART (Pat, 2026-11-03: "one of the whole points of this
-// orchestration diagram ... was to see these little sub workers ... showing
-// all these down below defeats the whole point"). A machine-made session
-// (Codex sub-agent or approval review, headless `claude -p` run, `codex exec`
-// root, batch worker) or a Claude Task helper hangs in a tray under the card
-// of the agent that started it, for as long as an ended agent stays in the
-// "Ended in the last 6 hours" strip. A project with only unlinked sub-workers
-// gets a frame while one of them was active in the last 30 minutes.
+// SUB-WORKERS ON THE CHART (2026-11-03: the chart is there to show the
+// sub-workers, and listing them all below it defeats that). A machine-made
+// session (Codex sub-agent or approval review, headless `claude -p` run,
+// `codex exec` root, batch worker) or a Claude Task helper hangs in a tray
+// under the card of the agent that started it, for as long as an ended agent
+// stays in the "Ended in the last 6 hours" strip. A project with only
+// unlinked sub-workers gets a frame while one of them was active in the last
+// 30 minutes.
 const SUB_WINDOW_MS = 6 * 60 * 60 * 1000;
 const SUB_LOOSE_FRAME_MS = 30 * 60 * 1000;
 const SUB_KIND_TEXT = {
@@ -47,8 +47,8 @@ const SUB_KIND_TEXT = {
 // declaration (TEAM.json reports_to) wins: whoever STARTS a run is not always
 // its boss, and in a lead-and-reviewer team the lead routinely launches the
 // reviewer's thread to ask for a ruling (cdt-app, 2026-11-02: Fable resumes
-// Astra's thread, yet Astra directs Fable; Pat: "it should be the astra agent
-// -> fable agent -> all others"). Then the launcher's own record; delegation
+// Astra's thread, yet Astra directs Fable: the line runs Astra -> Fable ->
+// all others). Then the launcher's own record; delegation
 // links proven by exact ids; and the process tree, which is only where a
 // worker happens to run.
 const DIRECT_SOURCES = ['declared', 'launch', 'delegation', 'process'];
@@ -523,7 +523,7 @@ function deriveTeam(inputs = {}, now = Date.now()) {
   for (const edge of edges) if (edge.kind === 'reviews' && members.has(edge.from) && members.has(edge.to)) drawn.push(edge);
 
   // Dependents: the workers whose process lives inside a pane. Named so the
-  // card can say "3 workers depend on this pane" (Pat, section 8 item 2).
+  // card can say "3 workers depend on this pane" (section 8 item 2).
   for (const member of members.values()) {
     member.dependents = [...members.values()].filter((other) => other.alive && other.processParent === member.id).map((other) => other.id);
     member.children = [...members.values()].filter((other) => other.parent === member.id).map((other) => other.id);
@@ -685,8 +685,8 @@ function deriveTeam(inputs = {}, now = Date.now()) {
   // Not before the pane list has arrived (Harbor just started): every pane
   // member would read as absent for a moment, which is not news. One warning
   // per file and name, however many root spellings read the file.
-  // NOT RUNNING IS NOT A FAULT (2026-11-24, Pat: "a lot of these team warnings are annoying", then "fix our fucking
-  // shit"). A team's headless lanes run once per message and exit between, so a TEAM.json member with no live agent is
+  // NOT RUNNING IS NOT A FAULT (2026-11-24: many of the team warnings were only noise). A team's headless lanes run
+  // once per message and exit between, so a TEAM.json member with no live agent is
   // usually between runs: one Carrier Bridge file drew thirteen warning lines, one for a Navigator that had run a minute
   // earlier. Each file is now ONE note in its project naming who is not running and when each last ran (main supplies
   // `declaredActivity`, session id -> last write); a stale thread id still shows, as a long "last ran", or as no
