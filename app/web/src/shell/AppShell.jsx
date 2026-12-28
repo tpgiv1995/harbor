@@ -22,6 +22,7 @@ import { SettingsSheet } from '../settings/SettingsSheet.jsx';
 import { CapabilitySheet } from '../capability/CapabilitySheet.jsx';
 import { PlanSheet } from '../plan/PlanSheet.jsx';
 import { usePlanProfiles } from '../plan/use-plan-profiles.js';
+import { PlanLetter } from '../capability/PlanChoices.jsx';
 import { BottomNav } from '../nav/BottomNav.jsx';
 import { TasksView } from '../tasks/TasksView.jsx';
 import { NotesView } from '../notes/NotesView.jsx';
@@ -236,7 +237,7 @@ export function SessionScreen({
         // when a surface is actually present.
         <div className="question-dock">
           <div className="question-fold">
-            <span className="question-fold-badge" aria-hidden="true">{'\u2733\uFE0E'}</span>
+            <span className="question-fold-badge" aria-hidden="true" />
             <span className="question-fold-text">{providerLabel(session.provider, 'Claude')} is asking you something</span>
             <button type="button" className="question-fold-open" onClick={() => document.activeElement?.blur?.()}>Answer</button>
           </div>
@@ -513,8 +514,8 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
               </div>
               {view === 'chat' && activeSession ? (
                 <div className="hdr-strip">
-                  <button type="button" disabled={subSessionReadOnly(activeSession)} className={`hdr-chip hdr-model-chip tier-${modelTier} effort-${visibleEffort || 'default'}`} onClick={() => setCapabilityOpen(true)} aria-label={`Model ${visibleModel}${visibleEffort ? `, effort ${visibleEffort}` : ''}`}><span className="hdr-chip-face">{compactModel}{visibleEffort ? <span className="hdr-chip-effort">{EFFORT_BADGE[visibleEffort] || visibleEffort}</span> : null}</span></button>
-                  <button type="button" className="hdr-chip hdr-plan-chip" onClick={() => setPlanOpen(true)} aria-label={`Plan ${planLabel(activeSession, planProfiles)} and usage`}><span className="hdr-chip-face">{planLabel(activeSession, planProfiles)}</span></button>
+                  <button type="button" disabled={subSessionReadOnly(activeSession)} className={`hdr-chip hdr-model-chip tier-${modelTier} effort-${visibleEffort || 'default'}`} onClick={() => setCapabilityOpen(true)} aria-label={`Model ${visibleModel}${visibleEffort ? `, effort ${visibleEffort}` : ''}`}><span className="hdr-chip-face"><span className="newsession-provider-mark" data-provider={activeSession.provider || 'claude'} aria-hidden="true" />{compactModel}{visibleEffort ? <span className="hdr-chip-effort">{EFFORT_BADGE[visibleEffort] || visibleEffort}</span> : null}</span></button>
+                  <button type="button" className="hdr-chip hdr-plan-chip" onClick={() => setPlanOpen(true)} aria-label={`Plan ${planLabel(activeSession, planProfiles)} and usage`}><span className="hdr-chip-face"><PlanLetter plan={planProfiles?.find((plan) => plan.id === (activeSession.home || activeSession.account))} name={planLabel(activeSession, planProfiles)} /></span></button>
                   <SessionMeta facts={facts} />
                 </div>
               ) : null}

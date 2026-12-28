@@ -224,14 +224,11 @@ async function main() {
     // ── 1. Collapse all / expand all ──────────────────────────────────────
     // Drive BOTH directions from whatever the boot state is, since Harbor
     // auto-collapses non-live projects and the first offer is usually expand.
-    // The row is found again every time: a pick closes the menu.
     const fold = (press) => cdp.eval(`(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      if (!document.querySelector('.rail-options-menu')) { document.querySelector('.rail-options').click(); await wait(250); }
-      const row = document.querySelector('.rail-options-menu [data-act=collapse]');
-      const was = row.querySelector('.rail-menu-label').textContent, disabled = row.disabled, title = row.getAttribute('title');
-      if (${press}) row.click(); else document.querySelector('.menu-backdrop').click();
-      await wait(600);
+      const button = document.querySelector('.rail-collapse-all');
+      const was = button.getAttribute('aria-label'), disabled = button.disabled, title = button.title;
+      if (${press}) { button.click(); await wait(600); }
       return { was, disabled, title };
     })()`);
     const rows = () => cdp.eval(`({
@@ -480,9 +477,7 @@ async function main() {
     // the filter has to work per session or it answers this mode wrong.
     await cdp.eval(clickText('.sidebar-filter-chip', 'All'));
     await sleep(500);
-    await cdp.eval("document.querySelector('.rail-options').click(); true");
-    await sleep(250);
-    await cdp.eval("document.querySelector('.rail-options-menu [data-grouping=date]').click(); document.querySelector('.menu-backdrop').click(); true");
+    await cdp.eval("document.querySelector('.rail-grouping-toggle [data-grouping=date]').click(); true");
     await sleep(700);
     const dateHeads = await cdp.eval("[...document.querySelectorAll('.pg-label')].slice(0, 3).map((e) => e.textContent.trim())");
     const dateSessions = await cdp.eval("document.querySelectorAll('.sr').length");

@@ -1,0 +1,31 @@
+/* A message to paste somewhere (message-card.cjs): the window's own type, whole lines, in the blue of what the
+   person says, because these are their words. The button floats, so words run beside it and never under it. */
+.md-message {
+  margin: 2px 0 8px;
+  padding: 9px 12px;
+  border: 1px solid rgb(var(--ac-rgb) / 30%);
+  border-radius: 10px;
+  background: rgb(var(--ac-rgb) / 9%);
+  overflow-wrap: anywhere;
+}
+.md-message > :last-child { margin-bottom: 0; }
+.md-message > .md-list:last-child > li:last-child { margin-bottom: 0; }
+.md-message-copy {
+  float: right;
+  min-width: 58px;
+  height: 24px;
+  margin: -2px -4px 4px 12px;
+  padding: 0 11px;
+  border: 1px solid rgb(var(--ac-rgb) / 45%);
+  border-radius: 7px;
+  background: rgb(var(--ac-rgb) / 18%);
+  color: var(--tx);
+  font: 600 11px/22px var(--font-ui);
+  text-align: center;
+  cursor: pointer;
+}
+.md-message-copy:hover { background: rgb(var(--ac-rgb) / 34%); }
+.md-message-copy:focus-visible { outline: 2px solid var(--ac2); outline-offset: 1px; }
+.md-message-copy.is-copied { color: #7ee2a8; border-color: rgba(126, 226, 168, 0.45); background: none; }
+@media (pointer: coarse) { .md-message-copy { min-width: 72px; height: 36px; line-height: 34px; font-size: 13px; } }
+.md-message-copy.is-failed { color: #ffb3b3; border-color: rgba(255, 179, 179, 0.45); background: none; }

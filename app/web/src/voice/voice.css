@@ -17,8 +17,8 @@
 
 .composer-mic.recording {
   color: var(--err-text);
-  border-color: rgb(255 154 146 / 45%);
-  background: rgb(242 117 109 / 14%);
+  border-color: rgb(var(--err-rgb) / 45%);
+  background: rgb(var(--err-rgb) / 14%);
 }
 
 .composer-mic.requesting,
@@ -29,7 +29,7 @@
 .composer-format-toggle.on {
   color: var(--ac2);
   border-color: rgb(var(--ac-rgb) / 45%);
-  background: #437ffe33;
+  background: rgb(var(--ac-rgb) / 20%);
 }
 
 .composer-live-voice.connecting {
@@ -38,18 +38,18 @@
 
 .composer-live-voice.live {
   color: var(--live);
-  border-color: rgb(111 211 157 / 45%);
-  background: rgb(111 211 157 / 12%);
+  border-color: rgb(var(--live-rgb) / 45%);
+  background: rgb(var(--live-rgb) / 12%);
 }
 
 .composer-live-voice.live.speaking {
-  border-color: rgb(111 211 157 / 85%);
-  background: rgb(111 211 157 / 26%);
+  border-color: rgb(var(--live-rgb) / 85%);
+  background: rgb(var(--live-rgb) / 26%);
 }
 
 .composer-live-voice.error {
   color: var(--err-text);
-  border-color: rgb(242 117 109 / 40%);
+  border-color: rgb(var(--err-rgb) / 40%);
 }
 
 .composer-mic svg,
@@ -79,7 +79,6 @@
   border: 1px solid var(--frame-line);
   border-radius: 12px;
   background: var(--frame);
-  box-shadow: var(--frame-top);
 }
 
 .live-voice-dot {

@@ -34,7 +34,7 @@ the two upstream SIL Open Font License 1.1 texts now shipped alongside them:
 | Files | Included license | Upstream |
 | --- | --- | --- |
 | HarborMono-400.woff2, HarborMono-500.woff2, HarborMono-600.woff2 (changed, see below) | [IBM Plex OFL](../app/assets/fonts/IBM-Plex-OFL.txt) | [IBM/plex](https://github.com/IBM/plex/blob/master/LICENSE.txt) |
-| SchibstedGrotesk-Regular.ttf, SchibstedGrotesk-SemiBold.ttf, SchibstedGrotesk-Bold.ttf | [Schibsted Grotesk OFL](../app/assets/fonts/Schibsted-Grotesk-OFL.txt) | [Schibsted project](https://github.com/schibsted/schibsted-grotesk/blob/main/OFL.txt) |
+| SchibstedGrotesk-Regular.woff2, SchibstedGrotesk-SemiBold.woff2, SchibstedGrotesk-Bold.woff2 | [Schibsted Grotesk OFL](../app/assets/fonts/Schibsted-Grotesk-OFL.txt) | [Schibsted project](https://github.com/schibsted/schibsted-grotesk/blob/main/OFL.txt) |
 
 The packaging configuration copies these notices into licenses/fonts under
 the application's resources directory. The Schibsted Grotesk and Inter files

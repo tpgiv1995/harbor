@@ -56,7 +56,7 @@ test('browser and PWA icon declarations resolve through the app static route', a
   }
 });
 
-// The ground photograph ships as two .webp files under /assets/ (web/src/tokens.css). A browser
+// The ground photograph ships as a .webp file under /assets/ (web/src/tokens.css). A browser
 // sniffs an image, but the type should still be right, and an octet-stream here would be the one
 // image on the phone the static route mislabels.
 test('the static route serves .webp with the image MIME type', async (t) => {

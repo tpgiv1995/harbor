@@ -261,6 +261,11 @@ from an installed build" as unproven, not as a shipped feature.
 
 ## Icons
 
+The drawing is `app/assets/icon.svg` (the two-stroke lighthouse of `mark.svg`, silver on black). Every PNG and ICO in
+`app/assets`, `app/build` and `app/web/public/pwa` is that drawing at its size; up to 24px the lighthouse is drawn
+larger with a thicker rim, and the phone's touch and maskable icons run edge to edge, because the phone cuts its own
+corners.
+
 `app/build/icon.png` (1024x1024) and `app/build/icon.ico` are copies of the
 existing `app/assets/icon-1024.png` and `app/assets/icon.ico`. `electron-builder`
 generates the platform-specific icon formats it needs (`.icns` for macOS, the

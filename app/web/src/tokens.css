@@ -1,29 +1,13 @@
-/* Lighthouse glass design tokens for harbor-web. Font files and :root values
-   match app/src/renderer/styles.css; layout lives in the other sheets.
+/* The phone's design tokens. Colors, type and marks are the desktop's (app/src/renderer/styles.css, :root);
+   layout lives in the other sheets.
 
-   THE GLASS IS PAINTED, NEVER SAMPLED (2026-11-09). No backdrop-filter: the
-   desktop client once held the display GPU at 85 to 94% with it, and a phone
-   re-blurs on every frame too. The photograph never moves, so its blur is baked
-   into lighthouse-blur-960.webp and every glass pane paints it itself.
+   Solid dark panes stand on the lighthouse photograph, which shows in the gaps between them (2026-12-28; before
+   that each pane painted its own frosted copy of the photo). The photograph is ONE `position: fixed; inset: 0`
+   layer (body::before), never `background-attachment: fixed`: iOS Safari treats that as `scroll`. No
+   backdrop-filter anywhere: a phone would blur again on every frame.
 
-   WHY position:fixed LAYERS AND NOT background-attachment:fixed. The desktop
-   sheet lines each pane up with the ground through `background-attachment:
-   fixed`. iOS Safari (the phone this client is for) does not implement that
-   value: it treats it as `scroll`, so each pane would draw its own private copy
-   of the photograph, scaled to the pane. Instead:
-     - the ground is ONE `position: fixed; inset: 0` layer (body::before);
-     - a glass pane is an element with `clip-path: inset(0 round R)` that owns a
-       `::before` which is ALSO `position: fixed; inset: 0` and paints tint,
-       shade, blurred photo and the base colour. A fixed box fills the same
-       layout viewport as the ground, so the two line up on every engine, and the
-       clip-path cuts the copy down to the pane. clip-path does not make the pane
-       a containing block (transform, filter and will-change do), which is the
-       one rule that keeps this working: never put a transform, `translate`,
-       filter or will-change on a glass pane or on anything that holds one. The
-       bottom sheets and the drawer therefore do not use glass panes: sheets are
-       solid (--raised), and the drawer slides by `left`, not by transform.
-     - panes never scroll themselves; the scroller is a child, because iOS
-       does not keep a fixed child still inside an overflow scroller. */
+   Panes never scroll themselves; the scroller is a child, because iOS does not keep a fixed child still inside an
+   overflow scroller. The drawer slides by `left`, not by a transform: it holds a fixed layer of its own. */
 
 @import './motion.css';
 
@@ -44,6 +28,24 @@
   unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
 }
 @font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 400;
+  src: url('../../assets/fonts/SchibstedGrotesk-Regular.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 600;
+  src: url('../../assets/fonts/SchibstedGrotesk-SemiBold.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  font-weight: 700;
+  src: url('../../assets/fonts/SchibstedGrotesk-Bold.woff2') format('woff2');
+  font-display: swap;
+}
+@font-face {
   font-family: 'Harbor Mono';
   font-weight: 400;
   src: url('../../assets/fonts/HarborMono-400.woff2') format('woff2');
@@ -51,59 +53,61 @@
 }
 
 :root {
-  --bg: #05070d;
+  --bg: #0b0c0f;
   --tx: #f6f7ff;
-  --sub: #c6c7cc;
-  --fnt: #acadb2;
+  --sub: #a4abbd;
+  --fnt: #8b92a4;
   --ac: #437ffe;
-  --ac2: #8db2ff;
+  --ac2: #79a6ff;
   --ac-rgb: 67 127 254;
-  /* Selection wears gold, never a second blue: blue already means "this
-     session is live / mid-turn". */
-  --sel: #e9c46a;
-  --sel-rgb: 233 196 106;
-  --live: #6fd39d;
-  --warn: #f2b34f;
-  --warn-text: #f6cf8e;
-  --err: #f2756d;
-  --err-text: #ff9a92;
+  /* One meaning for each color, the desktop's: blue works or is selected, green is ready, violet is finished and
+     not yet seen, white waits for an answer, rose is trouble. No yellow, amber or orange is Harbor's own choice;
+     only a plan or a project brings its color. */
+  --sel: #437ffe;
+  --sel-rgb: 67 127 254;
+  --live: #24b27c;
+  --live-rgb: 36 178 124;
+  --warn: #f6f7ff;
+  --warn-text: #f6f7ff;
+  --warn-rgb: 246 247 255;
+  --err: #d98a8a;
+  --err-text: #ffb3b3;
+  --err-rgb: 217 138 138;
   --finished: #a98bff;
   --dormant: #8d96b5;
-  --background-work: #75b9e8;
-  --ln: #ffffff20;
-  --ln2: #ffffff3b;
-  --font-ui: Inter, system-ui, sans-serif;
+  --background-work: #79a6ff;
+  --ln: rgb(255 255 255 / 10%);
+  --ln2: rgb(255 255 255 / 18%);
+  --font-ui: 'Schibsted Grotesk', Inter, system-ui, sans-serif;
   --font-mono: 'Harbor Mono', 'Courier New', monospace;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
 
-  /* The material. Tints sit over the painted ground. */
-  --pane: #00000054;
-  --pane-read: #00000080;
-  --frame: #080a0dcc;
-  --frame-line: #ffffff1f;
-  --frame-top: inset 0 1px 0 #ffffff12;
-  --raised: #171a27f2;
-  /* The same surface, opaque, for anything that floats over text (a popover, a
-     toast, the Latest pill): at 95% the line beneath ghosts through it. */
-  --raised-solid: #171a27;
-  --raised-rim: #ffffff24;
-  --well: #04050a;
-  --btn: #2563ffa8;
-  --btn-hover: #2563ffcc;
-  --btn-rim: #ffffff4a;
-  --btn-light: inset 0 1px 0 #ffffff24, inset 0 14px 14px -14px #ffffff1f;
-  --on-ac: #f6f7ff;
-  --pane-shadow: 0 30px 60px -30px #000000b3, 0 2px 8px -2px #00000059;
+  /* The materials, all solid: lists, header and tabs; the conversation; sheets and menus; fields; quiet buttons. */
+  --pane: #0e0f13;
+  --pane-read: linear-gradient(165deg, #1d2027, #111318);
+  --pane-solid: #0e0f13;
+  --frame: rgb(255 255 255 / 4%);
+  --frame-line: rgb(255 255 255 / 9%);
+  --raised: #15161c;
+  --raised-solid: #15161c;
+  --raised-rim: var(--ln2);
+  --well: #090a0d;
+  --btn: linear-gradient(135deg, var(--ac), #2563ff);
+  --btn-hover: linear-gradient(135deg, #5a8eff, #3a72ff);
+  --btn-rim: transparent;
+  --btn-light: 0 2px 10px -4px rgb(var(--ac-rgb) / 80%);
+  --on-ac: #fff;
+  /* The names the pieces shared with the desktop use. */
+  --text-soft: #c6cfdd;
+  --surface-1: rgb(255 255 255 / 5%);
+  --surface-2: rgb(255 255 255 / 7%);
+  --surface-3: rgb(255 255 255 / 10%);
+  --glass-2: var(--raised);
+  --pane-shadow: 0 16px 36px -28px rgb(0 0 0 / 85%);
   --halo: 0 1px 2px #04070de6, 0 0 10px #04070db3;
-  --rim-light: linear-gradient(135deg, #ffffff80 0%, #ffffff3d 16%, #ffffff1c 40%, #ffffff1a 62%, #ffffff26 84%, #ffffff5c 100%);
-  --rim-field: linear-gradient(135deg, #ffffff66 0%, #ffffff33 16%, #ffffff1a 40%, #ffffff1a 62%, #ffffff2b 84%, #ffffff4d 100%);
-  /* A solid that matches what a pane looks like over the ground, for sticky
-     headers that must be opaque (they stack at top:0 and may not show the one
-     beneath through them). Measured off a real capture of the drawer's list pane. */
-  --pane-solid: #08080e;
 
   /* The ground. --lamp-* keep the lantern disc on the photo as the window
      changes shape. Every layer below is meant for a box that is itself the
@@ -114,10 +118,6 @@
     radial-gradient(circle var(--lamp-r) at 50% var(--lamp-y), #030409a6 0%, #03040999 45%, #03040900 100%) center / 100% 100% no-repeat,
     linear-gradient(180deg, #0304098c 0%, #03040959 30%, #03040999 70%, #030409d9 100%) center / 100% 100% no-repeat;
   --ground-sharp: url('../../assets/ground/lighthouse-sharp-2880.webp') center 22% / cover no-repeat;
-  --ground-blur: url('../../assets/ground/lighthouse-blur-960.webp') center 22% / cover no-repeat;
-
-  /* Compatibility aliases for the older sheet names. */
-  --glass-panel: var(--pane-solid);
 
   /* Spacing scale (rel-mobile redesign). Prefer these over ad-hoc px so the
      redesigned surfaces share one rhythm. 4px base step. */
@@ -171,13 +171,10 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--ground-shade), var(--ground-sharp), #05070d;
+  background: var(--ground-shade), var(--ground-sharp), var(--bg);
 }
 
-/* ── Glass panes ──────────────────────────────────────────────────────────────
-   One recipe, many hosts. --pane-r is the corner radius and --pane-tint the
-   film over the painted ground (--pane 33%, --pane-read 50%). The ::before is the
-   painted copy; the ::after is the hairline on top of the content. */
+/* ── Panes ── one recipe, many hosts. clip-path rounds the corners and cuts what scrolls inside. */
 .conv-glass,
 .conv-pane.empty,
 .bottom-nav,
@@ -186,31 +183,15 @@ body::before {
 .session-browser-top,
 .session-browser-body,
 .connect-card {
-  --pane-tint: var(--pane);
+  position: relative;
   isolation: isolate;
-  border-radius: var(--pane-r, 22px);
-  clip-path: inset(0 round var(--pane-r, 22px));
+  border-radius: var(--pane-r, 16px);
+  clip-path: inset(0 round var(--pane-r, 16px));
+  background: var(--pane);
 }
 
-.conv-glass::before,
-.conv-pane.empty::before,
-.bottom-nav::before,
-.tasks-mobile::before,
-.notes-mobile::before,
-.session-browser-top::before,
-.session-browser-body::before,
-.connect-card::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    linear-gradient(var(--pane-tint), var(--pane-tint)),
-    var(--ground-shade),
-    var(--ground-blur),
-    #05070d;
-}
+.conv-glass,
+.conv-pane.empty { background: var(--pane-read); }
 
 .conv-glass::after,
 .conv-pane.empty::after,
@@ -224,54 +205,21 @@ body::before {
   position: absolute;
   inset: 0;
   z-index: 5;
-  border: 1px solid #ffffff29;
-  border-top-color: #ffffff42;
+  border: 1px solid var(--ln);
   border-radius: inherit;
   pointer-events: none;
 }
 
-/* A pane whose content may overhang it (the header's connection card hangs
-   below it) cannot be a clip-path host, or the card would be cut off. It carries
-   an underlay instead: .pane-glass is the first child, behind the content, and
-   it is the clip-path host. */
+/* The header's connection card hangs below it, so the header cannot be the element that is cut: its pane is a layer
+   behind it. */
 .pane-glass {
-  --pane-tint: var(--pane);
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--pane-r, 22px);
-  clip-path: inset(0 round var(--pane-r, 22px));
+  border: 1px solid var(--ln);
+  border-radius: var(--pane-r, 16px);
+  background: var(--pane);
   pointer-events: none;
-}
-
-.pane-glass::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  background:
-    linear-gradient(var(--pane-tint), var(--pane-tint)),
-    var(--ground-shade),
-    var(--ground-blur),
-    #05070d;
-}
-
-.pane-glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid #ffffff29;
-  border-top-color: #ffffff42;
-  border-radius: inherit;
-}
-
-/* The reading panes are a step darker, like the desktop's session windows. */
-.conv-glass,
-.conv-pane.empty,
-.tasks-mobile,
-.notes-mobile,
-.session-browser-body,
-.connect-card {
-  --pane-tint: var(--pane-read);
 }
 
 /* The browser sets list numbers with every character as wide as a digit: the period stood apart ("1 ."). */

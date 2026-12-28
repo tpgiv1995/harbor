@@ -989,12 +989,8 @@ export function CommandBar({
               >
                 {/* The Teams "Aa with a pen" mark: a formatting affordance
                     reads faster as letterforms than as an abstract glyph. */}
-                <svg viewBox="0 -1 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 16L7 6l4 10" />
-                  <path d="M4.2 13h5.6" />
-                  <path d="M20 10.5a2.5 2.5 0 0 0-5 0V16" />
-                  <path d="M15 13.2h5" />
-                  <path d="M20 16v.01" />
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 17 7 7l4 10M4.2 14h5.6M20.2 11.6V17M20.2 14.3a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z" />
                 </svg>
               </button>
             {session ? (

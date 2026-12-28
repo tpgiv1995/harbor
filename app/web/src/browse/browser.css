@@ -12,9 +12,8 @@
     var(--pane-gap);
 }
 
-/* Two floating panes, like the app behind it: the title and search on the lighter
-   glass, the list on the reading glass. The list's scroller is a child of the
-   pane (tokens.css). */
+/* Two panes, like the app behind it: the title and search, and the list. The list's scroller is a child of the pane
+   (tokens.css). */
 .session-browser-top {
   flex: 0 0 auto;
   display: flex;
@@ -79,21 +78,6 @@
   padding: 0;
 }
 
-/* The search box wears the field rim: a soft silver glint at its corners. */
-.session-browser-search::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: 13px;
-  background: var(--rim-field);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
-}
-
 .session-browser-toolbar {
   flex: 0 0 auto;
   display: flex;
@@ -117,7 +101,7 @@
   width: 100%;
   min-height: 44px;
   padding: 9px 12px 9px 36px;
-  border: 0;
+  border: 1px solid var(--ln);
   border-radius: 13px;
   background: var(--well);
   color: var(--tx);
@@ -174,8 +158,8 @@
 
 .browser-filter-toggle.open,
 .browser-filter-toggle:active {
-  background: #437ffe33;
-  border-color: rgb(141 178 255 / 40%);
+  background: rgb(var(--ac-rgb) / 20%);
+  border-color: rgb(var(--ac-rgb) / 40%);
   color: var(--ac2);
 }
 
@@ -222,8 +206,8 @@
 
 .browser-filter-chip.active,
 .browser-grouping-toggle button.active {
-  background: #437ffe33;
-  border-color: rgb(141 178 255 / 40%);
+  background: rgb(var(--ac-rgb) / 20%);
+  border-color: rgb(var(--ac-rgb) / 40%);
   color: var(--ac2);
 }
 
@@ -252,8 +236,8 @@
   /* OPAQUE on purpose (2026-10-06). Every header is sticky at top:0 inside one
      list, so all the headers scrolled past stay stacked there, and a 96% fill
      let the one beneath show through as faint ghost text behind the current
-     project name. --pane-solid is the colour the glass reads as, so the header
-     does not show as a darker strip on it. */
+     project name. --pane-solid is the pane's own colour, so the header
+     does not show as a strip on it. */
   background: var(--pane-solid);
   color: var(--tx);
   font-size: 13px;
@@ -263,7 +247,7 @@
 }
 
 .session-browser .project-header:active {
-  background: #10121a; /* --pane-solid under 6% white, kept opaque */
+  background: #1c1d21; /* --pane-solid under 6% white, kept opaque */
 }
 
 .session-browser .project-chevron {
@@ -311,9 +295,7 @@
 }
 
 /* Sessions that want an answer are the reason to pick up the phone at all, so
-   the section reads as a heading with a count, not as a warning banner. The
-   bordered amber slab it used to be looked like an error state for a list of
-   perfectly healthy sessions. */
+   the section reads as a heading with a count, not as a warning banner. */
 .answer-section-header {
   display: flex;
   align-items: center;
@@ -332,7 +314,7 @@
   min-width: 18px;
   padding: 1px 6px;
   border-radius: 7px;
-  background: rgb(242 179 79 / 18%);
+  background: rgb(255 255 255 / 14%);
   color: var(--warn);
   font-size: 11px;
   font-weight: 700;
@@ -341,7 +323,7 @@
 
 .session-browser .session-row.pinned,
 .session-browser .session-row.needs-answer {
-  background: rgb(242 179 79 / 10%);
+  background: rgb(255 255 255 / 6%);
 }
 
 .session-browser .session-row {
@@ -354,7 +336,7 @@
 }
 
 .session-browser .session-status.working {
-  color: var(--live);
+  color: var(--ac2);
   font-weight: 600;
 }
 

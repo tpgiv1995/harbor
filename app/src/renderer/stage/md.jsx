@@ -4,6 +4,8 @@ import composeDoc from './compose-doc.cjs';
 import { looksLikeRow, isSeparatorLine, parseTableLines } from './md-table.cjs';
 import { continuesListRun } from './md-lists.cjs';
 import { safeExternalUrl } from '../../shared/elicitation.cjs';
+import messageCard from './message-card.cjs';
+import './message-card.css';
 
 const { markdownToSpec, LINK_ADDRESS_ATOM } = composeDoc;
 
@@ -148,6 +150,35 @@ export async function copyText(text) {
   }
 }
 
+// The same for words that have their formatting with them: both flavors go out in one copy event, the way the button
+// under a reply copies it (ReplyTools.jsx), on the desktop and on the phone alike. The event needs something selected,
+// so the words are, for that moment, and what the person had selected is put back.
+async function copyFormatted(node, { html, text }) {
+  const selection = globalThis.getSelection?.();
+  if (node && selection) {
+    const kept = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange());
+    let given = false;
+    const give = (event) => {
+      event.clipboardData.setData('text/html', html);
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      given = true;
+    };
+    document.addEventListener('copy', give, true);
+    let ok = false;
+    try { selection.selectAllChildren(node); ok = document.execCommand('copy'); } catch { /* the next way */ }
+    document.removeEventListener('copy', give, true);
+    selection.removeAllRanges();
+    for (const range of kept) selection.addRange(range);
+    if (ok && given) return true;
+  }
+  try {
+    if ((await globalThis.window?.harbor?.clipboard?.writeFormatted?.({ html, text }))?.ok) return true;
+  } catch { /* the plain words */ }
+  return copyText(text);
+}
+
 export function OutputBlock({ text, label, failed = false, cut = 0 }) {
   const [all, expand] = useState(false);
   const [wrap, setWrap] = useState(false);
@@ -196,6 +227,23 @@ function CodeBlock({ code }) {
   );
 }
 
+// A block that is a message for somebody else (message-card.cjs): read as one, and copied with its formatting.
+function MessageCard({ code, marked }) {
+  const [state, setState] = useState('');
+  const says = state === 'copied' ? 'Copied' : state === 'failed' ? 'Not copied' : 'Copy';
+  return (
+    <div className="md-message">
+      <button type="button" className={`md-message-copy${state ? ` is-${state}` : ''}`} data-copy="skip"
+        title="Copy with its formatting, for Teams or email" aria-label={state ? says : 'Copy this message'}
+        onBlur={() => setState('')} onMouseLeave={() => setState('')}
+        onClick={async (event) => setState(await copyFormatted(event.currentTarget.parentElement, messageCard.messageFlavors(code, { marked })) ? 'copied' : 'failed')}>
+        {says}
+      </button>
+      <Markdown text={code} preserveBreaks />
+    </div>
+  );
+}
+
 // preserveBreaks keeps single newlines visible as line breaks. Assistant prose
 // is real markdown, where a lone newline is a soft wrap and joining is correct.
 // A typed prompt is not: breaking a line there was a deliberate act, and
@@ -209,8 +257,11 @@ export const Markdown = memo(function Markdown({ text, preserveBreaks = false })
       if (si % 2 === 1) {
         // Fenced block: first line may be a language tag.
         const lines = segment.split('\n');
-        const body = (lines[0].trim().length <= 12 && lines.length > 1 ? lines.slice(1) : lines).join('\n');
-        nodes.push(<CodeBlock code={body.replace(/\n$/, '')} key={`f${si}`} />);
+        const labelled = lines[0].trim().length <= 12 && lines.length > 1;
+        const code = (labelled ? lines.slice(1) : lines).join('\n').replace(/\n$/, '');
+        // A block still being written has no end yet; it turns into a message when it has one.
+        const message = si < segments.length - 1 ? messageCard.messageOf(labelled ? lines[0] : '', code) : null;
+        nodes.push(message ? <MessageCard code={code} marked={message.marked} key={`f${si}`} /> : <CodeBlock code={code} key={`f${si}`} />);
         return;
       }
       // Prose: group into paragraphs / list runs / table runs.

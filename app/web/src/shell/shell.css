@@ -42,7 +42,7 @@
 }
 
 /* The drawer is its own ground: the photograph again, fixed to the viewport, so
-   the panes inside it paint the same glass as the ones in the app. It is a
+   the panes inside it stand on it like the ones in the app. It is a
    clip-path host, not an overflow one, because a fixed layer escapes overflow:
    hidden. It slides in by `left`, never by a transform (tokens.css: a transform
    would make the drawer the containing block of every fixed layer inside). */
@@ -63,7 +63,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--ground-shade), var(--ground-sharp), #05070d;
+  background: var(--ground-shade), var(--ground-sharp), var(--bg);
 }
 
 .hdr-view { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; padding: 0 var(--space-3); }
@@ -120,10 +120,9 @@
   border: 1px solid var(--frame-line);
   border-radius: 11px;
   background: var(--frame);
-  box-shadow: var(--frame-top);
 }
 
-.hdr-chip:active .hdr-chip-face { background: #1a1d27; }
+.hdr-chip:active .hdr-chip-face { background: rgb(255 255 255 / 10%); }
 .hdr-chip:disabled { cursor: default; opacity: 0.6; }
 
 .hdr-chip-effort {
@@ -135,12 +134,11 @@
   font-weight: 600;
 }
 
-.hdr-model-chip .hdr-chip-face {
-  border-color: rgb(var(--ac-rgb) / 45%);
-}
-.hdr-model-chip.tier-low { color: color-mix(in srgb, var(--ac) 58%, var(--sub)); }
-.hdr-model-chip.tier-medium { color: color-mix(in srgb, var(--ac) 82%, white); }
-.hdr-model-chip.tier-high { color: #dce7ff; }
+/* The maker's logo before the model, the plan's letter in the plan's own color, as in a desktop window's header. */
+.hdr-model-chip .newsession-provider-mark { width: 15px; height: 15px; flex-basis: 15px; }
+.hdr-model-chip.tier-low { color: var(--sub); }
+.hdr-plan-chip .hdr-chip-face { padding: 0 3px; }
+.hdr-plan-chip .plan-letter { width: 22px; height: 22px; font-size: 12px; }
 
 .warm-empty { padding: var(--space-10) var(--space-5); }
 .conv-empty-eyebrow { margin: 0 0 var(--space-2); color: var(--ac2); font-size: 12px; font-weight: 600; }
@@ -157,7 +155,7 @@
 
 /* Session facts in the strip (2026-10-11): context, status, cache.
    Colours follow the desktop rail (rail-status.cjs): working = accent blue,
-   waiting on you = amber, idle and ready = live green, not running = grey.
+   waiting on you = white, idle and ready = live green, not running = grey.
    Static on purpose: Harbor status lights never animate. */
 .hdr-meta {
   flex: 0 0 auto;
@@ -180,9 +178,9 @@
   background: conic-gradient(var(--ac) var(--pct), rgba(255, 255, 255, 0.14) 0);
   flex: 0 0 auto;
 }
-.hdr-ctx.warn .hdr-ring { background: conic-gradient(var(--warn) var(--pct), rgba(255, 255, 255, 0.14) 0); }
-.hdr-ctx-num { color: var(--tx); font-weight: 600; font-variant-numeric: tabular-nums; }
-.hdr-ctx.warn .hdr-ctx-num { color: var(--warn); }
+.hdr-ctx.warn .hdr-ring { background: conic-gradient(var(--err) var(--pct), rgba(255, 255, 255, 0.14) 0); }
+.hdr-ctx-num { color: var(--tx); font-weight: 600; }
+.hdr-ctx.warn .hdr-ctx-num { color: var(--err-text); }
 .hdr-ctx-unit { color: var(--fnt); font-size: 11px; }
 /* The project line carries the status: "CDT-APP  ● Waiting on you". */
 .hdr-kicker {
@@ -205,7 +203,6 @@
   font-size: 12px;
   font-weight: 500;
   text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
 }
 .hdr-status::before {
   content: '';
@@ -233,7 +230,6 @@
   background: #ffffff12;
   color: var(--sub);
   font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
 }
 .hdr-cache::before { content: 'cache '; color: var(--fnt); font-size: 11px; }
 .hdr-cache.cache-warm { color: var(--live); }
@@ -294,7 +290,7 @@
   width: min(300px, calc(var(--app-w, 100vw) - 24px));
   padding: var(--space-4);
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-radius: 18px;
   background: var(--raised-solid);
   box-shadow: var(--pane-shadow);
@@ -381,7 +377,7 @@
 
 /* The question dock (AppShell SessionScreen). Normally transparent; while the
    composer has the keyboard and a question surface is present, that surface is
-   folded to one amber bar with an Answer button. A field INSIDE the surface
+   folded to one bar with an Answer button. A field INSIDE the surface
    (a hook form's text answer) keeps it open: :focus-within. */
 .question-dock {
   flex: 0 0 auto;
@@ -398,16 +394,16 @@
   gap: 8px;
   margin: 0 12px 8px;
   padding: 2px 4px 2px 12px;
-  border: 1px solid rgb(242 179 79 / 45%);
+  border: 1px solid var(--raised-rim);
   border-radius: var(--radius-pill);
-  background: #15120a;
+  background: var(--raised-solid);
 }
 
 .app-shell[data-typing="true"] .question-dock:not(:focus-within) > :not(.question-fold) {
   display: none;
 }
 
-.question-fold-badge { color: var(--warn); }
+.question-fold-badge { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .question-fold-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -425,9 +421,9 @@
   padding: 0 18px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: var(--warn);
-  color: #1a1408;
-  font-weight: 700;
+  background: var(--btn);
+  color: var(--on-ac);
+  font-weight: 600;
 }
 
 /* ── Row one, 2026-10-31: the project line carries the controls, the title has

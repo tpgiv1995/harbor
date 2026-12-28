@@ -25,7 +25,7 @@ export function SessionRow({
       onClick={() => onSelect(session)}
     >
       <ProjectIcon label={row.project?.label || session.project} url={iconUrl} />
-      <span className={`session-dot${session.isLive ? ' live' : ''}${needsAnswer ? ' blocked' : ''}${cue?.kind === 'background' ? ' background' : ''}`} aria-hidden="true" />
+      <span className={`session-dot${session.isLive ? ' live' : ''}${working ? ' working' : ''}${needsAnswer ? ' blocked' : ''}${cue?.kind === 'background' ? ' background' : ''}`} aria-hidden="true" />
       {/* ONE encoding of state per row. This said it three times at once: the
           dot, the word "Idle" under the title, and an "Idle" pill on the
           right, so the loudest thing on a row was the least useful fact about
@@ -43,7 +43,7 @@ export function SessionRow({
           {/* Live rows only (2026-10-11): how full the context is, from the
               server's statusline-tee stamp (never a guess), and the model. */}
           {session.isLive && typeof session.contextPct === 'number' ? (
-            <span className={`session-ctx${session.contextPct >= 70 ? ' warn' : ''}`}>{session.contextPct}% context</span>
+            <span className={`session-ctx${session.contextPct >= 90 ? ' warn' : ''}`}>{session.contextPct}% context</span>
           ) : null}
           {session.isLive && session.model && session.model !== 'default' ? (
             <span className="session-model">{prettyModelId(session.model) || session.model}</span>

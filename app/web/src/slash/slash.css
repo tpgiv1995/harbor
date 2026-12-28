@@ -24,12 +24,12 @@
  * cannot hold cleanly and which this project does not draw. */
 .composer-card.slash-valid,
 .composer-card.slash-valid:focus-within {
-  border-color: rgb(111 211 157 / 0.75);
+  border-color: rgb(var(--live-rgb) / 0.75);
 }
 
 .composer-card.slash-invalid,
 .composer-card.slash-invalid:focus-within {
-  border-color: rgb(255 154 146 / 0.75);
+  border-color: rgb(var(--err-rgb) / 0.75);
 }
 
 .slash-token-ok {
@@ -46,7 +46,7 @@
   max-height: calc(var(--app-h, 100dvh) * 0.35);
   overflow: auto;
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-radius: 18px;
   background: var(--raised-solid);
   box-shadow: var(--pane-shadow);

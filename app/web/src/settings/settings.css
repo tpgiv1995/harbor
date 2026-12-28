@@ -29,7 +29,7 @@
   margin: 0 auto;
   background: var(--raised);
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-radius: 24px 24px 0 0;
   overflow: hidden;
 }
@@ -115,9 +115,9 @@
 }
 
 .settings-btn-danger {
-  border-color: rgb(242 117 109 / 35%);
+  border-color: rgb(var(--err-rgb) / 35%);
   color: var(--err);
-  background: rgb(242 117 109 / 8%);
+  background: rgb(var(--err-rgb) / 8%);
 }
 
 .settings-btn-primary {

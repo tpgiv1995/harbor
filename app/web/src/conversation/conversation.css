@@ -3,7 +3,7 @@
    the scroller grew past the screen and pushed the composer out of the
    viewport entirely, which is why a phone could show a conversation with no
    way to reply to it. */
-/* The glass pane holds the scroller (tokens.css: a pane never scrolls itself, a
+/* The pane holds the scroller (tokens.css: a pane never scrolls itself, a
    fixed child does not stay still inside an iOS scroller). */
 .conv-glass {
   flex: 1 1 auto;
@@ -48,7 +48,7 @@
 }
 
 .conv-body > .conv-user {
-  margin-top: var(--space-6);
+  margin-top: var(--space-3);
 }
 
 .conv-body > .conv-user:first-child {
@@ -65,7 +65,6 @@
   border: 1px solid var(--frame-line);
   border-radius: 14px;
   background: var(--frame);
-  box-shadow: var(--frame-top);
   color: var(--sub);
   font-size: 14px;
 }
@@ -83,18 +82,15 @@
   align-self: flex-end;
   max-width: 92%;
   padding: 10px 14px;
-  border: 1px solid #8db2ff40;
+  border: 1px solid var(--ln);
   border-radius: 16px 16px 5px 16px;
-  background: #101b38e6;
-  box-shadow: var(--frame-top);
-  color: #e4e5ec;
+  background: rgb(255 255 255 / 6%);
+  color: var(--tx);
   font-size: 15px;
   word-break: break-word;
 }
 
 .conv-user.command {
-  border-color: var(--frame-line);
-  background: var(--frame);
   color: var(--sub);
   font-family: var(--font-mono);
   font-size: 13px;
@@ -104,18 +100,26 @@
   margin: 0;
 }
 
-/* When a prompt or reply was written, in the phone's own time zone
-   (2026-11-16, as on the desktop): tucked under a prompt on its side, a quiet
-   line under a reply. The full date is in the element's title. */
+/* When a prompt or reply was written, in the phone's own time zone (2026-11-16, as on the desktop). Under a prompt
+   it stands on the prompt's own last line, which leaves room for it (--clock); a prompt that ends in code, a table
+   or a picture gives it a line below. A reply has it as a quiet line under it. The full date is in its title. */
+.conv-user:has(+ .conv-time-row) > .conv-user-text:last-child > :is(.md-p:last-child, .md-list:last-child > li:last-child)::after,
+.conv-user.command:has(+ .conv-time-row) > .conv-user-text:last-child::after {
+  content: ''; display: inline-block; width: var(--clock, 0); height: 1px;
+}
+.conv-user:has(+ .conv-time-row):not(.command, :has(> .conv-user-text:last-child > :is(.md-p, .md-list):last-child)) { padding-bottom: 30px; }
 .conv-time-row {
   align-self: flex-end;
-  margin-top: -6px;
-  padding-right: 4px;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  /* Back up over the gap between rows and the prompt's own foot, then hand the same room back. */
+  margin: calc(-31px - 10px) 14px 11px 0;
+  pointer-events: none;
 }
 .conv-time {
   color: var(--fnt);
   font: 500 11px var(--font-ui);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .conv-time-reply {
@@ -128,7 +132,7 @@
   max-width: 100%;
   margin-top: var(--space-1);
   padding: 0 var(--space-1);
-  color: #e4e5ec;
+  color: var(--tx);
   font-size: 15px;
   line-height: 1.5;
   word-break: break-word;
@@ -201,8 +205,7 @@ a, a:visited {
   overflow-x: auto;
   border: 1px solid var(--frame-line);
   border-radius: 12px;
-  background: #050709e0;
-  box-shadow: var(--frame-top);
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: 13px;
   white-space: pre;
@@ -220,8 +223,7 @@ a, a:visited {
   overflow: hidden;
   border: 1px solid var(--frame-line);
   border-radius: 12px;
-  background: #050709e0;
-  box-shadow: var(--frame-top);
+  background: var(--well);
 }
 
 .conv-assistant .md-code-wrap .md-code,
@@ -383,11 +385,7 @@ a, a:visited {
 .conv-act {
   position: relative;
   align-self: stretch;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--frame-line);
-  border-radius: 12px;
-  background: var(--frame);
-  box-shadow: var(--frame-top);
+  padding: 0 var(--space-1);
   font-size: 13px;
 }
 
@@ -398,33 +396,21 @@ a, a:visited {
   min-height: 20px;
 }
 
-/* A check for done, a ring for running, a cross for failed: state is shape and
-   colour, never motion (the same marks as the desktop window's tool rows). */
+/* A dot, as on the desktop: green done, blue running, rose failed. Never motion. */
 .conv-act-k {
-  flex: 0 0 14px;
-  width: 14px;
-  height: 14px;
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--live);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-.conv-act-k.err {
-  background: var(--err);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
-.conv-act-k.run {
-  background: var(--ac2);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.2' stroke-dasharray='24 9'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.2' stroke-dasharray='24 9'/%3E%3C/svg%3E") center / contain no-repeat;
-}
+.conv-act-k.err { background: var(--err); }
+.conv-act-k.run { background: var(--ac); }
 
 .conv-act-verb {
   flex: 0 0 auto;
-  color: var(--tx);
-  font-weight: 600;
+  color: var(--sub);
 }
 
 /* A described command: Claude's sentence leads; on a phone there is no room
@@ -437,7 +423,7 @@ a, a:visited {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-height: 1.35;
-  color: var(--tx);
+  color: var(--sub);
 }
 
 .conv-act-said + .conv-act-chip {
@@ -450,7 +436,7 @@ a, a:visited {
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--tx);
+  color: var(--sub);
 }
 
 .conv-act-pill,
@@ -466,19 +452,19 @@ a, a:visited {
 
 .conv-act-pill.tone-ok {
   color: var(--live);
-  background: rgb(111 211 157 / 14%);
+  background: rgb(var(--live-rgb) / 14%);
 }
 
 .conv-act-pill.tone-err {
   color: var(--err-text);
-  background: rgb(242 117 109 / 16%);
+  background: rgb(var(--err-rgb) / 16%);
 }
 
 .conv-act-code {
   margin-top: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--radius-sm);
-  background: #050709e0;
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: 12px;
   overflow-x: auto;
@@ -500,60 +486,54 @@ a, a:visited {
   align-self: stretch;
 }
 
+/* A run of steps is one quiet line with a chevron at its end, not a card. It takes 24px of the page and answers to
+   44px of thumb: the margins give the rest back. */
 .conv-act-group-toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  width: 100%;
+  gap: 6px;
+  max-width: 100%;
   min-height: var(--touch-min);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--frame-line);
-  border-radius: 12px;
-  background: var(--frame);
-  box-shadow: var(--frame-top);
+  margin: -10px 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--sub);
   font-size: 13px;
   text-align: left;
-  transition: background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
 }
 
-.conv-act-group-toggle:active {
-  background: #171a23;
-  border-color: var(--ln2);
-}
+.conv-act-group-toggle:active { color: var(--tx); }
 
 .conv-act-group-caret {
-  flex: 0 0 auto;
-  width: 0;
-  height: 0;
-  border-left: 5px solid var(--fnt);
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
+  order: 2;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
-.conv-act-group.expanded .conv-act-group-caret {
-  transform: rotate(90deg);
-}
-
-.conv-act-group-caret.run {
-  border-left-color: var(--ac2);
-}
+.conv-act-group.expanded .conv-act-group-caret { transform: rotate(90deg); }
+.conv-act-group-caret.run { background: var(--ac2); }
 
 .conv-act-group-summary {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--tx);
 }
 
 .conv-act-group-count {
+  order: 1;
   flex: 0 0 auto;
   padding: 1px 7px;
   border-radius: 7px;
-  background: #ffffff14;
+  background: #ffffff12;
   font-size: 11.5px;
 }
 
@@ -568,6 +548,8 @@ a, a:visited {
 
 /* What a turn does and did stands under its text, at the same left edge. */
 .turn-work, .turn-checklist, .turn-made { padding-inline: var(--space-1); }
+.turn-work, .turn-checklist { font: 400 13px/20px var(--font-ui); color: var(--sub); }
+.turn-work small { font-size: 12px; }
 
 /* The "Latest" pill (Conversation.jsx). A zero-height sticky dock at the end of
    the scroller, so it rides the bottom of the visible conversation while the
@@ -615,11 +597,4 @@ a, a:visited {
   font-size: 13px;
 }
 
-.conv-act-group.thought .conv-act-group-toggle {
-  background: none;
-  border: 0;
-  box-shadow: none;
-  padding: 2px 0;
-}
-.conv-act-group.thought .conv-act-group-summary { color: var(--sub); font-weight: 400; }
 .conv-working-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

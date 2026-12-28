@@ -17,7 +17,7 @@ const bundle = buildSync({
     contents: "import React from 'react'; import { renderToStaticMarkup } from 'react-dom/server'; import { Markdown } from './src/renderer/stage/md.jsx'; export const draw = (text) => renderToStaticMarkup(<Markdown text={text} />);",
     resolveDir: APP, loader: 'jsx',
   },
-  bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent',
+  bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent', loader: { '.css': 'empty' },
 });
 const mod = { exports: {} };
 new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(mod, mod.exports, require);

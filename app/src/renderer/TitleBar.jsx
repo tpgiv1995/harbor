@@ -5,6 +5,7 @@ import { AppMenu } from './AppMenu.jsx';
 import { MemoryChip, useMemory } from './MemoryChip.jsx';
 import { armedConfirmClick, DISARM_MS } from './armed-confirm.cjs';
 import { ago, formatWindow, formatResets } from './plan-usage-format.cjs';
+import { knownPlans, readPlans } from './plan-reads.js';
 import { LEAN_MODES, leanMode, leanVerdict, projectRows, seatsFromPlans, cursorFromPlans } from '../shared/provider-lean.cjs';
 import { providerIdentity } from './providers.js';
 import sharingRules from '../shared/sharing.cjs';
@@ -118,12 +119,10 @@ function LeanControl({ data }) {
   </div>;
 }
 
-// The last answer outlives the card, so it opens with its numbers and a failed read leaves them standing; each row says how old it is.
-let lastPlans = null;
-
+// It opens with the last answer's numbers (plan-reads.js) and a failed read leaves them standing; each row says how old it is.
 function Plans({ selected, header, profiles, onNewSession, close }) {
   const [picked, pick] = useState(null);
-  const [data, setData] = useState(lastPlans);
+  const [data, setData] = useState(knownPlans);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
@@ -135,10 +134,7 @@ function Plans({ selected, header, profiles, onNewSession, close }) {
     setError('');
     try {
       // Opening this menu or pressing Refresh is a refresh the user asked for.
-      const next = await window.harbor.usage.getPlans({ manual: true });
-      if (!Array.isArray(next?.plans)) throw new Error('Missing usage data');
-      lastPlans = next;
-      setData(next);
+      setData(await readPlans({ manual: true }));
     } catch {
       setError('Could not refresh plan usage. Try again.');
     } finally {

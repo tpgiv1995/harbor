@@ -185,7 +185,7 @@ const Block = memo(function Block({ block, onImageLoad, day: _day, list }) {
   if (block.kind === 'user') {
     return (
       <>
-      <div className={`conv-user${block.command ? ' command' : ''}`} data-anchor={block.key}>
+      <div className={`conv-user${block.command ? ' command' : ''}`} data-anchor={block.key} style={{ '--clock': `${(messageTime(block.ts)?.label.length || 0) * 6.4 + 10}px` }}>
         {block.text ? (
           block.command
             ? <span className="conv-user-text">{block.text}</span>

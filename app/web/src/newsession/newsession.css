@@ -25,7 +25,7 @@
   margin: 0 auto;
   background: var(--raised);
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-radius: 24px;
   overflow: hidden;
 }
@@ -63,7 +63,7 @@
   margin: 8px 16px 0;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgb(242 117 109 / 12%);
+  background: rgb(var(--err-rgb) / 12%);
   color: var(--err);
   font-size: 14px;
 }
@@ -127,7 +127,7 @@
 }
 
 .newsession-search input:focus {
-  border-color: rgb(141 178 255 / 0.7);
+  border-color: rgb(var(--ac-rgb) / 0.7);
 }
 
 .newsession-search-clear {
@@ -177,8 +177,8 @@
 }
 
 .newsession-folder.on {
-  border-color: rgb(141 178 255 / 0.65);
-  background: #437ffe26;
+  border-color: rgb(var(--ac-rgb) / 0.65);
+  background: rgb(var(--ac-rgb) / 15%);
 }
 
 /* A parent no session ever ran in: it only opens its folders. */
@@ -301,8 +301,8 @@
 
 .newsession-provider.on,
 .newsession-effort.on {
-  border-color: rgb(141 178 255 / 0.65);
-  background: #437ffe33;
+  border-color: rgb(var(--ac-rgb) / 0.65);
+  background: rgb(var(--ac-rgb) / 20%);
   color: var(--ac2);
 }
 
@@ -346,9 +346,9 @@
   gap: 8px;
   min-height: 52px;
   padding: 6px 6px 6px 12px;
-  border: 1px solid rgb(141 178 255 / 0.65);
+  border: 1px solid rgb(var(--ac-rgb) / 0.65);
   border-radius: 12px;
-  background: #437ffe26;
+  background: rgb(var(--ac-rgb) / 15%);
 }
 
 .newsession-chosen + .newsession-search {

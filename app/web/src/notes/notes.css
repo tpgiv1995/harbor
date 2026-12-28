@@ -52,7 +52,6 @@
   border: 1px solid var(--frame-line);
   border-radius: var(--radius-lg);
   background: var(--frame);
-  box-shadow: var(--frame-top);
   overflow: hidden;
 }
 .note-row {
@@ -93,7 +92,7 @@
   background: var(--frame);
   text-align: center;
 }
-.notes-empty-mark { color: var(--sel); font-size: 2rem; }
+.notes-empty-mark { display: block; color: var(--fnt); }
 .notes-empty h3 { margin: var(--space-3) 0 var(--space-2); }
 .notes-empty p { margin: 0 auto; max-width: 22rem; color: var(--sub); line-height: 1.5; }
 .notes-status { padding: var(--space-6) var(--space-4); color: var(--sub); }
@@ -134,19 +133,14 @@
   font-family: var(--font-ui);
 }
 
-/* The full-screen editor is a reading surface: the frosted ground, painted from
-   the baked blur, with no photograph detail behind the note. */
+/* The full-screen editor is a reading surface: nothing of the photograph behind the note. */
 .ne-screen::before {
   content: '';
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    linear-gradient(var(--pane-read), var(--pane-read)),
-    var(--ground-shade),
-    var(--ground-blur),
-    #05070d;
+  background: var(--pane);
 }
 .ne-screen input,
 .ne-screen textarea,
@@ -173,7 +167,7 @@
 }
 .ne-back svg { margin-right: 2px; }
 .ne-bar-right { position: relative; display: flex; align-items: center; gap: var(--space-2); }
-.ne-pinned { color: var(--sel); font-size: 0.82rem; font-weight: 600; }
+.ne-pinned { color: var(--ac2); font-size: 0.82rem; font-weight: 600; }
 .ne-more {
   display: grid;
   place-items: center;
@@ -284,7 +278,7 @@
   padding: var(--space-5);
   border: 1px solid var(--ln2);
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-radius: 24px;
   background: var(--raised);
   box-shadow: var(--pane-shadow);

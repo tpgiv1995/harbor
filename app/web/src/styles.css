@@ -26,7 +26,7 @@ body,
    - 2026-11-09 evening "fix": `isolation: isolate` instead. Correct by the rules,
      and every desktop engine shows the shell, but on the iPhone it changed
      nothing (2026-11-10, same screenshot). iOS Safari puts every position:fixed
-     layer (each glass pane's painted copy) on the GPU, and GPU layers inside a
+     layer (then each pane's painted copy of the photo) on the GPU, and GPU layers inside a
      STACKING CONTEXT that clips are cut to its box whatever their containing
      block. His screenshot proved which box: body is the same 552 clip, but no
      stacking context, and the ground inside it still drew below the cut.
@@ -117,8 +117,7 @@ input {
   height: var(--app-h, 100%);
   width: var(--app-w, 100%);
   min-height: 0;
-  /* Floating panes with an 8px gap and an 8px margin round them (Lighthouse
-     glass, 2026-11-09). The bottom tab bar is the last pane in the column and
+  /* Panes with an 8px gap and an 8px margin round them (2026-11-09). The bottom tab bar is the last pane in the column and
      keeps clear of the home bar itself (bottom-nav.css); while typing the
      keyboard covers it and the composer sits 8px above the keyboard. */
   gap: var(--pane-gap);
@@ -244,9 +243,9 @@ input {
   background: var(--fnt);
 }
 
-.hdr-state-live { background: var(--live); box-shadow: 0 0 0 3px rgb(111 211 157 / 16%); }
+.hdr-state-live { background: var(--live); box-shadow: 0 0 0 3px rgb(var(--live-rgb) / 16%); }
 .hdr-state-working { background: var(--ac); box-shadow: 0 0 0 3px rgb(var(--ac-rgb) / 18%); }
-.hdr-state-blocked { background: var(--warn); box-shadow: 0 0 0 3px rgb(242 179 79 / 20%); }
+.hdr-state-blocked { background: var(--warn); box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 18%); }
 
 .hdr-chev {
   flex: 0 0 auto;
@@ -325,7 +324,6 @@ input {
   border-radius: 14px;
   border: 1px solid var(--frame-line);
   background: var(--frame);
-  box-shadow: var(--frame-top);
 }
 
 .offline-detail,
@@ -369,7 +367,7 @@ input {
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: var(--text-soft, #d8d9e0);
+  color: var(--tx);
   text-align: left;
 }
 
@@ -384,7 +382,7 @@ input {
 }
 
 .session-row.needs-answer {
-  background: rgb(242 179 79 / 10%);
+  background: rgb(255 255 255 / 6%);
 }
 
 .session-dot {
@@ -397,12 +395,17 @@ input {
 
 .session-dot.live {
   background: var(--live);
-  box-shadow: 0 0 0 3px rgb(111 211 157 / 18%);
+  box-shadow: 0 0 0 3px rgb(var(--live-rgb) / 18%);
+}
+
+.session-dot.working {
+  background: var(--ac);
+  box-shadow: 0 0 0 3px rgb(var(--ac-rgb) / 20%);
 }
 
 .session-dot.blocked {
   background: var(--warn);
-  box-shadow: 0 0 0 3px rgb(242 179 79 / 20%);
+  box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 18%);
 }
 
 .session-body {
@@ -445,9 +448,8 @@ input {
 .session-ctx {
   flex: 0 0 auto;
   color: var(--sub);
-  font-variant-numeric: tabular-nums;
 }
-.session-ctx.warn { color: var(--warn); }
+.session-ctx.warn { color: var(--err-text); }
 
 .session-model {
   min-width: 0;
@@ -460,15 +462,15 @@ input {
   flex: 0 0 auto;
   padding: 4px 9px;
   border-radius: 999px;
-  background: rgb(242 179 79 / 16%);
-  color: var(--warn-text);
+  background: rgb(255 255 255 / 14%);
+  color: var(--tx);
   font-size: 12px;
   font-weight: 600;
 }
 
 .session-badge.working {
-  background: rgb(111 211 157 / 14%);
-  color: var(--live);
+  background: rgb(var(--ac-rgb) / 18%);
+  color: var(--ac2);
 }
 
 .older-row {
@@ -599,7 +601,7 @@ code {
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgb(111 211 157 / 14%);
+  background: rgb(var(--live-rgb) / 14%);
   color: var(--live);
   font-size: 11px;
   font-weight: 600;
@@ -656,7 +658,7 @@ code {
   max-height: min(calc(var(--app-h, 100dvh) * 0.88), 780px);
   border-radius: 24px 24px 0 0;
   border: 1px solid var(--raised-rim);
-  border-top-color: #ffffff3a;
+  border-top-color: var(--raised-rim);
   border-bottom: 0;
   background: var(--raised);
   padding-bottom: calc(8px + var(--safe-bottom));
@@ -748,9 +750,7 @@ code {
 
 .conv-pane.empty {
   position: relative;
-  /* The fade-up entrance must not leave its end transform behind: a transform
-     would make this glass pane the containing block of its own fixed layer
-     (tokens.css), and the photograph would stop lining up. */
+  /* The fade-up entrance leaves no transform behind. */
   animation-fill-mode: backwards;
   align-items: center;
   justify-content: center;

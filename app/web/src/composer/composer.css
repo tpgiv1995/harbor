@@ -29,8 +29,7 @@
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--frame-line);
   border-radius: 16px;
-  background: var(--frame);
-  box-shadow: var(--frame-top);
+  background: var(--pane);
 }
 .composer-extras > :last-child { margin-bottom: 0; }
 
@@ -42,46 +41,23 @@
      field      the text box at the card's FULL width, generous left padding
      bar        tools toggle left, Stop / Send right, 12px in from the edges
    Every button in the bar is the same size (--cmp-btn) on one centre line. The
-   card is the text box of the Lighthouse glass: a near-solid dark well with the
-   hybrid silver rim at its corners (its own border is transparent, or the two
-   would add up); while the box has focus the rim steps aside and the border
-   takes the accent, and the slash colour while a command is typed. */
+   card is a solid dark well with a thin line round it; while the box has focus
+   the line takes the accent, and the slash colour while a command is typed. */
 .composer-card {
   --cmp-btn: 40px;
   position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  border: 1px solid transparent;
+  border: 1px solid var(--ln2);
   border-radius: 20px;
-  background: #04050aeb;
+  background: #0a0b0f;
   box-shadow: var(--pane-shadow);
   transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-.composer-card::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  z-index: 1;
-  padding: 1px;
-  border-radius: 20px;
-  background: var(--rim-light);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  pointer-events: none;
-}
-
 .composer-card:focus-within {
-  border-color: #8db2ffb3;
-}
-
-.composer-card:focus-within::after,
-.composer-card.slash-valid::after,
-.composer-card.slash-invalid::after {
-  opacity: 0;
+  border-color: rgb(var(--ac-rgb) / 75%);
 }
 
 .composer-bar {
@@ -169,7 +145,6 @@
   border: 1px solid var(--frame-line);
   border-radius: 12px;
   background: var(--frame);
-  box-shadow: var(--frame-top);
   overflow: hidden;
 }
 
@@ -358,7 +333,7 @@
 /* Open stays a plus, never an x: next to an attachment chip an x reads as
    "remove the image" (2026-10-06). The highlight says the tray is open. */
 .composer-plus.on {
-  background: #437ffe33;
+  background: rgb(var(--ac-rgb) / 20%);
   color: var(--ac2);
 }
 
@@ -398,9 +373,9 @@
 
 /* Nothing to send: the same circle, dimmed, so Send never changes place or size. */
 .composer-send:disabled {
-  background: #2563ff38;
-  box-shadow: inset 0 0 0 1px #ffffff1f;
-  color: #f6f7ff80;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: none;
+  color: rgb(255 255 255 / 45%);
   opacity: 1;
 }
 
@@ -460,8 +435,7 @@
   padding: var(--space-1);
   border: 1px solid var(--frame-line);
   border-radius: 16px;
-  background: var(--frame);
-  box-shadow: var(--frame-top);
+  background: var(--pane);
 }
 
 .composer-tools > * { flex: 0 0 auto; }

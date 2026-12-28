@@ -54,7 +54,7 @@ underDisplay(__filename, '2800x1200');
 function font(file, weight) {
   const data = fs.readFileSync(path.join(ASSETS, 'fonts', file)).toString('base64');
   return `@font-face{font-family:'Schibsted Grotesk';font-style:normal;font-weight:${weight};`
-    + `src:url(data:font/ttf;base64,${data}) format('truetype');}`;
+    + `src:url(data:font/woff2;base64,${data}) format('woff2');}`;
 }
 
 const PROVIDERS = [
@@ -85,8 +85,8 @@ const CAPABILITIES = [
 function html() {
   return `<!doctype html><meta charset="utf-8">
 <style>
-${font('SchibstedGrotesk-Regular.ttf', 400)}
-${font('SchibstedGrotesk-SemiBold.ttf', 600)}
+${font('SchibstedGrotesk-Regular.woff2', 400)}
+${font('SchibstedGrotesk-SemiBold.woff2', 600)}
   * { box-sizing: border-box; }
   html, body { margin: 0; width: ${LAYOUT.width}px; height: ${LAYOUT.height}px; overflow: hidden; }
   body {
@@ -201,8 +201,8 @@ async function main() {
 
 function socialHtml() {
   return `<!doctype html><meta charset="utf-8"><style>
-    ${font('SchibstedGrotesk-Regular.ttf', 400)}
-    ${font('SchibstedGrotesk-SemiBold.ttf', 600)}
+    ${font('SchibstedGrotesk-Regular.woff2', 400)}
+    ${font('SchibstedGrotesk-SemiBold.woff2', 600)}
     *{box-sizing:border-box}html,body{margin:0;width:1280px;height:640px;overflow:hidden}
     body{background:#101622 url('${dataUri(path.join(ASSETS, 'hero-backdrop.jpg'), 'image/jpeg')}') center/cover;color:#e8eaef;font-family:'Schibsted Grotesk',sans-serif}
     .copy{position:absolute;left:52px;top:55px;width:340px}

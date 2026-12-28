@@ -71,8 +71,8 @@
 }
 
 .tasks-view-tab.active {
-  border-color: rgb(141 178 255 / 0.45);
-  background: #437ffe33;
+  border-color: rgb(var(--ac-rgb) / 0.45);
+  background: rgb(var(--ac-rgb) / 20%);
   color: var(--ac2);
 }
 
@@ -179,7 +179,6 @@
   border: 1px solid var(--frame-line);
   border-radius: var(--radius-lg);
   background: var(--frame);
-  box-shadow: var(--frame-top);
   transition: background var(--dur-fast) var(--ease-out);
 }
 
@@ -207,16 +206,16 @@
 
 .mtask-check::before, .mtask-star::before { border: 1px solid var(--ln); border-radius: 50%; content: ''; inset: 7px; position: absolute; }
 .mtask-check::before { border: 1.5px solid var(--ln2); inset: 10px; }
-.mtask-check.on::before { border-color: var(--live); background: rgb(111 211 157 / 18%); }
+.mtask-check.on::before { border-color: var(--live); background: rgb(var(--live-rgb) / 18%); }
 
 .mtask-check.on {
   border-color: var(--live);
-  background: rgb(111 211 157 / 18%);
+  background: rgb(var(--live-rgb) / 18%);
   color: var(--live);
 }
 
 .mtask-star.on {
-  border-color: rgba(var(--sel-rgb) / 0.55);
+  border-color: rgb(var(--sel-rgb) / 55%);
   color: var(--sel);
 }
 
@@ -247,11 +246,11 @@
 }
 
 .mtask-meta-bit.due-today {
-  color: var(--sel);
+  color: var(--tx);
 }
 
 .mtask-meta-bit.myday {
-  color: var(--sel);
+  color: var(--ac2);
 }
 
 .tasks-mobile-done {

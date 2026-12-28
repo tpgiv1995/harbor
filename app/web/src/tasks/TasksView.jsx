@@ -44,7 +44,7 @@ function TaskRow({ row, showMyDay, onToggleDone, onToggleStar }) {
   const { task } = row;
   const bits = [];
   if (row.dueLabel) bits.push({ key: 'due', text: row.dueLabel, cls: `due-${row.due}` });
-  if (row.myDay && showMyDay) bits.push({ key: 'myday', text: '☀ My Day', cls: 'myday' });
+  if (row.myDay && showMyDay) bits.push({ key: 'myday', text: 'My Day', cls: 'myday' });
 
   return (
     <div className={`mtask-row${task.done ? ' done' : ''}`} data-task-id={task.id}>

@@ -11,6 +11,8 @@ import * as dateRoll from '../../shared/date-roll.js';
 import { homeLabel, projectRowFill } from '../stage/project-colors.js';
 import { ProjectIcon } from '../stage/ProjectIcon.jsx';
 import { providerIdentity, ProfileBadge, useProfiles } from '../providers.js';
+import { MeterBar, OtherPlanRow, planLevel } from './PlanRows.jsx';
+import { otherPlans, readPlans, savedOtherPlans } from '../plan-reads.js';
 import {
   resumeCommandForProfile, canCopyResume, railLaunchPlan, railPrimaryPlan, planForKey, RAIL_DEFAULT_WIDTH, profileStyle,
 } from '../profiles.cjs';
@@ -253,28 +255,6 @@ function AccountBadge({ home, profiles }) {
   return <ProfileBadge profileId={normalizeHome(home, profiles)} profiles={profiles} className="sr-b" />;
 }
 
-// Blue until a window is nearly used up, then rose.
-const planLevel = (pct) => (typeof pct === 'number' && pct >= 90 ? ' max' : '');
-
-// `short` marks the 5-hour group: it is the one that gives up its inline reset
-// badge first when the rail is dragged narrow, because a 5-hour window resets
-// again within the day while the weekly one is the planning number.
-// `stale` (usage.js, 2026-11-23): the reading is old enough to be only a
-// floor, so the number carries a "+" and the meter dims; the tooltip says how
-// old and why. Before this, a two-day-old 20% drew exactly like a live one.
-function MeterBar({ pct, reset, title, short = false, stale = false }) {
-  const has = typeof pct === 'number' && Number.isFinite(pct);
-  const fill = has ? Math.max(0, Math.min(100, pct)) : 0;
-  const level = planLevel(pct);
-  return (
-    <span className={`rm-g${short ? ' rm-g-5h' : ''}${level}${has && stale ? ' stale' : ''}`} title={title}>
-      <b>{usageText(pct, { stale })}</b>
-      {reset ? <em>{reset}</em> : null}
-      <i aria-hidden="true"><s style={{ width: `${fill}%` }} /></i>
-    </span>
-  );
-}
-
 // Every plan's usage, read once for the rail: the ring, its table and the plan
 // picker in the rail head show the same numbers from the same read.
 function usePlanUsage() {
@@ -301,13 +281,28 @@ function PlanRing({ data }) {
   return <svg className="plan-ring" width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">{arc(data?.weeklyPct, 14.6, 5)}{arc(data?.fiveHourPct, 9, 2.4)}</svg>;
 }
 
+// Gemini and Cursor, read when the table opens. Until that read is in, or when it fails, the last one stands, so the
+// table opens at its full height and never with a hole.
+function useOtherPlans(open) {
+  const [plans, setPlans] = useState(savedOtherPlans);
+  useEffect(() => {
+    if (!open) return undefined;
+    let here = true;
+    setPlans(savedOtherPlans());
+    readPlans().then((next) => { if (here) setPlans(otherPlans(next.plans)); }).catch(() => {});
+    return () => { here = false; };
+  }, [open]);
+  return plans;
+}
+
 // Plan usage at the rail's foot: the plan of the window in use, or the plan "+" starts, as a ring and in words. A
-// click opens the table of every Claude and Codex plan right above it, each window with the instant it resets, over
-// the rail instead of taking room from the list. Cursor and Gemini stand in the island's Plans card with the rest.
+// click opens the table of every plan of every provider right above it (Claude, Codex, Gemini, Cursor), each window
+// with the instant it resets, over the rail instead of taking room from the list.
 function RailMeters({ profiles, usage = {}, planId }) {
   const [open, setOpen] = useState(false);
   const button = useRef(null);
   const close = useCallback(() => setOpen(false), []);
+  const others = useOtherPlans(open);
   if (!profiles.length) return null;
   const plan = profiles.find((profile) => profile.id === planId) || profiles[0];
   const now = usage[plan.id];
@@ -323,7 +318,7 @@ function RailMeters({ profiles, usage = {}, planId }) {
         <span className="rm-words"><b>{plan.label}</b><span>{ended ? 'Signed out' : words || 'No reading yet'}</span></span>
         <span className="rm-caret" aria-hidden="true"><Caret /></span>
       </button>
-      <RailMenu anchorRef={button} open={open} onClose={close} className="rail-plans" label="Usage of every plan" width={380} maxHeight={900} flip>
+      <RailMenu anchorRef={button} open={open} onClose={close} className="rail-plans" label="Usage of every plan" width={396} maxHeight={900} flip>
       <div className="rm-row rm-head" aria-hidden="true"><span>Plan</span><span>5 hours</span><span>Week</span></div>
       <div className="rail-menu-list">
       {profiles.map((profile) => {
@@ -387,6 +382,7 @@ function RailMeters({ profiles, usage = {}, planId }) {
           </div>
         );
       })}
+      {others.map((other) => <OtherPlanRow key={other.id} plan={other} />)}
       </div>
       </RailMenu>
     </div>
@@ -419,6 +415,10 @@ function RailGlyph({ paths, title, size = 12 }) {
 
 const SLIDER_PATHS = ['M2 5h2.2m3 0H14', 'M2 11h6.8m3 0H14', 'M4.2 5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M8.8 11a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'];
 const CHEVRON_PATHS = ['M4.6 6.4 8 9.8l3.4-3.4'];
+// Arrows folding onto a line, or opening away from it.
+const FOLD_LINE = 'M2.5 8h11';
+const COLLAPSE_PATHS = [FOLD_LINE, 'M5.4 3.1 8 5.7l2.6-2.6', 'M5.4 12.9 8 10.3l2.6 2.6'];
+const EXPAND_PATHS = [FOLD_LINE, 'M5.4 5.7 8 3.1l2.6 2.6', 'M5.4 10.3 8 12.9l2.6-2.6'];
 
 // Every rail popover portals to document.body. A `backdrop-filter` ancestor
 // becomes the containing block for a fixed-position descendant, which has
@@ -1231,9 +1231,24 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
           <FilterChip label="30d" dataFilter="30d" active={filter.kind === 'rolling' && filter.days === 30} onClick={() => setFilter({ kind: 'rolling', days: 30 })} />
           <FilterChip label="All" dataFilter="all" active={filter.kind === 'all'} onClick={() => setFilter({ kind: 'all' })} />
           <button ref={optionsRef} type="button" className={`rail-options${narrowed.length || sort !== 'newest' ? ' active' : ''}`}
-            aria-label="Sort, group and filter" title="Sort, group and filter" aria-haspopup="menu" aria-expanded={optionsOpen || projectMenuOpen}
+            aria-label="Sort and filter" title="Sort and filter" aria-haspopup="menu" aria-expanded={optionsOpen || projectMenuOpen}
             onClick={() => setOptionsOpen((open) => !open)}>
             <RailGlyph paths={SLIDER_PATHS} size={16} />
+          </button>
+        </div>
+        {/* What shape the list has is one press each, never a menu (Pat, 2026-12-28). */}
+        <div className="rail-shape">
+          <div className="rail-grouping-toggle" role="group" aria-label="Group sessions by">
+            {[['project', 'Project'], ['date', 'Date']].map(([mode, label]) => (
+              <button key={mode} type="button" className={grouping === mode ? 'active' : ''} data-grouping={mode} aria-pressed={grouping === mode}
+                title={`Group sessions by ${mode}`} onClick={() => updateRailState((previous) => ({ ...previous, grouping: mode }))}>{label}</button>
+            ))}
+          </div>
+          <button type="button" className="rail-collapse-all" data-act={collapseAll.action} disabled={collapseAll.disabled}
+            aria-label={collapseAll.action === 'collapse' ? 'Collapse all' : 'Expand all'}
+            title={collapseAll.reason || `${collapseAll.action === 'collapse' ? 'Collapse' : 'Expand'} all ${collapseAll.projectCount} ${grouping === 'date' ? 'days' : 'projects'}`}
+            onClick={() => setCollapsedProjects(collapseAll.next)}>
+            <RailGlyph paths={collapseAll.action === 'collapse' ? COLLAPSE_PATHS : EXPAND_PATHS} size={16} />
           </button>
         </div>
         {narrowed.length ? <div className="rail-narrowed">
@@ -1243,7 +1258,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
         </div> : null}
       </div>
       <RailMenu anchorRef={optionsRef} open={optionsOpen} onClose={closeOptions} className="rail-options-menu"
-        label="Sort, group and filter" width={236} maxHeight={560} align="end">
+        label="Sort and filter" width={236} maxHeight={560} align="end">
         <div className="rail-menu-title">Sort by</div>
         {SORT_MODES.map((mode) => (
           <button
@@ -1258,15 +1273,6 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
           >
             <span className="rail-menu-mark" aria-hidden="true">{sort === mode ? <CheckMark /> : ''}</span>
             <span className="rail-menu-label">{SORT_LABELS[mode]}</span>
-          </button>
-        ))}
-        <div className="rail-menu-title">Group by</div>
-        {['project', 'date'].map((mode) => (
-          <button key={mode} type="button" role="menuitemradio" aria-checked={grouping === mode} data-grouping={mode}
-            className={`rail-menu-item${grouping === mode ? ' checked' : ''}`}
-            onClick={() => updateRailState((previous) => ({ ...previous, grouping: mode }))}>
-            <span className="rail-menu-mark" aria-hidden="true">{grouping === mode ? <CheckMark /> : ''}</span>
-            <span className="rail-menu-label">{mode === 'project' ? 'Project' : 'Date'}</span>
           </button>
         ))}
         <div className="rail-menu-title">Show</div>
@@ -1293,13 +1299,6 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
           <span className="rail-menu-label">Archived sessions</span>
           <span className="rail-menu-count">{archived.size}</span>
         </button> : null}
-        <div className="plan-pick-sep" role="separator" />
-        <button type="button" role="menuitem" data-act="collapse" className="rail-menu-item" disabled={collapseAll.disabled}
-          title={collapseAll.reason || undefined} onClick={() => { setCollapsedProjects(collapseAll.next); closeOptions(); }}>
-          <span className="rail-menu-mark" aria-hidden="true" />
-          <span className="rail-menu-label">{collapseAll.action === 'collapse' ? 'Collapse all projects' : 'Expand all projects'}</span>
-          <span className="rail-menu-count">{collapseAll.projectCount}</span>
-        </button>
         {!showArchived && filteredSessionIds.length > 0 ? <button type="button" role="menuitem" data-act="archive" className="rail-menu-item"
           title={`Archive all ${filteredSessionIds.length} sessions this list shows`} onClick={() => { closeOptions(); archiveAllFiltered(); }}>
           <span className="rail-menu-mark" aria-hidden="true" />

@@ -17,6 +17,10 @@
 // list copied out of a real conversation window carries clean HTML (no
 // colours) and real bullets, and pastes back into the composer as a list.
 //
+// And a message an agent hands over in a fenced block (2026-12-28): it is drawn as
+// a message, whole lines, no code type; its Copy gives real bullets and bold; what it
+// gave pastes back; and a command beside it is still a code box.
+//
 // Usage: node scripts/drive-clipboard-format-win.js   (from app/)
 // Writes screenshots and a verdict to %TEMP%\harbor-drive-clipboard\
 
@@ -48,6 +52,26 @@ const REPLY = [
   '| --- | --- |',
   '| Backups | Vox |',
   '| Guards | Pat |',
+  '',
+  'Send this:',
+  '',
+  '```text',
+  "this is great, i'm good with pretty much all of it",
+  '',
+  'two things i would add:',
+  '- a second reviewer on the page code',
+  '- being able to open pull requests',
+  '',
+  'want to write it up together?',
+  '```',
+  '',
+  '```teams',
+  '**Friday** works for me.',
+  '```',
+  '',
+  '```text',
+  'git push --force-with-lease origin main',
+  '```',
 ].join('\n');
 const INVISIBLE_RE = new RegExp('[' + [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0xfeff, 0xad].map((cp) => String.fromCodePoint(cp)).join('') + ']');
 
@@ -317,7 +341,35 @@ async function main() {
     check('plain text is cleaned of invisible characters', plain === 'plain text here', JSON.stringify(plain));
     await clearComposer(cdp);
 
-    // 6. Copy a real list out of a real conversation window.
+    // 6. A message to paste somewhere, handed over in a fenced block.
+    await waitFor(cdp, "document.querySelectorAll('.conv .md-message').length === 2", 'the two messages', 15000).catch(() => {});
+    const drawn = await cdp.eval(`(() => { const [card] = document.querySelectorAll('.conv .md-message'); if (!card) return null; card.scrollIntoView({ block: 'center' });
+      const button = card.querySelector('.md-message-copy').getBoundingClientRect(); const range = document.createRange(); const under = [];
+      const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT); let n; while ((n = words.nextNode())) { if (n.parentElement.closest('button')) continue; range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (r.right > button.left && r.left < button.right && r.bottom > button.top && r.top < button.bottom) under.push(n.data); }
+      return { cards: document.querySelectorAll('.conv .md-message').length, code: document.querySelectorAll('.conv .md-code').length, bullets: card.querySelectorAll('ul.md-list > li').length,
+        mono: /Mono|Console|Courier/.test(getComputedStyle(card.querySelector('.md-p')).fontFamily.split(',')[0]), wide: card.scrollWidth > card.clientWidth + 1, under }; })()`);
+    check('a message in a fenced block is drawn as one, a command stays code', drawn && drawn.cards === 2 && drawn.code === 1 && drawn.bullets === 2 && !drawn.mono, JSON.stringify(drawn));
+    check('its lines are whole and none runs under the button', drawn && !drawn.wide && drawn.under.length === 0, JSON.stringify(drawn));
+    await cdp.shotOf('.conv .md-message', '6-message-card');
+    // The clipboard is stood in for: the page's copy event with a clipboard of its own.
+    const press = (at) => cdp.eval(`(async () => { const real = document.execCommand; const data = new DataTransfer(); const before = getSelection().toString();
+      document.execCommand = (what) => { if (what !== 'copy') return false; const at = getSelection().anchorNode; (at.nodeType === 1 ? at : at.parentElement).dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })); return true; };
+      const button = document.querySelectorAll('.conv .md-message-copy')[${at}]; button.click(); await new Promise((r) => setTimeout(r, 120)); document.execCommand = real;
+      return { html: data.getData('text/html'), text: data.getData('text/plain'), says: button.innerText.trim(), kept: getSelection().toString() === before }; })()`);
+    const sent = await press(0);
+    check('its Copy gives real bullets and empty lines, no colours', /<ul[^>]*><li[^>]*>a second reviewer on the page code<\/li>/.test(sent.html) && /<p[^>]*><br><\/p>/.test(sent.html) && !/rgb\(|background|<pre|Copy/.test(sent.html), JSON.stringify(sent.html));
+    check('its plain text is its own words', sent.text === "this is great, i'm good with pretty much all of it\n\ntwo things i would add:\n- a second reviewer on the page code\n- being able to open pull requests\n\nwant to write it up together?", JSON.stringify(sent.text));
+    check('the button says so, and the selection is left as it was', sent.says === 'Copied' && sent.kept, JSON.stringify({ says: sent.says, kept: sent.kept }));
+    const teamsCard = await press(1);
+    check('a labelled message copies its bold as bold', /<strong>Friday<\/strong> works for me\./.test(teamsCard.html) && teamsCard.text === 'Friday works for me.', JSON.stringify(teamsCard));
+    await clearComposer(cdp);
+    await paste(cdp, { 'text/html': sent.html, 'text/plain': sent.text });
+    const sentBack = await draftText(cdp);
+    check('and it pastes back with its bullets', /two things i would add:\n- a second reviewer on the page code\n- being able to open pull requests/.test(sentBack), JSON.stringify(sentBack));
+    await clearComposer(cdp);
+
+    // 7. Copy a real list out of a real conversation window.
     if (!found) {
       check('a conversation with a list was found to copy from', false, 'no session in the first groups showed a list');
     } else {

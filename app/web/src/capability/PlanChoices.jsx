@@ -14,6 +14,12 @@ function planStyle(plan) {
   return style;
 }
 
+// A plan's letter in its own color: here, in the header and in the Plans sheet.
+export function PlanLetter({ plan, name }) {
+  const word = plan?.label || name || plan?.id || '?';
+  return <span className="plan-letter" aria-hidden="true" style={planStyle(plan || {})}>{plan?.letter || word.slice(0, 1).toUpperCase()}</span>;
+}
+
 export function PlanChoices({ plans, value, onChange, disabled = false }) {
   return <div className="plan-choices" role="group" aria-label="Plan">
     {plans.map(plan => <button type="button" key={plan.id} aria-pressed={value === plan.id}

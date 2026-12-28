@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './ask.css';
+import { Arrow, Chevron } from '../marks.jsx';
+import { CheckMark } from '../../../src/renderer/Marks.jsx';
 import { CONNECTION } from '../rpc/client.js';
 import { ModelSwitchCard } from '../../../src/renderer/stage/ModelSwitchCard.jsx';
 import { GeminiSetupCard } from '../../../src/renderer/stage/GeminiSetupCard.jsx';
@@ -18,6 +20,8 @@ import { ScrapedPermissionCard, PermissionFeedbackFailure } from '../../../src/r
 // question text and every option (full, unclipped); the PTY stays authority
 // on whether the dialog is still up, which row is highlighted, and which
 // keys the footer offers. Neither side is asked to do the other's job here.
+const ARROWS = new Set(['up', 'down', 'left', 'right']);
+
 export function AskCard({ client, pane, sessionId, provider = 'claude', blockedHint }) {
   const [menu, setMenu] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -185,7 +189,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
     return (
       <div className="ask-card" role="group" aria-label="A question is waiting">
         <div className="ask-head">
-          <span className="ask-badge" aria-hidden="true">{'\u2733\uFE0E'}</span>
+          <span className="ask-badge" aria-hidden="true" />
           <span className="ask-eyebrow">Needs your answer</span>
         </div>
         <p className="ask-note">Claude is asking this, and waits because there is unsent text in its own prompt box. Send or clear that text in its terminal on the desktop, then answer here.</p>
@@ -197,7 +201,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
     return (
       <div className="ask-card" role="group" aria-label="Answer this prompt">
         <div className="ask-head">
-          <span className="ask-badge" aria-hidden="true">{'\u2733\uFE0E'}</span>
+          <span className="ask-badge" aria-hidden="true" />
           <span className="ask-eyebrow">Needs your answer</span>
         </div>
         <p className="ask-note">
@@ -209,7 +213,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
         </p>
         <pre className="ask-screen">{menu.screen.join('\n')}</pre>
         <div className="ask-keys">
-          {(menu.codex?.cut ? [['esc', 'Decline (Esc)']] : [['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['space', 'Space'], ['enter', 'Enter'], ['esc', 'Esc']]).map(([key, label]) => (
+          {(menu.codex?.cut ? [['esc', 'Decline (Esc)']] : [['up', 'Up'], ['down', 'Down'], ['left', 'Left'], ['right', 'Right'], ['space', 'Space'], ['enter', 'Enter'], ['esc', 'Esc']]).map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -218,7 +222,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
               aria-label={`Send ${label} to the prompt`}
               onClick={() => pressKey({ type: 'key', key })}
             >
-              {label}
+              {ARROWS.has(key) ? <Arrow dir={key} size={14} /> : label}
             </button>
           ))}
         </div>
@@ -247,7 +251,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
             title="Type this into the prompt (no Enter is sent)"
             onClick={() => pressKey({ type: 'raw', text: draft })}
           >
-            ⌨
+            <Arrow dir="up" size={16} />
           </button>
         </div>}
       </div>
@@ -265,7 +269,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
   return (
     <div className="ask-card" role="group" aria-label="Answer this question">
       <div className="ask-head">
-        <span className="ask-badge" aria-hidden="true">{'\u2733\uFE0E'}</span>
+        <span className="ask-badge" aria-hidden="true" />
         <span className="ask-eyebrow">Needs your answer</span>
         {batch ? (
           <span className="ask-count">{`Question ${batch.currentIndex + 1} of ${batch.count}`}</span>
@@ -293,7 +297,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
               className={`ask-tab${tab.current ? ' cur' : ''}`}
               title={tab.current ? 'The question showing now' : `${tab.header}: use Next question to reach it`}
             >
-              <span className="ask-tab-mark" aria-hidden="true">{tab.current ? '●' : '○'}</span>
+              <span className={`ask-tab-mark${tab.current ? ' full' : ''}`} aria-hidden="true" />
               {tab.header}
             </span>
           ))}
@@ -306,7 +310,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
               className={`ask-tab${tab.submit ? ' submit' : ''}${tab.done ? ' done' : ''}`}
               title={tab.submit ? 'Submits the whole batch' : `${tab.label}: ${tab.done ? 'answered' : 'not answered yet'}`}
             >
-              <span className="ask-tab-mark" aria-hidden="true">{tab.submit ? '➤' : (tab.done ? '✔' : '○')}</span>
+              <span className={`ask-tab-mark${tab.submit || tab.done ? ' drawn' : ''}`} aria-hidden="true">{tab.submit ? <Arrow size={9} /> : tab.done ? <CheckMark size={9} /> : null}</span>
               {tab.label}
             </span>
           ))}
@@ -357,7 +361,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                     title="Send this answer"
                     onClick={() => answer({ type: 'text', index: option.index, text: draft.trim() })}
                   >
-                    ↵
+                    <Arrow dir="up" size={16} />
                   </button>
                 </div>
               </>
@@ -379,8 +383,8 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                   ? { type: 'toggle', index: option.index }
                   : { type: 'select', index: option.index })}
               >
-                <span className="ask-num" aria-hidden="true">
-                  {multi ? (option.checked ? '☑' : '☐') : option.index}
+                <span className={`ask-num${multi ? ' box' : ''}`} aria-hidden="true">
+                  {multi ? (option.checked ? <CheckMark size={12} /> : null) : option.index}
                 </span>
                 <span className="ask-body">
                   <span className="ask-label">
@@ -389,7 +393,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                   </span>
                   {option.description ? <span className="ask-desc">{option.description}</span> : null}
                 </span>
-                <span className="ask-go" aria-hidden="true">{multi ? '' : '→'}</span>
+                {multi ? null : <span className="ask-go" aria-hidden="true"><Chevron /></span>}
               </button>
             )}
             {menu.keys?.notes && !option.isText ? (
@@ -429,7 +433,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                   title="Attach this note to the answer"
                   onClick={() => sendNote(option.index, noteDraft.trim())}
                 >
-                  ↵
+                  <Arrow dir="up" size={16} />
                 </button>
               </div>
             ) : null}
@@ -457,12 +461,12 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
               title="Move to the next question in this batch (Tab)"
               onClick={() => pressKey({ type: 'key', key: 'tab' })}
             >
-              Next question ⇥
+              Next question
             </button>
           ) : null}
           {clippedView ? (
             <>
-              {[['up', '↑'], ['down', '↓'], ['enter', 'Enter']].map(([key, label]) => (
+              {[['up', 'Up'], ['down', 'Down'], ['enter', 'Enter']].map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
@@ -473,7 +477,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                     : `Move the highlight ${key}`}
                   onClick={() => pressKey({ type: 'key', key })}
                 >
-                  {label}
+                  {ARROWS.has(key) ? <Arrow dir={key} size={14} /> : label}
                 </button>
               ))}
               <span className="ask-foot-note">Rows above the view are reachable with these keys.</span>

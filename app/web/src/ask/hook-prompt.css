@@ -1,6 +1,6 @@
 /* Visible height, never vh: see .ask-card in ask.css (2026-10-21). */
 .phone-hook-prompt { min-height: 0; flex-shrink: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); display: flex; flex-direction: column; }
-.phone-hook-prompt .askf { display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); margin: 0; padding: 12px; gap: 8px; border: 1px solid rgb(141 178 255 / 35%); border-radius: 18px; background: #0a1022fa; box-shadow: var(--frame-top); color: var(--tx); font: 400 14px var(--font-ui); }
+.phone-hook-prompt .askf { display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); margin: 0; padding: 12px; gap: 8px; border: 1px solid var(--raised-rim); border-radius: 16px; background: var(--raised); color: var(--tx); font: 400 14px var(--font-ui); }
 .phone-hook-prompt .askf-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .phone-hook-prompt .askf-head, .phone-hook-prompt .askf-foot { flex-shrink: 0; }
 .phone-hook-prompt .askf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -16,9 +16,9 @@
 .phone-hook-prompt button { min-height: var(--touch-min); border: 1px solid var(--ln2); border-radius: 11px; padding: 8px 10px; color: var(--tx); background: rgb(255 255 255 / 4%); font: inherit; text-align: left; }
 .phone-hook-prompt .askf-chat { min-height: var(--touch-min); max-width: 120px; font-size: 12px; color: var(--ac2); border-color: rgb(var(--ac-rgb) / 45%); background: rgb(var(--ac-rgb) / 12%); border-radius: var(--radius-pill); text-align: center; }
 .phone-hook-prompt .askf-opt { display: flex; align-items: center; gap: 10px; }
-.phone-hook-prompt .askf-opt.on { background: #437ffe33; border-color: var(--ac2); }
+.phone-hook-prompt .askf-opt.on { background: rgb(var(--ac-rgb) / 20%); border-color: var(--ac2); }
 .phone-hook-prompt .askf-opt-body { display: grid; gap: 4px; }
-.phone-hook-prompt .askf-key { width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center; border-radius: 5px; background: rgb(255 255 255 / 8%); color: var(--sub); font: 600 11px var(--font-ui); font-variant-numeric: tabular-nums; }
+.phone-hook-prompt .askf-key { width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center; border-radius: 5px; background: rgb(255 255 255 / 8%); color: var(--sub); font: 600 11px var(--font-ui); }
 .phone-hook-prompt input:not([type=checkbox]), .phone-hook-prompt textarea { box-sizing: border-box; width: 100%; min-height: var(--touch-min); color: var(--tx); background: var(--well); border: 1px solid var(--ln2); border-radius: 11px; padding: 9px; font: inherit; }
 .phone-hook-prompt .askf-other { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .phone-hook-prompt .askf-preview { margin: 8px 0; }
@@ -38,5 +38,5 @@
 .phone-hook-prompt :focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
 /* The cards shared with the desktop have no frame of their own: there they stand at the foot of a window. Here they
    stand over the message box, so they get one. */
-.question-dock :is(.prompt-form, .model-switch-card, .gemini-setup-card) { padding: 12px 14px; border: 1px solid rgb(var(--sel-rgb) / 30%); border-radius: 12px; background: rgb(var(--sel-rgb) / 5%); }
+.question-dock :is(.prompt-form, .model-switch-card, .gemini-setup-card) { padding: 12px 14px; border: 1px solid var(--raised-rim); border-radius: 16px; background: var(--raised); }
 .question-dock :is(.model-switch-card, .gemini-setup-card) { margin: 10px; }

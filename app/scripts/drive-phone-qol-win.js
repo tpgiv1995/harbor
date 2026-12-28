@@ -792,7 +792,7 @@ const STATES = {
         await expect.poll(() => fx.launches.length, { timeout: 5000 }).toBe(1);
         const launch = fx.launches[0];
         assert.equal(path.normalize(launch.options.cwd), path.normalize(fx.dirs.harbor), `${size.name}: the session starts in the chat's folder`);
-        const arg = (flagName) => launch.argv[launch.argv.indexOf(flagName) + 1];
+        const arg = (flagName) => (launch.argv.includes(flagName) ? launch.argv[launch.argv.indexOf(flagName) + 1] : undefined);
         assert.ok(String(arg('--home')).endsWith('claude-alpha'), `${size.name}: on the chat's plan (${arg('--home')})`);
         assert.equal(arg('--model'), modelValue === 'default' ? undefined : modelValue, `${size.name}: the sheet's default model`);
         const request = link.calls.filter((c) => c.method === 'new-session').at(-1)?.payload;

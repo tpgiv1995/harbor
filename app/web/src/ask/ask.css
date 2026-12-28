@@ -11,10 +11,9 @@
   max-height: calc(var(--app-h, 100dvh) * 0.5);
   margin: 0;
   padding: 12px;
-  border: 1px solid rgb(242 179 79 / 45%);
-  border-radius: 18px;
-  background: #14110afa;
-  box-shadow: var(--frame-top);
+  border: 1px solid var(--raised-rim);
+  border-radius: 16px;
+  background: var(--raised);
   /* The WHOLE card scrolls inside its cap, explanation and choices together:
      with only the option list scrolling, a long explanation took the whole
      cap and the list was left zero pixels tall, so no answer could be reached
@@ -31,8 +30,11 @@
 }
 
 .ask-badge {
-  color: var(--warn);
-  font-size: 16px;
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
 }
 
 .ask-eyebrow {
@@ -78,7 +80,7 @@
   overflow: auto;
   border: 1px solid var(--frame-line);
   border-radius: 12px;
-  background: #050709e0;
+  background: var(--well);
   color: var(--tx);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -142,7 +144,7 @@
 .ask-err {
   padding: 8px 10px;
   border-radius: 10px;
-  background: rgb(242 117 109 / 16%);
+  background: rgb(var(--err-rgb) / 16%);
   color: var(--err-text);
   font-size: 13px;
 }
@@ -171,12 +173,12 @@
 .ask-tab.cur,
 .ask-tab.done {
   color: var(--tx);
-  background: #437ffe33;
+  background: rgb(var(--ac-rgb) / 20%);
 }
 
 .ask-tab.submit {
   color: var(--live);
-  background: rgb(111 211 157 / 14%);
+  background: rgb(var(--live-rgb) / 14%);
 }
 
 .ask-list {
@@ -207,13 +209,13 @@
 }
 
 .ask-row-btn.cur {
-  border-color: rgb(141 178 255 / 60%);
-  background: #437ffe33;
+  border-color: rgb(var(--ac-rgb) / 60%);
+  background: rgb(var(--ac-rgb) / 20%);
 }
 
 .ask-row-btn.on {
-  border-color: rgb(111 211 157 / 55%);
-  background: rgb(111 211 157 / 12%);
+  border-color: rgb(var(--ac-rgb) / 60%);
+  background: rgb(var(--ac-rgb) / 14%);
 }
 
 .ask-row-btn.off {
@@ -255,7 +257,7 @@
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgb(111 211 157 / 16%);
+  background: rgb(var(--live-rgb) / 16%);
   color: var(--live);
   font-size: 11px;
   font-weight: 600;
@@ -275,8 +277,15 @@
 .ask-go {
   flex: 0 0 auto;
   color: var(--fnt);
-  line-height: 18px;
 }
+.ask-go .mark, .ask-send .mark, .ask-key .mark { margin: 0 auto; }
+.ask-row-btn:has(.ask-desc) .ask-go { margin-top: 2px; }
+/* The box of a question that takes several answers, and where a batch of questions stands. */
+.ask-num.box { width: 22px; border: 1.5px solid var(--ln2); background: transparent; }
+.ask-row-btn.on .ask-num.box { border-color: var(--ac); background: var(--ac); color: var(--on-ac); }
+.ask-tab-mark { flex: 0 0 auto; display: grid; place-items: center; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; }
+.ask-tab-mark.full { background: currentColor; }
+.ask-tab-mark.drawn { border: 0; }
 /* With a description below it, the number and the arrow are level with the label's own line. */
 .ask-row-btn:has(.ask-desc) { align-items: flex-start; }
 .ask-row-btn:has(.ask-desc) .ask-num { margin-top: -2px; }

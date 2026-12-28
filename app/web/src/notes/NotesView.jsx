@@ -252,7 +252,7 @@ export function NotesView({ doc, error, notice, dismissNotice, mutate }) {
 
       {!notes.length ? (
         <div className="notes-empty motion-fade-up">
-          <span className="notes-empty-mark" aria-hidden="true">✦</span>
+          <span className="notes-empty-mark" aria-hidden="true"><svg className="mark" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3.5h8.5L19 8v12.5H6zM14.5 3.5V8H19M9 12.5h7M9 16h5" /></svg></span>
           <h3>{query ? 'No matching notes' : 'No notes yet'}</h3>
           <p>{query ? 'Try a different search.' : 'Tap the compose button to start your first note.'}</p>
         </div>

@@ -9,7 +9,7 @@ const BUTTONS = [
   { key: 'heading', label: 'H', title: 'Heading' },
   { key: 'bullets', label: '•', title: 'Bulleted list' },
   { key: 'numbers', label: '1.', title: 'Numbered list' },
-  { key: 'quote', label: '❝', title: 'Quote' },
+  { key: 'quote', label: <svg className="mark" width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 9.2C2 5.8 3.8 3.9 6.6 3.4v1.8C5.2 5.6 4.5 6.4 4.4 7.6h2.4v5H2zM9.2 9.2c0-3.4 1.8-5.3 4.6-5.8v1.8c-1.4.4-2.1 1.2-2.2 2.4H14v5H9.2z" /></svg>, title: 'Quote' },
   { key: 'code', label: '<>', title: 'Inline code' },
   { key: 'codeblock', label: '{ }', title: 'Code block' },
 ];

@@ -26,19 +26,19 @@
 @font-face {
   font-family: 'Schibsted Grotesk';
   font-weight: 400;
-  src: url('../../assets/fonts/SchibstedGrotesk-Regular.ttf') format('truetype');
+  src: url('../../assets/fonts/SchibstedGrotesk-Regular.woff2') format('woff2');
   font-display: swap;
 }
 @font-face {
   font-family: 'Schibsted Grotesk';
   font-weight: 600;
-  src: url('../../assets/fonts/SchibstedGrotesk-SemiBold.ttf') format('truetype');
+  src: url('../../assets/fonts/SchibstedGrotesk-SemiBold.woff2') format('woff2');
   font-display: swap;
 }
 @font-face {
   font-family: 'Schibsted Grotesk';
   font-weight: 700;
-  src: url('../../assets/fonts/SchibstedGrotesk-Bold.ttf') format('truetype');
+  src: url('../../assets/fonts/SchibstedGrotesk-Bold.woff2') format('woff2');
   font-display: swap;
 }
 @font-face {
@@ -1429,7 +1429,7 @@ button { font-family: inherit; }
    Below this the row still shrinks exactly as before. */
 .rm-row {
   display: grid;
-  grid-template-columns: 18px minmax(0, 104px) minmax(0, 1fr) minmax(0, 1.18fr);
+  grid-template-columns: 18px minmax(0, 118px) minmax(0, 1fr) minmax(0, 1.18fr);
   column-gap: 10px;
   align-items: center;
   min-width: 0;
@@ -1483,10 +1483,25 @@ button { font-family: inherit; }
 .rm-head { min-height: 26px; color: var(--sub); font: 600 11px var(--font-ui); }
 .rm-head > :first-child { grid-column: 1 / 3; }
 .rm-row.now { background: rgb(var(--ac-rgb) / 15%); }
+/* A bar that takes both columns, and every plan in one view on a low window. */
+.rm-g-wide { grid-column: 3 / -1; }
+img.rm-b { object-fit: contain; }
+@media (max-height: 860px) { .rail-plans .rm-row { min-height: 28px; } }
 .rm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx); font: 500 11.5px var(--font-ui); }
 .rail-options { display: grid; flex: 0 0 30px; place-items: center; height: 26px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--sub); cursor: pointer; }
 .rail-options:hover, .rail-options[aria-expanded="true"] { background: var(--surface-2); color: var(--tx); }
 .rail-options.active { color: var(--ac2); }
+/* Project or Date, and fold or open every group. The fold button's middle stands under the sliders button's. */
+.rail-shape { display: flex; gap: 5px; margin-top: 5px; }
+.rail-shape > * { height: 30px; border: 1px solid var(--ln); border-radius: 10px; background: rgba(255, 255, 255, 0.025); }
+.rail-grouping-toggle { display: grid; flex: 1 1 auto; grid-template-columns: 1fr 1fr; gap: 2px; min-width: 0; padding: 2px; }
+.rail-grouping-toggle button { height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 17px; background: none; color: var(--sub); font: 400 10.5px var(--font-ui); cursor: pointer; }
+.rail-grouping-toggle button.active { border-color: var(--ln); background: rgba(255, 255, 255, 0.05); color: var(--tx); font-weight: 600; }
+.rail-collapse-all { display: grid; flex: 0 0 38px; place-items: center; padding: 0; color: var(--sub); cursor: pointer; }
+.rail-grouping-toggle button:hover, .rail-collapse-all:hover:not(:disabled) { color: var(--tx); }
+.rail-collapse-all:hover:not(:disabled) { background: var(--surface-2); }
+.rail-collapse-all:disabled { opacity: 0.4; cursor: default; }
+.rail-grouping-toggle button:focus-visible, .rail-collapse-all:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
 .rail-narrowed { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .rail-narrowed button { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 8px; border: 0; border-radius: 7px; background: rgb(var(--ac-rgb) / 18%); color: var(--tx); font: 500 10.5px var(--font-ui); cursor: pointer; }
 .rail-narrowed button:hover { background: rgb(var(--ac-rgb) / 30%); }

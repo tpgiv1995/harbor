@@ -54,7 +54,8 @@ for (const [name, file] of [
   test(`${name} fallback exposes horizontal navigation without submitting`, async () => {
     const menu = { fallback: true, screen: ['MCP server "example" wants to open a URL', 'Open in browser   I\'m done, continue   Decline'] };
     await withCard(menu, async ({ buttons, actions }) => {
-      for (const [label, key] of [['←', 'left'], ['→', 'right']]) {
+      // The phone draws its arrows and names them in words.
+      for (const [label, key] of name === 'phone' ? [['Left', 'left'], ['Right', 'right']] : [['←', 'left'], ['→', 'right']]) {
         const button = buttons.find(b => b.props['aria-label'] === `Send ${label} to the prompt`);
         assert.ok(button, `${label} must be reachable in the rendered fallback`);
         button.props.onClick({ stopPropagation() {} });

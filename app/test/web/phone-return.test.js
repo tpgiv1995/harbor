@@ -236,7 +236,8 @@ test('a wider slice merges with the pushed list, live rows winning', async () =>
 test('the header shows only reported context, and plain status words', async () => {
   const { contextFact, statusFact } = await load('shell/session-facts.js');
   assert.equal(contextFact({ contextPct: 62 }).label, '62%');
-  assert.equal(contextFact({ contextPct: 81 }).warn, true);
+  assert.equal(contextFact({ contextPct: 89 }).warn, false, 'blue until 90%, as on the desktop');
+  assert.equal(contextFact({ contextPct: 90 }).warn, true);
   assert.equal(contextFact({ contextPct: null, contextTokens: 84_200 }).label, '84k', 'tokens alone when the window is unknown');
   assert.equal(contextFact({ contextPct: null, contextTokens: null }), null, 'nothing reported, nothing shown');
   assert.match(contextFact({ contextPct: null, contextTokens: 84_200 }, 'Codex').title, /Codex has not reported/, 'a codex window never blames Claude');

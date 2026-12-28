@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.4.1 (2026-12-28)
+
+- **A draft you will paste somewhere looks like the message it is,** not like code: normal type, whole lines, real bullets. Its Copy button keeps the formatting in Teams, Outlook and Word. It works for drafts already in your conversations.
+- **Project, Date and collapse all are one press again,** in a row of their own in the side panel instead of in its menu.
+- **Plan usage at the foot of the side panel lists every provider:** Gemini and Cursor stand under the Claude and Codex plans.
+- **The phone app has the new look too:** the same colors and type as the desktop, no yellow, quieter lines for what a session did, and the maker's logo and the plan's letter in the header.
+- **Plans on the phone is one table,** with the 5 hours and the week in columns and a bar for each, instead of a card for every plan.
+- **A new app icon,** the two-stroke lighthouse in silver on black, on the taskbar, in the installers and on the phone's home screen.
+- On the phone, a session that is working has a blue dot in the list; a green one is ready.
+
 ## 0.4.0 (2026-12-28)
 
 ### Highlights
