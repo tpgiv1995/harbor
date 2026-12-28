@@ -1,0 +1,10 @@
+
+  >_ OpenAI Codex (v0.177.3)
+     ~\AppData\Local\Temp\harbor-codex-send-cwd-qEYwbX
+  permissions: YOLO mode
+                                                                                                                        
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything                                                                                              
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6.1-Sol default · ~\AppData\Local\Temp\harbor-codex-send-cwd-qEYwbX
+  ← for agents · ? for shortcuts

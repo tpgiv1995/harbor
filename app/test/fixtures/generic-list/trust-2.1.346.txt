@@ -1,0 +1,22 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+
+ C:\dev\.orch\harbor\cli-1212-scratch\cwd-t3-new
+
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source
+ project, or work from your team). If not, take a moment to review what's in this folder first.
+
+ Claude Code'll be able to read, edit, and execute files here.
+
+ Security guide
+
+ This folder is part of the repository at:
+ C:/dev
+ This repository holds your home folder. Saying yes trusts every folder in it, including anything added later, but not
+ other repositories. This repository's settings can run commands.
+
+ ❯ No, exit
+   Yes, I trust this folder and its repository
+
+ enter to confirm · esc to cancel

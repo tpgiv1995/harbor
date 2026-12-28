@@ -1,0 +1,78 @@
+{
+ "writer": {
+  "background_exit_tests__external_writer_view_respects_remapped_left": {
+   "0.177.3": "  🔒   This conversation is open in another app                                      r to retry\n      Close it there and press R to continue here.\n\n   r retry   f fork   esc command center   ⌃c/q exit   ← transcript",
+   "0.180.0": "  🔒   This conversation is open in another app                                      r to retry\n      Close it there and press R to continue here.\n\n   r retry   f fork   h/esc command center   ⌃c/q exit   ← transcript"
+  }
+ },
+ "question": {
+  "question_clipped_choice_rejected": {
+   "both": "\n  Second\n\n  › 2. A suggested answer that is long enough to\n       wrap across multiple rows\n\n  Scroll to read the entire option"
+  },
+  "question_narrow_other": {
+   "both": "\n  2 of\n  Secon\n  d\n  › x\n  ente…\n  ⌃]…"
+  },
+  "questions_tests__last_question_with_queue": {
+   "both": "• Queued follow-up inputs\n  ↳ older\n  ↳ newer\n\n  2 of 2\n  Second?\n\n  › 1. Next\n    2. Other\n\n  enter submit   ⌃] skip   ⇧→ prev question   ⇧← queued messages"
+  },
+  "questions_tests__queued_async_question_reply": {
+   "both": "• Queued follow-up inputs\n  ↳ > Which way?\n\n    !literal answer\n\n  Any details?\n\n  Type your answer\n\n  enter submit   ⌃] skip   ⇧→ main prompt   ⇧← queued messages"
+  }
+ },
+ "startup": {
+  "external_agent_config_source_prompt": {
+   "both": "\nChoose an import source\n\n  Select the app whose setup you want to import.\n\n› 1. Claude Code                                                                \n  2. Cursor\n\n  enter continue · esc cancel"
+  },
+  "directory_change_consent_can_keep_current_directory": {
+   "both": "\n  Folder access\n  /workspace/project                                                \n\n  Trust this folder? Codex can read, edit, and run files here,\n  subject to your permission settings. Folder settings can run code\n  automatically, even without a model request. Continue only if you\n  trust these files. Your trust decision will be saved.\n\n› 1. Trust and continue                                               \n  2. Keep current directory\n\n  enter continue · esc cancel"
+  },
+  "existing_untrusted_task": {
+   "both": "\n  Folder access\n  /workspace/project                                                \n\n  This existing task may retain settings and history, including\n  project configuration or hooks loaded while it was trusted. To use\n  restricted settings, start a new task. The folder's trust setting\n  will not change.\n\n› 1. Open existing task                                               \n  2. Back to Agent Command Center\n\n  enter continue · esc back"
+  },
+  "folder_picker_restricted_40x24": {
+   "both": "\n  Folder access\n  /workspace/project/long-nested-folde\n  r                                   \n\n  Config, hooks, and exec policies\n  from untrusted folders stay\n  disabled. Trusted project folders\n  can still contribute settings.\n  Skills still load, and tools follow\n  your permission settings. Opening\n  will not change saved trust.\n\n› 1. Open restricted                    \n  2. Back to Agent Command Center\n\n  enter continue · esc back"
+  },
+  "long_checkout_40x13": {
+   "both": "  Folder access\n  workspace/…/repository              \n  Trust this folder? Codex can read,\n  edit, and run files here, subject to\n  your permission settings. Folder\n  settings can run code automatically,\n  even without a model request.\n  Continue only if you trust these\n  files. Your trust decision will be\n  saved.\n› 1. Trust and continue                 \n  2. Quit\n  enter continue · esc quit"
+  },
+  "long_repository_root_40x17": {
+   "both": "  Folder access\n  workspace/…/repository/checkout     \n  Note: You’re in a subdirectory of a \n  Git project. Trusting will apply to \n  the repository root:                \n  workspace/…/repository              \n  Trust this folder? Codex can read,\n  edit, and run files here, subject to\n  your permission settings. Folder\n  settings can run code automatically,\n  even without a model request.\n  Continue only if you trust these\n  files. Your trust decision will be\n  saved.\n› 1. Trust and continue                 \n  2. Quit\n  enter continue · esc quit"
+  },
+  "only_repository_root_fits_40x16": {
+   "both": "  Folder access\n  Note: You’re in a subdirectory of a \n  Git project. Trusting will apply to \n  the repository root:                \n  workspace/…/repository              \n  Trust this folder? Codex can read,\n  edit, and run files here, subject to\n  your permission settings. Folder\n  settings can run code automatically,\n  even without a model request.\n  Continue only if you trust these\n  files. Your trust decision will be\n  saved.\n› 1. Trust and continue                 \n  2. Quit\n  enter continue · esc quit"
+  },
+  "renders_restricted_folder": {
+   "both": "\n  Folder access\n  /workspace/project                                                \n\n  Config, hooks, and exec policies from untrusted folders stay\n  disabled. Trusted project folders can still contribute settings.\n  Skills still load, and tools follow your permission settings.\n  Opening will not change saved trust.\n\n› 1. Open restricted                                                  \n  2. Back to Agent Command Center\n\n  enter continue · esc back"
+  },
+  "renders_snapshot_for_git_repo": {
+   "both": "\n  Folder access\n  C:\\Example\\Project\n\n  Trust this folder? Codex can read, edit, and run files here,\n  subject to your permission settings. Folder settings can run code\n  automatically, even without a model request. Continue only if you\n  trust these files. Your trust decision will be saved.\n\n› 1. Trust and continue\n  2. Quit\n\n  enter continue and create sandbox · esc quit"
+  },
+  "renders_snapshot_for_remote_git_subdirectory": {
+   "both": "\n  Folder access\n  /srv/remote/project/nested\n\n  Note: You’re in a subdirectory of a Git project. Trusting will\n  apply to the repository root:\n  /srv/remote/project\n\n  Trust this folder? Codex can read, edit, and run files here,\n  subject to your permission settings. Folder settings can run code\n  automatically, even without a model request. Continue only if you\n  trust these files. Your trust decision will be saved.\n\n› 1. Trust and continue\n  2. Back to Agent Command Center\n\n  enter continue · esc back · ⌃c quit"
+  },
+  "renders_snapshot_for_trust_error": {
+   "both": "\n  Folder access\n  /workspace/project                                                \n\n  Trust this folder? Codex can read, edit, and run files here,\n  subject to your permission settings. Folder settings can run code\n  automatically, even without a model request. Continue only if you\n  trust these files. Your trust decision will be saved.\n\n› 1. Trust and continue                                               \n  2. Quit\n\n  Failed to set trust for /workspace/project: config/batchWrite     \n  failed in TUI: Invalid configuration: features.fast_mode=true is  \n  not supported; allowed set [fast_mode=false]                      \n\n  enter continue · esc quit"
+  },
+  "cwd_picker_selected_40x16": {
+   "both": "\n  Working directory · resume\n  Session = latest cwd recorded in the\n  resumed session                     \n  Current = your current working      \n  directory                           \n↑\n  3. Always use session directory\n› 4. Always use current directory (/    \n     Users/example/current)             \n\n\n\n  enter continue · esc use session ·\n  ⌃c quit"
+  },
+  "cwd_prompt_fork_modal": {
+   "both": "\n  Working directory · fork\n  Session = latest cwd recorded in the forked session                         \n  Current = your current working directory                                    \n\n› 1. Use session directory (/Users/example/session)                             \n  2. Use current directory (/Users/example/current)\n  3. Always use session directory\n  4. Always use current directory\n\n  enter continue · esc use session · ⌃c quit"
+  },
+  "cwd_prompt_modal": {
+   "both": "\n  Working directory · resume\n  Session = latest cwd recorded in the resumed session                        \n  Current = your current working directory                                    \n\n› 1. Use session directory (/Users/example/session)                             \n  2. Use current directory (/Users/example/current)\n  3. Always use session directory\n  4. Always use current directory\n\n  enter continue · esc use session · ⌃c quit"
+  },
+  "cwd_prompt_remembered_current_modal": {
+   "both": "\n  Working directory · resume\n  Session = latest cwd recorded in the resumed session\n  Current = your current working directory\n\n› 1. Use session directory (/Users/example/session)\n  2. Use current directory (/Users/example/current)\n  3. Always use session directory\n  4. Always use current directory (/Users/example/launched)\n\n  enter continue · esc use session · ⌃c quit"
+  },
+  "cwd_prompt_remote_exec_modal": {
+   "both": "\n  Working directory · resume\n  Session = latest cwd recorded in the resumed session\n  Current = your current working directory\n\n› 1. Use session directory (/Users/example/session)\n  2. Use current directory (/Users/example/current)\n  3. Always use session directory\n\n  enter continue · esc use session · ⌃c quit"
+  },
+  "update_picker_selected_28x12": {
+   "both": "\n  Update available · 0.0.0\n  → 9.9.9\n  Release notes:\n  https://github.com/opena\n  i/codex/releases/latest\n↑\n› 3. Skip until next version\n\n  enter continue · esc\n  skip"
+  },
+  "update_prompt_modal": {
+   "both": "\n  Update available · 0.0.0 → 9.9.9\n  Release notes: https://github.com/openai/codex/releases/latest\n\n› 1. Update now (runs `npm install -g @openai/codex`)                           \n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip"
+  }
+ }
+}

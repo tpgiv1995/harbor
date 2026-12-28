@@ -1,0 +1,16 @@
+.window-switch {
+  position: fixed; z-index: 1500; top: 46%; left: 50%; transform: translate(-50%, -50%);
+  width: min(420px, 80vw); max-height: 60vh; overflow: auto; padding: 5px;
+  background: var(--glass-2); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 38px #0008;
+}
+.switch-line {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+  border: none; border-radius: 5px; background: transparent; color: var(--tx);
+  text-align: left; font: 13px/1.35 var(--font-ui);
+}
+.switch-line[aria-selected=true] { background: var(--surface-2); color: var(--ac); }
+button.switch-line:hover { background: var(--surface-2); }
+.switch-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch-state { color: var(--sub); font-size: 12px; }

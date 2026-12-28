@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+'use strict';
+
+// Prints the "Heavy lifting" setting from Harbor's plans menu, each GPT seat's
+// weekly usage, Cursor's monthly usage, and where each kind of task goes, so a
+// Claude session can decide whether to hand work to a GPT seat (an Astra run, a
+// codex worker, an image) or to Cursor BEFORE it launches one. Pat set this up
+// on 2026-10-05 after an Astra run went to a GPT seat while his OpenAI plans
+// were tight.
+//
+//   node bin/harbor-lean                         the setting, seats and routing
+//   node bin/harbor-lean --task image [--large] [--complex] [--model <id>]  where ONE task goes (kinds:
+//                                                image, mechanical, build,
+//                                                connected, review, general)
+//   node bin/harbor-lean --task build [--project <folder>]   a test-backed build: Cursor
+//                                                only in a project whose override
+//                                                (the plans menu) sends builds
+//                                                there; the folder defaults to
+//                                                the current one
+//   add --json to either for the same facts as JSON
+//
+// Reads the setting (~/.harbor/provider-lean.json, or HARBOR_PROVIDER_LEAN_FILE),
+// every ~/.codex* home's usage the way the plans dropdown reads it (the newest
+// rollout when it is under three minutes old, else ChatGPT's usage endpoint with
+// that home's own sign-in) and its reset credits, and Cursor's monthly usage from
+// Cursor's own endpoint. Read-only requests with a 10 s deadline each; all of
+// them are off under HARBOR_NO_USAGE_FETCH=1, and HARBOR_PLAN_USAGE_FIXTURE
+// answers them for tests. No writes; exit 0 whenever it can print an answer.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const app = path.join(path.dirname(__dirname), 'app', 'src');
+const { TASK_KINDS, GPT_MAX_PCT, leanMode, leanRoute, leanVerdict, cursorFromPlans, cursorModelPool, cursorPoolsText, matchProject, projectRows } = require(path.join(app, 'shared', 'provider-lean.cjs'));
+const { resolveLeanFile, readLean } = require(path.join(app, 'main', 'providers', 'provider-lean.js'));
+const { createPlanUsageProvider } = require(path.join(app, 'main', 'providers', 'plan-usage.js'));
+const { defaultConfigFile } = require(path.join(app, 'shared', 'tasks-file.cjs'));
+
+function configuredProfiles() {
+  try {
+    const config = JSON.parse(fs.readFileSync(defaultConfigFile({}), 'utf8'));
+    return Array.isArray(config.profiles) ? config.profiles : [];
+  } catch {
+    return [];
+  }
+}
+
+// An optional local helper that applies a reset through the plan's own Codex
+// sign-in; named only on a machine that has it.
+const gptResetHelper = 'C:/tools/gpt-reset/gpt-reset.mjs';
+const cursorLoginHelper = 'C:/tools/cursor-worker/cursor-login.mjs';
+
+function resetText(seat) {
+  if (seat.resetsAvailable === null) return 'resets unknown';
+  if (!seat.resetsAvailable) return '0 resets';
+  const expiry = seat.resetExpiresAt
+    ? ` (next expires ${new Date(seat.resetExpiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`
+    : '';
+  return `${seat.resetsAvailable} reset${seat.resetsAvailable === 1 ? '' : 's'} waiting${expiry}`;
+}
+
+function age(iso, nowMs) {
+  const ms = nowMs - Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'time unknown';
+  const minutes = Math.max(0, Math.round(ms / 60000));
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+}
+
+// Each seat is read the way the plans dropdown reads it: the newest rollout when
+// it is under three minutes old, else ChatGPT's usage endpoint with that seat's
+// own sign-in, plus the seat's reset credits. Until 2026-10-13 this read rollouts
+// only, so a seat idle for days showed its days-old number (a session routed
+// around "capped" plans that had room), and resets were never shown at all.
+async function seats() {
+  const plans = await createPlanUsageProvider({ profiles: configuredProfiles() }).getCodexPlans();
+  return plans.map((plan) => {
+    const weekly = (plan.windows || []).find((w) => w.kind === 'weekly');
+    const resets = plan.resets && Number.isSafeInteger(plan.resets.available) ? plan.resets : null;
+    return {
+      label: plan.label,
+      home: plan.home || null,
+      email: plan.email || null,
+      weeklyPct: plan.unavailable || !weekly ? null : weekly.usedPct,
+      resetsAt: weekly && weekly.resetsAt ? new Date(weekly.resetsAt * 1000).toISOString() : null,
+      sampledAt: plan.updatedAt || null,
+      source: plan.source || null,
+      resetsAvailable: resets ? resets.available : null,
+      resetExpiresAt: resets && resets.nextExpiresAt ? new Date(resets.nextExpiresAt * 1000).toISOString() : null,
+      reason: plan.reason || null,
+    };
+  });
+}
+
+async function cursorUsage() {
+  try {
+    const plan = await createPlanUsageProvider({ profiles: configuredProfiles() }).getCursorPlan();
+    const cursor = cursorFromPlans(plan ? [plan] : []);
+    return cursor
+      ? { ...cursor, reason: plan.reason || null, signInNotice: plan.signInNotice || null }
+      : { label: 'Cursor', monthlyPct: null, reason: 'No Cursor plan found.' };
+  } catch {
+    return { label: 'Cursor', monthlyPct: null, reason: "Cursor's usage could not be read." };
+  }
+}
+
+function argValue(name) {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+}
+
+function routeText(route) {
+  if (route.side === 'claude') return `Claude (${route.reason.replace(/\.$/, '')})`;
+  // A project route, or a route on the last good reading (OO 568), says why.
+  if (route.side === 'cursor') return route.project || route.usage === 'last-good' ? `Cursor (${route.reason.replace(/\.$/, '')})` : 'Cursor';
+  const why = route.seat.resetsAvailable > 0 && route.reason.includes('reset') ? ` (${route.reason.replace(/\.$/, '')})` : '';
+  return `GPT seat ${route.seat.label}${route.seat.home ? `, CODEX_HOME ${route.seat.home}` : ''}${why}`;
+}
+
+// The folder a task is for (--project, else the current folder), and the
+// project override it belongs to, matched by the path as given and by the
+// file system's own spelling (8.3 names, junctions).
+function projectFor(projects) {
+  const folder = path.resolve(argValue('--project') || process.cwd());
+  let real = folder;
+  try { real = fs.realpathSync.native(folder); } catch { /* a folder that does not exist matches by name only */ }
+  const project = matchProject(projects, folder) || matchProject(projects, real);
+  return { folder, project };
+}
+
+const projectFacts = (project) => (project ? { id: project.id, label: project.label, enabled: project.enabled, folders: project.folders } : null);
+
+(async () => {
+  const nowMs = Date.now();
+  const file = resolveLeanFile();
+  const setting = readLean(file);
+  const { folder, project } = projectFor(setting.projects);
+  const [list, cursor] = await Promise.all([seats(), cursorUsage()]);
+  const verdict = leanVerdict(setting.mode, list, cursor);
+  const json = process.argv.includes('--json');
+  const large = process.argv.includes('--large');
+  const complex = process.argv.includes('--complex');
+  const task = argValue('--task');
+  if (task !== undefined) {
+    if (!TASK_KINDS.some((kind) => kind.id === task)) {
+      console.error(`harbor-lean: unknown task kind "${task}". Kinds: ${TASK_KINDS.map((kind) => kind.id).join(', ')}`);
+      process.exit(2);
+    }
+    // --model <id>: the model the job will run on. Cursor keeps two pools (Auto and Composer; the named frontier
+    // models), and a job can only go where its own pool has room (OO 695, 2026-11-24).
+    const model = argValue('--model') || null;
+    const route = leanRoute(setting.mode, task, list, { large, cursor, complex, project, model });
+    if (json) {
+      console.log(JSON.stringify({ mode: setting.mode, task, large, complex, folder, project: projectFacts(project), model, cursorPool: cursorModelPool(model),
+        cursor: { pools: cursor.pools || cursor.lastGood?.pools || null, resetsAt: cursor.resetsAt || cursor.lastGood?.resetsAt || null, text: cursorPoolsText(cursor) }, route }, null, 2));
+      return;
+    }
+    console.log(`${task}${large ? ' (large)' : ''}${complex ? ' (complex)' : ''}: ${routeText(route)}`);
+    // Optional local helpers are named only on a machine that has them; anywhere
+    // else the hint names the plain CLI.
+    const imageHelper = 'C:/tools/gpt-image/gpt-image.mjs';
+    const cursorWorker = 'C:/tools/cursor-worker/cursor-worker.mjs';
+    if (route.side === 'gpt') console.log(`Launch it with HARBOR_LEAN_TASK=${task} in front of the codex or astra-run command${task === 'image' && fs.existsSync(imageHelper) ? `, or use node ${imageHelper}` : ''}.`);
+    if (route.side === 'cursor' && task === 'build') {
+      console.log(fs.existsSync(cursorWorker)
+        ? `Run it with node ${cursorWorker} --task build: its --check is the failing test, and a Claude reviewer reads the whole change after.`
+        : 'Run it by putting HARBOR_LEAN_TASK=build in front of the cursor-agent command; its check is the failing test, and a Claude reviewer reads the whole change after.');
+    } else if (route.side === 'cursor') console.log(`Run it ${fs.existsSync(cursorWorker) ? `with node ${cursorWorker}, or put ` : 'by putting '}HARBOR_LEAN_TASK=mechanical in front of the cursor-agent command.`);
+    return;
+  }
+  const routes = TASK_KINDS.map((kind) => ({
+    kind: kind.id,
+    label: kind.label,
+    detail: kind.detail,
+    route: leanRoute(setting.mode, kind.id, list, { cursor, project }),
+    large: kind.side === null ? leanRoute(setting.mode, kind.id, list, { large: true, cursor }) : undefined,
+  }));
+  const projects = projectRows(setting.mode, list, cursor, setting.projects);
+  if (json) {
+    console.log(JSON.stringify({ mode: setting.mode, saved: setting.saved, updatedAt: setting.updatedAt, file, seats: list, cursor, verdict, routes, projects, folder, project: projectFacts(project) }, null, 2));
+    return;
+  }
+  const label = leanMode(setting.mode).label;
+  let when = "default; never set in Harbor's plans menu";
+  if (setting.saved) when = setting.updatedAt ? `set ${age(setting.updatedAt, nowMs)} in Harbor's plans menu` : "set in Harbor's plans menu";
+  console.log(`Heavy lifting: ${label} (${when})`);
+  const seatText = list.length
+    ? list.map((s) => {
+      if (s.weeklyPct === null) return `${s.label} unknown${s.reason ? ` (${s.reason.replace(/\.$/, '')})` : ''}`;
+      const pct = s.weeklyPct > 0 && s.weeklyPct < 1 ? '<1%' : `${Math.round(s.weeklyPct)}%`;
+      return `${s.label} ${pct}${s.weeklyPct >= 100 ? ' (capped)' : ''}, ${resetText(s)}, read ${age(s.sampledAt, nowMs)}`;
+    }).join('; ')
+    : 'none found';
+  console.log(`GPT seats this week: ${seatText}`);
+  // Pat's standing rule: a GPT seat that is out (or nearly) but holds a reset is
+  // not out. Spend its reset before its work goes to Claude.
+  for (const s of list.filter((seat) => seat.resetsAvailable > 0 && seat.weeklyPct >= GPT_MAX_PCT)) {
+    const how = fs.existsSync(gptResetHelper)
+      ? `node ${gptResetHelper} apply --plan ${s.email || s.label}`
+      : "the plan's ChatGPT Settings, Usage page";
+    console.log(`Reset waiting: ${s.label} is ${Math.round(s.weeklyPct)}% used and has ${s.resetsAvailable} reset${s.resetsAvailable === 1 ? '' : 's'}. When it runs out, apply one with ${how}, before any of its work goes to Claude.`);
+  }
+  // Both pools by name when Cursor reports them (OO 695): its blended total read as room while the frontier pool was
+  // spent. The blend is printed only when the pools are not known.
+  const cursorPools = cursorPoolsText(cursor);
+  const cursorPct = cursor.monthlyPct === null ? `unknown (${cursor.reason})` : (cursor.monthlyPct > 0 && cursor.monthlyPct < 1 ? '<1%' : `${Math.round(cursor.monthlyPct)}%`);
+  console.log(`Cursor this month: ${cursor.monthlyPct !== null && cursorPools ? cursorPools : cursorPct}`);
+  // OO 568: when the live read fails, routing leans on the last good reading and the stored sign-in key.
+  if (cursor.monthlyPct === null && typeof cursor.keyPresent === 'boolean') {
+    const last = cursor.lastGood ? `${cursorPoolsText(cursor) || `${cursor.lastGood.monthlyPct}%`} at ${cursor.lastGood.at}` : 'none';
+    console.log(`Cursor's last good reading: ${last}; sign-in key ${cursor.keyPresent ? 'stored' : 'not stored'}.`);
+  }
+  // Cursor's browser sign-in lapses every 60 days and never renews itself, and a
+  // lapsed one keeps all mechanical work on Claude (2026-10-11 to 10-13), so the
+  // last week before it ends, and after, says how to sign it back in.
+  if (cursor.signedOut || cursor.signInNotice) {
+    const how = fs.existsSync(cursorLoginHelper)
+      ? `node ${cursorLoginHelper} (it prints a link; open it in god Chrome and click Sign in)`
+      : 'cursor-agent login, run outside the Claude Code container';
+    console.log(`Cursor sign-in: ${cursor.signedOut ? 'signed out' : cursor.signInNotice.replace(/ Sign in again.*$/, '')}. Sign it back in with ${how}.`);
+  }
+  console.log(`Verdict: ${verdict.summary}`);
+  console.log('Routing right now:');
+  for (const r of routes) {
+    console.log(`  ${r.label} (${r.detail}): ${routeText(r.route)}`);
+    if (r.large && r.large.side !== r.route.side) console.log(`    large jobs: ${routeText(r.large)}`);
+  }
+  // Per-project routes (Pat, 2026-11-23): each project override, switched on
+  // or off in the plans menu, and where its test-backed builds go right now.
+  if (projects.length) {
+    console.log('Project overrides:');
+    for (const p of projects) {
+      console.log(`  ${p.label} (${p.enabled ? 'on' : 'off'}): test-backed builds go to ${p.target}${p.note ? ` (${p.note})` : ''}. Folders: ${p.folders.join(', ')}`);
+    }
+  }
+  console.log('One task: node bin/harbor-lean --task <kind> [--large] [--complex] [--project <folder>] [--model <id>]');
+})().catch((error) => {
+  console.error(`harbor-lean: ${error.message}`);
+  process.exit(1);
+});

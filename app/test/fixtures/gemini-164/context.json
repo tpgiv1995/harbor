@@ -1,0 +1,66 @@
+[
+  {
+    "provider": "gemini",
+    "version": "1.6.4",
+    "context_window": {
+      "used_percentage": 3.39296875,
+      "context_window_size": 1048576,
+      "total_input_tokens": 17372,
+      "total_output_tokens": 20,
+      "current_usage": {
+        "input_tokens": 12452,
+        "output_tokens": 20,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0
+      }
+    }
+  },
+  {
+    "provider": "gemini",
+    "version": "1.6.4",
+    "context_window": {
+      "used_percentage": 3.4800781250000004,
+      "context_window_size": 1048576,
+      "total_input_tokens": 17818,
+      "total_output_tokens": 40,
+      "current_usage": {
+        "input_tokens": 2661,
+        "output_tokens": 20,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 10260
+      }
+    }
+  },
+  {
+    "provider": "gemini",
+    "version": "1.6.4",
+    "context_window": {
+      "used_percentage": 3.4978515624999997,
+      "context_window_size": 1048576,
+      "total_input_tokens": 17909,
+      "total_output_tokens": 60,
+      "current_usage": {
+        "input_tokens": 2190,
+        "output_tokens": 20,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 10872
+      }
+    }
+  },
+  {
+    "provider": "gemini",
+    "version": "1.6.4",
+    "context_window": {
+      "used_percentage": 3.5865234375,
+      "context_window_size": 1048576,
+      "total_input_tokens": 18363,
+      "total_output_tokens": 314,
+      "current_usage": {
+        "input_tokens": 2165,
+        "output_tokens": 20,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 11426
+      }
+    }
+  }
+]

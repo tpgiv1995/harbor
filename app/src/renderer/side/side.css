@@ -1,0 +1,58 @@
+/* The side question panel: one surface, the question quiet, the answer in the
+   reading colour. It fills whatever box the window gives it. */
+.sq {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  background: var(--glass-panel);
+  color: var(--tx);
+  font: 450 13px/1.55 var(--font-ui);
+}
+.sq p, .sq h2 { margin: 0; }
+
+.sq-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 8px 16px; }
+.sq-titles { flex: 1 1 auto; min-width: 0; }
+.sq-title { font-size: 14px; font-weight: 650; line-height: 1.4; }
+.sq-note { color: var(--sub); font-size: 12px; }
+
+.sq-list { flex: 1 1 auto; min-height: 0; padding: 4px 16px 8px; overflow-y: auto; overscroll-behavior: contain; }
+.sq .sq-empty { color: var(--sub); }
+.sq-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; padding: 10px 0; }
+.sq-entry + .sq-entry { border-top: 1px solid var(--ln); }
+.sq .sq-q { color: var(--sub); font-weight: 600; overflow-wrap: anywhere; }
+.sq-a { justify-self: stretch; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.sq-a .md-table-wrap { overflow-x: auto; }
+.sq-a .md-table { overflow-wrap: normal; }
+.sq .sq-status { color: var(--sub); font-size: 12.5px; overflow-wrap: anywhere; }
+.sq .sq-work { color: var(--ac); font-weight: 600; }
+.sq .sq-warn { color: var(--warn); }
+.sq .sq-err { color: var(--err); }
+.sq .part-link.sq-act { justify-self: start; }
+.sq-wait { display: flex; align-items: center; gap: 12px; }
+
+.sq .sq-foot { padding: 8px 16px 14px; color: var(--sub); font-size: 12.5px; }
+.sq .sq-foot.sq-warn { padding-bottom: 0; color: var(--warn); }
+
+.sq-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px 12px 12px 16px; }
+.sq .sq-hint { flex: 1 0 100%; color: var(--warn); font-size: 12px; }
+.sq-field {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 30vh;
+  padding: 7px 10px;
+  border: 1px solid var(--ln);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tx);
+  font: 450 13px/1.45 var(--font-ui);
+  resize: none;
+  field-sizing: content;
+}
+.sq-field::placeholder { color: var(--sub); }
+.sq-field:focus { outline: none; border-color: var(--ac); }
+.sq-send { flex: none; height: 35px; }
+.sq .sq-send:disabled { background: var(--surface-2); color: var(--sub); opacity: 1; }
+.sq :is(.sq-close, .part-btn, .part-link):focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }

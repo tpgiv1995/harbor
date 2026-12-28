@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+'use strict';
+
+// harbor-panel: what a session puts in Harbor's side panel, so the person can look at
+// it beside the conversation: a page or a running site, a picture, a PDF, a document,
+// or a diff.
+//
+// It writes the session's own list (app/src/shared/panel-store.cjs); Harbor watches
+// that folder. It never opens the panel or takes the focus: the panel's button gets a
+// dot, and an open panel shows the new item. It works with Harbor closed too; the item
+// is there when Harbor opens.
+//
+// The session is the one this runs inside (Claude Code and Codex both say which), or
+// --session <id>. Every refusal exits 1 and says why on stderr.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const store = require(path.join(path.dirname(__dirname), 'app', 'src', 'shared', 'panel-store.cjs'));
+
+const MAX_UNTRACKED = 100;
+const USAGE = `harbor-panel: put something in Harbor's side panel, beside this conversation.
+
+  harbor-panel show <file or web address> [--title "..."]
+      A page, picture, PDF, video, Markdown, text or .diff file, or a site that is
+      running (http://localhost:5173). The panel shows a file as it is now; run it
+      again to bring it back to the front.
+
+  harbor-panel diff [--title "..."] [<git diff arguments>] [-- <files>]
+      What changed in this git folder, with room for notes on the lines. Without
+      arguments: everything not committed yet, new files included. Other sessions may
+      work in the same folder, so name your own files after "--".
+      Examples:  harbor-panel diff -- src/a.js src/b.js
+                 harbor-panel diff --title "This branch" main...HEAD
+
+  harbor-panel list
+  harbor-panel remove <id> [<id>...]      (or: remove --all)
+
+  Every command takes --session <id> and --json.
+`;
+
+class Refused extends Error {}
+
+function parse(argv) {
+  const flags = { title: null, session: null, json: false, all: false, help: false };
+  const rest = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--') { rest.push(...argv.slice(i)); break; }
+    const named = /^--(title|session)(?:=(.*))?$/s.exec(arg);
+    if (named) {
+      const value = named[2] ?? argv[i += 1];
+      if (value === undefined) throw new Refused(`--${named[1]} needs a value`);
+      flags[named[1]] = value;
+    } else if (arg === '--json' || arg === '--all') flags[arg.slice(2)] = true;
+    else if (arg === '--help' || arg === '-h') flags.help = true;
+    else rest.push(arg);
+  }
+  return { flags, command: rest[0] || null, args: rest.slice(1) };
+}
+
+function sessionFor(flags, env = process.env) {
+  const id = flags.session || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || '';
+  if (!store.validSession(id)) throw new Refused('no session: run this inside a Claude or Codex session, or add --session <id>');
+  return id;
+}
+
+function git(cwd, args, { allow = [0] } = {}) {
+  const result = spawnSync('git', ['-C', cwd, '-c', 'core.quotepath=off', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  if (result.error) throw new Refused(result.error.code === 'ENOBUFS' ? 'this diff is too big to read; name the files you mean' : `git did not start: ${result.error.message}`);
+  if (!allow.includes(result.status)) throw new Refused((result.stderr || '').trim().split('\n')[0] || `git ended with ${result.status}`);
+  return result.stdout;
+}
+
+// `git diff` leaves out a file git does not know yet, and that is often the very file
+// a session made. Each is added as the new file it is.
+function untracked(root, cwd, files) {
+  const names = git(cwd, ['ls-files', '--others', '--exclude-standard', '--full-name', '-z', '--', ...files]).split('\0').filter(Boolean);
+  const parts = names.slice(0, MAX_UNTRACKED).map((name) => git(root, ['diff', '--no-color', '--no-ext-diff', '--no-index', '--', '/dev/null', name], { allow: [0, 1] }));
+  return { text: parts.join(''), left: Math.max(0, names.length - MAX_UNTRACKED) };
+}
+
+function takeDiff(cwd, args) {
+  let root;
+  try { root = path.resolve(git(cwd, ['rev-parse', '--show-toplevel']).trim()); } catch { throw new Refused('this is not a git folder. Save the diff to a file and use: harbor-panel show <file.diff>'); }
+  const cut = args.indexOf('--');
+  const what = cut < 0 ? args : args.slice(0, cut);
+  const files = cut < 0 ? [] : args.slice(cut + 1);
+  const plain = ['diff', '--no-color', '--no-ext-diff'];
+  if (what.length) return { root, text: git(cwd, [...plain, ...what, '--', ...files]), left: 0 };
+  const born = spawnSync('git', ['-C', cwd, 'rev-parse', '--verify', '-q', 'HEAD'], { windowsHide: true }).status === 0;
+  const known = git(cwd, [...plain, ...(born ? ['HEAD'] : ['--cached']), '--', ...files]);
+  const fresh = untracked(root, cwd, files);
+  return { root, text: known + fresh.text, left: fresh.left };
+}
+
+async function main() {
+  const { flags, command, args } = parse(process.argv.slice(2));
+  if (flags.help || !command || command === 'help') { process.stdout.write(USAGE); return; }
+  const dir = store.panelDir();
+  const say = (data, text) => process.stdout.write(flags.json ? `${JSON.stringify(data)}\n` : `${text}\n`);
+
+  if (command === 'show') {
+    if (args.length !== 1) throw new Refused('show takes one file or web address. Put a name with spaces in quotes.');
+    if (/^[a-z][a-z0-9+.-]+:\/\//i.test(args[0])) {
+      const item = await store.addUrl(dir, sessionFor(flags), { url: args[0], title: flags.title });
+      say({ ok: true, item }, `In the side panel: ${item.title} (${item.id})`);
+      return;
+    }
+    const file = path.resolve(args[0]);
+    let stat = null;
+    try { stat = fs.statSync(file); } catch { throw new Refused(`there is no file ${file}`); }
+    if (!stat.isFile()) throw new Refused(`${file} is a folder; name one file`);
+    const item = await store.addFile(dir, sessionFor(flags), { path: file, title: flags.title });
+    say({ ok: true, item }, `In the side panel: ${item.title} (${item.id})`);
+  } else if (command === 'diff') {
+    const session = sessionFor(flags);
+    const { root, text, left } = takeDiff(process.cwd(), args);
+    if (!text.trim()) throw new Refused('nothing changed there');
+    const item = await store.addDiff(dir, session, { text, root, title: flags.title });
+    say({ ok: true, item, leftOut: left }, `In the side panel: ${item.title} (${item.id})${left ? `. ${left} more new files are left out; name the ones you mean after "--".` : ''}`);
+  } else if (command === 'list') {
+    const items = await store.readItems(dir, sessionFor(flags));
+    say({ ok: true, items }, items.length ? items.map((item) => `${item.id}  ${item.title}  ${item.kind === 'diff' ? 'diff' : item.path}`).join('\n') : 'Nothing in the side panel.');
+  } else if (command === 'remove') {
+    if (!flags.all && !args.length) throw new Refused('name the items to remove (see: harbor-panel list), or use --all');
+    const session = sessionFor(flags);
+    if (!flags.all) {
+      const known = new Set((await store.readItems(dir, session)).map((item) => item.id));
+      const wrong = args.filter((id) => !known.has(id));
+      if (wrong.length) throw new Refused(`not in the side panel: ${wrong.join(', ')}`);
+    }
+    const gone = await store.remove(dir, session, flags.all ? null : args);
+    say({ ok: true, removed: gone.map((item) => item.id) }, `Removed ${gone.length}.`);
+  } else throw new Refused(`there is no command "${command}". See: harbor-panel --help`);
+}
+
+main().catch((error) => {
+  process.stderr.write(`harbor-panel: ${error.message}\n`);
+  process.exitCode = 1;
+});

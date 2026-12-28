@@ -1,0 +1,13 @@
+.later-layer { position: fixed; inset: 0; display: grid; place-items: center; z-index: 14001; background: var(--surface-1); -webkit-app-region: no-drag; }
+.later-form, .later-list { border-radius: 12px; border: 1px solid var(--ln); background: var(--glass-2); color: var(--tx); font: 13px/1.45 var(--font-ui); }
+.later-form { display: grid; gap: 10px; padding: 16px; width: min(420px, 90vw); max-height: 90vh; overflow: auto; overflow-wrap: anywhere; }
+.later-form textarea { color: inherit; font: inherit; line-height: 20px; padding: 11px 16px; resize: vertical; min-width: 0; }
+.later-form input { color-scheme: dark; color: inherit; font: inherit; border-radius: 8px; padding: 6px; background: var(--surface-1); border: 1px solid var(--ln); }
+.later-row, .later-form > div { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.later-form > div { justify-content: flex-end; }
+.later-list { max-height: 22vh; overflow: auto; overscroll-behavior: contain; margin-top: 6px; padding: 5px 12px; }
+.later-row b { min-width: 75px; flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; font-weight: 500; }
+.later-row span { color: var(--sub); }
+.later-row [role=status], .later-list [role=alert], .later-form [role=alert] { color: var(--warn); }
+.later-list button, .later-form button { padding: 6px; color: var(--sub); font: inherit; border-radius: 6px; background: none; border: none; cursor: pointer; }
+.later-list button:hover, .later-form button:hover, .later-form button[aria-pressed=true], .later-form button[type=submit] { background: var(--surface-2); color: var(--tx); }

@@ -1,0 +1,86 @@
+.conv-act-row.can-open { cursor: pointer; }
+.conv-act-row.can-open:hover .conv-act-main { color: var(--tx); }
+.conv-act.open .conv-act-caret, .conv-act-group.expanded > .conv-act-group-toggle .conv-act-caret { transform: rotate(90deg); }
+.conv-step-text, .conv .conv-act-code { font-family: var(--font-mono); }
+.conv-act-caret { width: 13px; height: 13px; flex: none; stroke: var(--sub); fill: none; stroke-width: 1.6 }
+.conv-act-k.skip { background: var(--sub); }
+.conv-act-tally { flex: none; color: var(--sub); white-space: nowrap }
+.conv-act-tally.err { color: var(--err); }
+.conv-step, .conv-thought, .conv-earlier { padding: 8px 10px; color: var(--sub); font-size: 12px; overflow-wrap: anywhere; }
+.conv-step { margin: 3px 0; border: 1px solid var(--ln); border-radius: 10px; background: rgba(0, 0, 0, 0.18) }
+.conv-step-head, .conv-earlier { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conv-step-head { justify-content: space-between; }
+.conv-earlier { justify-content: center; }
+.conv-step button, .conv-step-link, .conv-earlier button { color: var(--ac); font: inherit; cursor: pointer; }
+.conv-step button:hover, .conv-earlier button:hover { text-decoration: underline; }
+.conv-step-text { color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+/* A message's time stands on its own last line, so it costs no line of the window. The words leave room for it at
+   their end (--clock, Conversation.jsx); a message that ends in code, a table or a picture gives it a line below.
+   Copy and Quote take the time's place while the pointer is on the message or a key reaches them. */
+.conv-user:has(+ .conv-turn-meta) > .conv-user-text:last-child > :is(.md-p:last-child, .md-list:last-child > li:last-child)::after,
+.conv-user.command:has(+ .conv-turn-meta) > .conv-user-text:last-child::after,
+.conv-assistant > :is(.md-p:nth-last-child(2), .md-list:nth-last-child(2) > li:last-child)::after {
+  content: ''; display: inline-block; width: var(--clock, 0); height: 1px;
+}
+.conv-user:has(+ .conv-turn-meta):not(.command, :has(> .conv-user-text:last-child > :is(.md-p, .md-list):last-child)) { padding-bottom: 28px; }
+.conv-assistant:not(:has(> :is(.md-p, .md-list):nth-last-child(2))) { padding-bottom: 20px; }
+.conv-assistant > :nth-last-child(2) { margin-bottom: 0; }
+.conv-reply-foot { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 20px; min-width: 40px; justify-content: flex-end; }
+.conv-turn-meta { position: relative; }
+.conv-turn-meta:not(.peer) { display: flex; align-items: center; justify-content: flex-end; min-width: 40px; height: 20px; margin: calc(-30px - var(--conv-gap)) 10px 10px 0; }
+.conv-tools { position: absolute; z-index: 1; right: 0; bottom: 0; display: flex; gap: 2px; height: 20px; opacity: 0; pointer-events: none; }
+.conv-tool { display: grid; place-items: center; width: 19px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-soft); cursor: pointer; }
+.conv-tool:hover { background: rgba(255, 255, 255, 0.1); color: var(--tx); }
+.conv-tool.done { color: var(--live); }
+.conv-tool.failed { color: var(--err-text); }
+.conv-tool:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+:is(.conv-assistant:hover, .conv-user:hover + .conv-turn-meta, .conv-turn-meta:hover, .conv-reply-foot:focus-within, .conv-turn-meta:focus-within) .conv-tools { opacity: 1; pointer-events: auto; }
+:is(.conv-assistant:hover, .conv-user:hover + .conv-turn-meta, .conv-turn-meta:hover, .conv-reply-foot:focus-within, .conv-turn-meta:focus-within) .conv-tools + .conv-time,
+:is(.conv-assistant:hover, .conv-reply-foot:focus-within) .conv-time:has(+ .conv-tools) { opacity: 0; }
+/* Above a message's own buttons, which stand in the same corner. */
+.conv-jump-dock { position: sticky; z-index: 2; bottom: 0; height: 0; display: flex; justify-content: center; align-items: flex-end; pointer-events: none; }
+.conv-jump { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; color: var(--tx); font: 12px var(--font-ui); background: var(--glass-2); border: 1px solid var(--ln2); border-radius: 8px; pointer-events: auto; cursor: pointer; }
+.conv-jump svg { width: 14px; height: 14px; }
+
+.conv-reload { font: inherit; color: var(--sub); background: none; border: 0; cursor: pointer; }
+
+.conv-find {
+  position: fixed; z-index: 1230; top: 58px; left: 50%; transform: translateX(-50%);
+  width: min(540px, 90vw); border: 1px solid var(--ln2); border-radius: 9px;
+  color: var(--tx); background: var(--glass-2); box-shadow: 0 12px 38px #0008;
+}
+.conv-find .own-list { min-width: 0; flex-basis: 100%; max-height: 48vh; overflow: auto; }
+.conv-find .own-list button { display: flex; width: 100%; gap: 10px; align-items: baseline; padding: 7px; font: 13px var(--font-ui); }
+.conv-find .own-list button[aria-selected=true], .conv-find .own-list button:hover { background: var(--surface-2); }
+.own-list span { flex: 1; white-space: nowrap; text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--tx); }
+.own-list time { font-size: 11px; }
+.conv-user[data-flash=true] { outline: 2px solid var(--ac); outline-offset: -2px; }
+.recall-note, .archive-latest { position: absolute; bottom: 6px; right: 8px; z-index: 3; background: var(--glass-2); color: var(--tx); border: 1px solid var(--ln2); border-radius: 6px; padding: 4px 8px; font: 12px var(--font-ui); }
+.conv-find { padding: 5px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.conv-find small, .conv-hit { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sub); }
+.conv-find mark { color: var(--tx); background: var(--surface-3); }
+.conv-find input { min-width: 55px; flex: 1; width: 0; border: 1px solid var(--ln); border-radius: 6px; padding: 5px; background: var(--surface-1); color: var(--tx); }
+.conv-find button { background: transparent; color: var(--sub); cursor: pointer; border: 0; }
+
+.plan-read { max-height: 55%; overflow: auto; padding: 10px; border-top: 1px solid var(--ln); font-size: 13px; user-select: text; }
+.plan-read button { display: block; margin-top: 6px; font: inherit; text-align: left; background: transparent; border: 0; color: var(--ac); cursor: pointer; }
+
+.conv-since { display: flex; gap: 10px; align-items: center; color: var(--finished); font-size: 11px; line-height: 18px }
+.conv-since::before, .conv-since::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--finished) 28%, transparent) }
+.conv-jump-dock { justify-content: flex-end; gap: 6px; }
+.conv-jump { flex: none; min-height: calc(1lh + 12px); border-radius: 18px; white-space: nowrap; }
+/* The way to the "New since you looked" line stands left of Latest, which keeps its place. */
+@container win (max-width: 420px) { .conv-jump-more { display: none; } }
+@container win (max-width: 200px) { .conv-jump-since:not(:last-child) > span { display: none; } }
+.conv-act-group.thought .conv-act-group-summary { color: var(--sub) }
+/* One or two windows: the text is a size larger and stops before a line gets too long to follow. */
+@container win (min-width: 660px) {
+  .conv { padding: 12px 16px; }
+  .conv-body { --conv-gap: 9px; }
+  .conv-user, .conv-assistant { font-size: 13.5px; line-height: 21px; }
+  .conv-assistant > :is(.md-p, .md-list) { max-width: 92%; }
+  .conv-act-group-toggle, .conv-act :is(.conv-act-said, .conv-act-verb, .conv-act-chip) { font-size: 12px; }
+}
+@container win (max-width: 377px) { .conv { padding-inline: 11px; } .conv-body { --conv-gap: 5px; } }
+.conv-working-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

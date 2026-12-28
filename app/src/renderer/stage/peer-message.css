@@ -1,0 +1,14 @@
+/* What another session wrote: a mark and its name in blue. No edge, box or fill. */
+.conv-peer { align-self: stretch; min-width: 0 }
+.conv-peer-mark { flex: none; align-self: center; width: 14px; height: 14px; color: var(--ac); }
+.conv-peer-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 20px; padding: 0; border: 0; background: none; color: var(--sub); font: 400 13px/1.5 var(--font-ui); text-align: left; cursor: pointer; }
+.conv-peer-head:disabled { cursor: default; }
+.conv-peer-head:hover:not(:disabled) { color: var(--tx); }
+.conv-peer-name { flex: none; max-width: 40%; overflow: hidden; color: var(--ac); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.conv-peer-lead { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-peer-note, .conv-peer-time { flex: none; color: var(--sub); font-size: 12px; }
+.conv-peer.open .conv-peer-time { margin-left: auto; }
+.conv-peer-head .conv-act-caret { align-self: center; flex: none; }
+.conv-peer.open .conv-act-caret { transform: rotate(90deg); }
+.conv-peer-body { padding: 6px 0 4px; color: var(--sub); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.conv-peer-time { flex: none; color: var(--sub); font-size: 10px }

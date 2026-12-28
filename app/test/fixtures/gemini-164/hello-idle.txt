@@ -1,0 +1,13 @@
+⚠ Settings Error
+
+  X:\demo
+  └ invalid settings: usageIndicators: invalid value true
+
+Nothing has been written to your file yet.
+
+> Exit and fix manually
+  Continue with defaults this session
+  Overwrite the file with defaults
+
+  enter Confirm · esc Exit
+? for shortcuts · Gemini Hydrogen (Low)

@@ -1,0 +1,115 @@
+.composer-mic,
+.composer-live-voice,
+.composer-format-toggle {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.composer-mic.recording {
+  color: var(--err-text);
+  border-color: rgb(255 154 146 / 45%);
+  background: rgb(242 117 109 / 14%);
+}
+
+.composer-mic.requesting,
+.composer-mic.transcribing {
+  opacity: 0.7;
+}
+
+.composer-format-toggle.on {
+  color: var(--ac2);
+  border-color: rgb(var(--ac-rgb) / 45%);
+  background: #437ffe33;
+}
+
+.composer-live-voice.connecting {
+  color: var(--ac2);
+}
+
+.composer-live-voice.live {
+  color: var(--live);
+  border-color: rgb(111 211 157 / 45%);
+  background: rgb(111 211 157 / 12%);
+}
+
+.composer-live-voice.live.speaking {
+  border-color: rgb(111 211 157 / 85%);
+  background: rgb(111 211 157 / 26%);
+}
+
+.composer-live-voice.error {
+  color: var(--err-text);
+  border-color: rgb(242 117 109 / 40%);
+}
+
+.composer-mic svg,
+.composer-live-voice svg,
+.composer-format-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.voice-status {
+  margin: 0 0 8px;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.voice-status.error {
+  color: var(--err-text);
+}
+
+.live-voice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+}
+
+.live-voice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sub);
+}
+
+.live-voice-bar.live .live-voice-dot { background: var(--live); }
+.live-voice-bar.connecting .live-voice-dot { background: var(--ac2); }
+.live-voice-bar.error .live-voice-dot { background: var(--err); }
+
+.live-voice-label {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-voice-act {
+  flex: 1 1 100%;
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.live-voice-act b {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.live-voice-act.sent b { color: var(--live); opacity: 1; }
+.live-voice-act.refused b { color: var(--err-text); opacity: 1; }
+.live-voice-act.you b { color: var(--ac2); opacity: 1; }

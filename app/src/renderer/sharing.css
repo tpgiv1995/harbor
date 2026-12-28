@@ -1,0 +1,34 @@
+/* Keep running sessions mounted. Only explicitly public content can paint. */
+html[data-hide] body > :not(#root, .jp-layer, .share-preferences),
+html[data-hide] #root > :not(.ground, .app-root),
+html[data-hide] .app-root > :not(.titlebar, .app-shell, .help-overlay:has(.prefs-panel)),
+html[data-hide] .workspace > :not(.center-pane),
+html[data-hide] .center-pane > :not(.stagewrap),
+html[data-hide=all] .stagewrap > :not(.stage-row),
+html[data-hide=others] .stagewrap > :not(.stage-row, .ubar),
+html[data-hide=others] .stagewrap:not(:has(.win2.sel)) > .ubar,
+html[data-hide] .stage-row > :not(.grid4),
+html[data-hide] .grid4 > :not(.win2),
+html[data-hide] .win2[data-concealed] > :not(.share-facts),
+html[data-hide] .titlebar .titlebar-status,
+html[data-hide] .titlebar .titlebar-left,
+html[data-hide] .titlebar .titlebar-controls > :not(.search-toggle, [aria-label="Minimize"], [aria-label="Maximize"], [aria-label="Restore"], [aria-label="Close"]),
+html[data-hide] .titlebar .island-slot { display: none !important; }
+html[data-hide] .jp-layer .jp-panel { background: var(--glass-2); }
+.share-facts, .share-mark, .share-rail button {
+  font: 12px/1.5 var(--font-ui); color: var(--sub);
+  background: transparent; border: 0; padding: 8px 10px; text-align: left;
+}
+.share-rail { overflow: auto; }
+.share-rail button { width: 100%; cursor: pointer; }
+.share-rail button:hover { color: var(--tx); background: var(--surface-2); }
+.share-mark { -webkit-app-region: no-drag; cursor: pointer; }
+html[data-hide] .win2[data-concealed] { cursor: pointer; }
+html[data-hide] .win2[data-concealed] .share-facts { margin: auto; }
+html[data-hide] .board-window { display: none !important; }
+html[data-hide] #root:has(.board-window)::before { content: 'Board hidden'; color: var(--sub); }
+
+html[data-hide] .app-shell > .rail:not(.share-rail),
+html[data-hide=all] .win2 > :not(.share-facts),
+html[data-hide=others] .win2:not(.sel) > :not(.share-facts),
+html[data-hide] body > .jp-layer:not(.share-search) { display: none !important; }

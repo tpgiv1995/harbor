@@ -1,0 +1,26 @@
+
+  ⎿  Resume cancelled
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ◐ medium · /effort ▔
+   Settings  Status   Config   Usage   Stats
+
+   Version:                    2.1.321
+   Session name:               /rename to add a name
+   Session ID:                 00000000-0000-4000-8000-000000000000
+   Session kind:               interactive
+   Peer address:               uds:\\.\pipe\LOCAL\cc-msg-00000000000000000000000000000000
+   cwd:                        C:\work\sample
+   Auth token:                 none
+   API key:                    ANTHROPIC_API_KEY
+   Anthropic base URL:         http://127.0.0.1:18931
+
+   Model:                      Default (claude-opus-5-5)
+   Setting sources:
+   Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL
+   Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL
+   Auto mode server:           Disabled
+
+   System diagnostics
+    ⚠ No write permissions for auto-updates
+
+
+   Esc to cancel

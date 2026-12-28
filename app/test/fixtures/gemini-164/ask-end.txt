@@ -1,0 +1,19 @@
+────────────────────────────────────────────────────────────
+> Run command Write-Output apple
+
+● Ran (Write-Output apple) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   Write-Output apple
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'Write-Output apple'
+  3. Yes, and always allow for commands that start with 'Write-Output apple' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel · Gemini Hydrogen (Low)

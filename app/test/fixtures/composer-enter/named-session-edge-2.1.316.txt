@@ -1,0 +1,14 @@
+⏺ The sample task is paused until two inputs exist
+
+  Either of these is enough here:
+  1. Add the first sample file to the folder and name it in the config.
+  2. Or leave the folder as it is for now.
+
+✻ Cooked for 1m 28s · done 3:32 PM
+
+⏺ Background shell command didn't finish before the previous session ended
+
+──────────────────────────────────────────────────────────────────────────────────────────────────── sample-named-task ─
+❯ [Image #1] why does the login test fail?
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

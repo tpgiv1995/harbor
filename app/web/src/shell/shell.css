@@ -1,0 +1,569 @@
+/* One active conversation fills the measured visual viewport. The column is
+   header, main, bottom tabs: all three in normal flow, so nothing can be drawn
+   over the composer (2026-10-21: the tab bar was position:fixed to the layout
+   viewport while the shell followed the visual one, and with the keyboard up it
+   landed on top of the text being typed). */
+.app-shell .app-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.shell-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.shell-screen-sessions {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.shell-drawer-layer {
+  /* The VISIBLE rectangle, like every sheet (use-visual-viewport.js): inset:0
+     is the layout viewport, which runs under the keyboard (2026-10-21). */
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  left: var(--app-offset-left, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
+  z-index: 60;
+}
+
+.shell-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: #03040999;
+}
+
+/* The drawer is its own ground: the photograph again, fixed to the viewport, so
+   the panes inside it paint the same glass as the ones in the app. It is a
+   clip-path host, not an overflow one, because a fixed layer escapes overflow:
+   hidden. It slides in by `left`, never by a transform (tokens.css: a transform
+   would make the drawer the containing block of every fixed layer inside). */
+.shell-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(88vw, 380px);
+  isolation: isolate;
+  clip-path: inset(0);
+  animation: shell-drawer-in var(--dur-base) var(--ease-out);
+}
+
+.shell-drawer::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ground-shade), var(--ground-sharp), #05070d;
+}
+
+.hdr-view { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; flex-direction: column; justify-content: center; padding: 0 var(--space-3); }
+.hdr-view-kicker { color: var(--sub); font-size: 12px; font-weight: 500; }
+.hdr-view h1 { font-size: 1.2rem; font-weight: 600; line-height: 1.2; margin: 0; }
+
+.shell-drawer .session-browser {
+  position: absolute;
+  width: 100%;
+}
+
+@keyframes shell-drawer-in {
+  from { left: -100%; }
+  to { left: 0; }
+}
+
+/* ── Row two: the facts strip ────────────────────────────────────────────────
+   Model, plan, context, status and cache on ONE line under the identity row.
+   The two controls draw a 30px pill inside a 44px target (the negative margin
+   keeps the row 40px tall without shrinking what a thumb can hit). Status takes
+   what is left and ellipsizes; it never pushes cache off the edge. */
+.hdr-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 10px 4px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.hdr-chip {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  margin: -2px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* A solid dark inset with a lit top edge, like the desktop's model chip. */
+.hdr-chip-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--frame-line);
+  border-radius: 11px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+}
+
+.hdr-chip:active .hdr-chip-face { background: #1a1d27; }
+.hdr-chip:disabled { cursor: default; opacity: 0.6; }
+
+.hdr-chip-effort {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #ffffff14;
+  color: var(--sub);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.hdr-model-chip .hdr-chip-face {
+  border-color: rgb(var(--ac-rgb) / 45%);
+}
+.hdr-model-chip.tier-low { color: color-mix(in srgb, var(--ac) 58%, var(--sub)); }
+.hdr-model-chip.tier-medium { color: color-mix(in srgb, var(--ac) 82%, white); }
+.hdr-model-chip.tier-high { color: #dce7ff; }
+
+.warm-empty { padding: var(--space-10) var(--space-5); }
+.conv-empty-eyebrow { margin: 0 0 var(--space-2); color: var(--ac2); font-size: 12px; font-weight: 600; }
+
+/* Feature-owned sheet markup receives the shared motion primitive behavior. */
+.mobile-sheet, .settings-panel, .newsession-panel { animation: motion-sheet-up var(--dur-slow) var(--ease-out) both; will-change: transform; }
+.mobile-sheet-backdrop, .settings-sheet, .newsession-sheet { animation: motion-backdrop-in var(--dur-base) var(--ease-in-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sheet, .settings-panel, .newsession-panel,
+  .mobile-sheet-backdrop, .settings-sheet, .newsession-sheet { animation-duration: .01ms; }
+  .shell-drawer { animation-duration: .01ms; }
+}
+
+/* Session facts in the strip (2026-10-11): context, status, cache.
+   Colours follow the desktop rail (rail-status.cjs): working = accent blue,
+   waiting on you = amber, idle and ready = live green, not running = grey.
+   Static on purpose: Harbor status lights never animate. */
+.hdr-meta {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 4px;
+  font-size: 12.5px;
+  color: var(--sub);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.hdr-ctx { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.hdr-ring {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ac) var(--pct), rgba(255, 255, 255, 0.14) 0);
+  flex: 0 0 auto;
+}
+.hdr-ctx.warn .hdr-ring { background: conic-gradient(var(--warn) var(--pct), rgba(255, 255, 255, 0.14) 0); }
+.hdr-ctx-num { color: var(--tx); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hdr-ctx.warn .hdr-ctx-num { color: var(--warn); }
+.hdr-ctx-unit { color: var(--fnt); font-size: 11px; }
+/* The project line carries the status: "CDT-APP  ● Waiting on you". */
+.hdr-kicker {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* The project name is where you are; the status is a fact that can lose a few
+   characters. Squeezed (the pill's longer 'Reconnecting' at 375), the status gives
+   up four times as much as the name (2026-10-31 review: the name read 'HAR...'). */
+.hdr-kicker .hdr-project { flex: 0 0.25 auto; min-width: 2.5em; }
+.hdr-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.hdr-status::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--fnt);
+}
+.hdr-status-working { color: var(--ac2); }
+.hdr-status-working::before { background: var(--ac); }
+.hdr-status-blocked { color: var(--warn); }
+.hdr-status-blocked::before { background: var(--warn); }
+.hdr-status-idle::before { background: var(--live); }
+.hdr-status-off { color: var(--fnt); }
+.hdr-status-background { color: var(--background-work); }
+.hdr-status-background::before { background: var(--background-work); }
+.hdr-status-stale { color: var(--fnt); }
+.hdr-cache {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: #ffffff12;
+  color: var(--sub);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.hdr-cache::before { content: 'cache '; color: var(--fnt); font-size: 11px; }
+.hdr-cache.cache-warm { color: var(--live); }
+.hdr-cache.cache-expired { color: var(--fnt); }
+
+/* Disconnected: what the header shows is what was true when the link dropped,
+   so its state colours step back to grey instead of claiming a live session. */
+.app-shell.is-disconnected .hdr-state,
+.app-shell.is-disconnected .hdr-status::before {
+  background: var(--fnt);
+  box-shadow: none;
+}
+.app-shell.is-disconnected .hdr-status { color: var(--fnt); }
+
+/* ── Connection pill ─────────────────────────────────────────────────────────
+   Lives on row one, so a drop costs no height at all. Its details open as a
+   card OVER the content (absolutely positioned), never pushing it down. */
+.conn {
+  flex: 0 0 auto;
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.conn-pill > span:last-child {
+  padding: 4px 0;
+}
+
+.conn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.conn-pill.is-offline { color: var(--err); }
+.conn-pill.is-offline .conn-dot { background: var(--err); }
+
+/* Anchored to the header (position: relative on .header-top), not to the pill:
+   the pill now sits left of the session buttons, so a card hung off its own
+   right edge would run off the left of a 375px screen (2026-10-31). */
+.conn-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 4px;
+  z-index: 40;
+  width: min(300px, calc(var(--app-w, 100vw) - 24px));
+  padding: var(--space-4);
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-radius: 18px;
+  background: var(--raised-solid);
+  box-shadow: var(--pane-shadow);
+  white-space: normal;
+}
+
+.conn-pop p { margin: 0; }
+.conn-pop-title { color: var(--tx); font-weight: 600; font-size: 15px; }
+.conn-pop-detail { margin-top: 6px !important; color: var(--sub); font-size: 13.5px; line-height: 1.45; }
+.conn-pop-reason { margin-top: 8px !important; color: var(--fnt); font-size: 12px; line-height: 1.4; }
+
+.conn-pop-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.conn-pop-actions button {
+  flex: 1 1 0;
+  min-height: var(--touch-min);
+  border: 0;
+  border-radius: var(--radius-md);
+  font-weight: 600;
+}
+
+.conn-pop-retry { background: var(--btn); box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim); color: var(--on-ac); }
+.conn-pop-close { background: #ffffff12; color: var(--tx); }
+
+/* The full explanation, only when there is nothing else to show. */
+.offline-screen {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+}
+
+.offline-screen .conv-empty-title { margin: var(--space-2) 0 0; font-size: 1.2rem; font-weight: 700; }
+.offline-screen .conv-empty-hint { max-width: 30ch; margin: 0; color: var(--sub); line-height: 1.45; }
+.offline-screen .conv-pick { width: auto; min-width: 180px; margin-top: var(--space-4); }
+
+.offline-mark {
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--err);
+  border-radius: 50%;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 1px), var(--err) calc(50% - 1px), var(--err) calc(50% + 1px), transparent calc(50% + 1px));
+  opacity: 0.85;
+}
+
+.offline-reason {
+  max-width: 34ch;
+  margin: var(--space-1) 0 0;
+  color: var(--fnt);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* ── Typing: the screen belongs to the text (2026-10-21) ─────────────────────
+   While a field in the app holds focus (use-typing.js), the bottom tabs and the
+   facts strip step aside and the identity row tightens to one line, so with
+   the keyboard up the conversation and the box being typed in get the screen. */
+.app-shell[data-typing="true"] .bottom-nav,
+.app-shell[data-typing="true"] .hdr-strip,
+.app-shell[data-typing="true"] .hdr-kicker {
+  display: none;
+}
+
+.app-shell[data-typing="true"] .hdr-session {
+  min-height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.app-shell[data-typing="true"] .header-top > .hdr-session .hdr-title {
+  /* Typing: one line. (A dropped connection no longer needs this: its pill sits
+     on the project line with the buttons, not beside the title.) */
+  -webkit-line-clamp: 1;
+}
+
+/* The question dock (AppShell SessionScreen). Normally transparent; while the
+   composer has the keyboard and a question surface is present, that surface is
+   folded to one amber bar with an Answer button. A field INSIDE the surface
+   (a hook form's text answer) keeps it open: :focus-within. */
+.question-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.question-fold { display: none; }
+
+.app-shell[data-typing="true"] .question-dock:not(:focus-within):has(> :not(.question-fold)) > .question-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 2px 4px 2px 12px;
+  border: 1px solid rgb(242 179 79 / 45%);
+  border-radius: var(--radius-pill);
+  background: #15120a;
+}
+
+.app-shell[data-typing="true"] .question-dock:not(:focus-within) > :not(.question-fold) {
+  display: none;
+}
+
+.question-fold-badge { color: var(--warn); }
+.question-fold-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--warn-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-fold-open {
+  flex: 0 0 auto;
+  min-height: var(--touch-min);
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+  color: #1a1408;
+  font-weight: 700;
+}
+
+/* ── Row one, 2026-10-31: the project line carries the controls, the title has
+   its own row ─────────────────────────────────────────────────────────────────
+   Two more buttons were asked for in the header (a new session in this chat's
+   project, and a one-tap copy of the session id). Measured on the shipped header,
+   the strip below had 22, 37 and 77px free at 375, 390 and 430, against 88 and
+   more for two 44px targets, and beside the title they would take 88px of the
+   title's 227 to 282. So the layout is the desktop window header's, chosen on
+   2026-08-31 (controls top right on the project's row; the title on its own
+   full-width row below, so it shows as much as it can before clipping and never
+   loses width to the buttons):
+     line one  project icon, project and status, then new / id / settings (44px
+               targets, the settings button's own style, on a 36px line: they
+               overhang it by 4px a side, over padding and the title's top edge);
+     line two  the title, the live dot and the chevron, full width: 321px at 375
+               where it had 227.
+   ONE button is still the session switcher, spread under the controls; the
+   controls sit over it (z-index) and its project line stops short of them by
+   their measured width (--hdr-tools-w, set in AppShell). */
+.header-top {
+  position: relative;
+}
+
+.header-top.has-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 36px auto;
+  align-items: start;
+  gap: 0;
+}
+
+.header-top.has-session > .hdr-session {
+  grid-area: 1 / 1 / 3 / 3;
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  grid-template-rows: 36px auto;
+  column-gap: 10px;
+  row-gap: 0;
+  align-items: center;
+  min-height: 0;
+  padding: 0 6px 3px;
+}
+
+.header-top.has-session .hdr-id { display: contents; }
+
+.header-top.has-session .hdr-session .project-icon,
+.header-top.has-session .hdr-session .project-dot { grid-area: 1 / 1; }
+
+.header-top.has-session .hdr-kicker {
+  grid-area: 1 / 2 / 2 / 5;
+  margin-right: var(--hdr-tools-w, 132px);
+}
+
+.header-top.has-session .hdr-session.is-empty .hdr-kicker { grid-column: 1 / 5; }
+
+.header-top.has-session .hdr-title {
+  grid-area: 2 / 1 / 3 / 3;
+  align-self: start;
+}
+
+.header-top.has-session .hdr-state {
+  grid-area: 2 / 3;
+  align-self: start;
+  margin-top: 6px;
+}
+
+.header-top.has-session .hdr-chev {
+  grid-area: 2 / 4;
+  align-self: start;
+  margin-top: 2px;
+}
+
+.hdr-tools {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.header-top.has-session > .hdr-tools {
+  grid-area: 1 / 2;
+  align-self: center;
+  z-index: 2;
+}
+
+/* The new-session and copy-id buttons are the settings button's own style (a
+   .btn-ghost: 44px square, no chrome), so the three read as one set. */
+.hdr-act-id-text {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.btn-ghost:disabled { opacity: 0.4; cursor: default; }
+.btn-ghost:disabled:active { background: transparent; }
+/* The screen-reader announcement for the id button: in the page, not on screen. */
+.hdr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hdr-act-id.is-copied { color: var(--live); }
+.hdr-act-id.is-failed { color: var(--err); }
+
+/* Typing: one line again, as before. The two session buttons step aside with the
+   strip (settings stays), and the line is icon, title, dot, chevron. */
+.app-shell[data-typing="true"] .hdr-act { display: none; }
+
+.app-shell[data-typing="true"] .header-top.has-session {
+  grid-template-rows: auto;
+}
+
+.app-shell[data-typing="true"] .header-top.has-session > .hdr-session {
+  grid-area: 1 / 1 / 2 / 3;
+  grid-template-rows: auto;
+  min-height: 44px;
+  padding: 0 calc(6px + var(--hdr-tools-w, 46px)) 0 6px;
+}
+
+.app-shell[data-typing="true"] .header-top.has-session .hdr-title { grid-area: 1 / 2; align-self: center; }
+
+.app-shell[data-typing="true"] .header-top.has-session .hdr-state {
+  grid-area: 1 / 3;
+  align-self: center;
+  margin-top: 0;
+}
+
+.app-shell[data-typing="true"] .header-top.has-session .hdr-chev {
+  grid-area: 1 / 4;
+  align-self: center;
+  margin-top: 0;
+}
+
+.app-shell[data-typing="true"] .header-top.has-session > .hdr-tools { grid-area: 1 / 2; }

@@ -1,0 +1,22 @@
+# Round 5: what the real screen and the measurements showed
+
+Round 4 is committed (`edd278a7`). Checked by the lead:
+
+- Opening a window now costs less than today's app on all four real sessions tried (906 ms of processor time against 1,360 for the largest) and holds two to three times as many rows. The rows are the same as those of a plain read of the whole file, row by row, on five real sessions. The check for a replaced file never misfired in 800 appends.
+- On the real screen: pointing outlines the right cell, Up takes the row, the click puts the chip in the message box; 390 px, filled and small windows are right; F8 and Send later are right.
+
+This list is short. The storage and refresh work of the backend is under review elsewhere: do not touch `history*.js`, `delegations*.js`, `provider-history.js`, `titles.js` or the stores.
+
+1. **The artifacts list starts in the middle of the panel.** `.pv-address` has `flex: 1`, which stretches it to 304 px in the column of `.sp-base`; the list gets the other half. It keeps its own height there. Look through every place where a part of the bar stands in a column.
+2. **A pointed element is named after itself.** The row "West, second line, 911, 920, +9" became a chip named "Every office", which is the heading above the table. Name it by its own label, then its own first words, then the heading. In `text=` the parts run together ("West, second line911920+9"): parts of separate cells, list items or blocks are separated (", "), and the first words of a row are its first cell.
+3. **Console errors have no end.** A page that logs an error in every frame grows the list without bound and copies it each time. Keep the first 20 and the last 80 with a count of all, and collapse the same line to one with "× 12". Hand errors to the screen at most four times a second.
+4. **A move inside a page** (`did-start-navigation` with `isSameDocument`: a hash link, `pushState`) must not clear the errors or stop pointing.
+5. **Opening a window again took 12 ms and now takes 150 to 1,790 ms**, because closing drops the snapshot. Keep it on closing within the bounds it always had (16 entries, 24 MiB, oldest out), as `docs/claude/performance.md` says. If the new snapshot is larger than the old one, keep what makes reopening fast and drop the rest; say what one costs in memory.
+6. **Backwards reading where nobody typed.** The cut needs a prompt marked `typed`. A session led only by other sessions or by a program has none, so the file is read backwards to its start and then forwards. Find a second safe place to cut, or give up early and read forwards once. Measure with a large session of that kind.
+7. **Raw tool names in the line of a run**: "Ran 4 commands, ran 1 tool, TaskStop,SendMessage", "Edited 1 file, ran 1 tool, top-bar.css, top-bar.png". Say what was done in plain words ("stopped a task, sent a message, looked at a picture"); a tool nobody knows is "used 1 other tool" with its name in the tooltip.
+8. **A character split between two reads.** The live reader turns each buffer into text on its own, so a letter of several bytes that falls on the edge is broken, and the line places after it are wrong. Carry the raw bytes. Test with a split in every position of a four-byte character.
+9. **What a page may load from its own folder**: add `json`, `csv`, `txt`, `ico`, `avif`, `ttf`, `otf`, `wasm`, `map`, `mp3`, `wav` to the list in `panel.js`; a page an agent built reads its data from beside it. Nothing whose name starts with a dot, ever.
+10. **The panel's badges**: `use-panel.js` reads every session's badge on mount and `panel-model.cjs` copies the whole object for each (3,000 badges took 1.1 to 1.3 s). One answer, one map, once. `panel.watch` stops for good after one error: watch again, and read once after it.
+11. **Send later**: the text field has the browser's white frame (use the message box's), and the cursor starts before the text (put it at the end). An attached picture can be pruned before its message goes (the paste folder is emptied after 15 days, a message can wait longer): a file a waiting message names is not pruned, and one that is gone when the time comes asks instead of being sent without it.
+
+Same rules as before: run only the tests you touch, no build, no browser, no Electron, no commit, no other agents. Update `RESULT.md`, the doctrine bullets and `CHANGELOG.md`. Final message: what changed for each number, what you could not prove, the test command with its counts.

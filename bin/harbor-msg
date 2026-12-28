@@ -1,0 +1,343 @@
+#!/usr/bin/env node
+'use strict';
+
+// harbor-msg: send a message from one agent session to another.
+//
+//   node C:/dev/harbor/bin/harbor-msg send --to <session id> (--file <path> | --text <text>) [--from <name>] [--reply-to <session id>] [--no-fallback]
+//   node C:/dev/harbor/bin/harbor-msg confirm --receipt <id>
+//   node C:/dev/harbor/bin/harbor-msg status --to <session id>
+//
+// Prints one JSON line. `ok` is true (delivered, or typed and being
+// confirmed), "unconfirmed" (handed over but not proven: do NOT resend; ask
+// later with `confirm --receipt <id>`), or false (nothing was sent; `why` says
+// why). Exit 0 unless ok is false. ONE exception: a send of more than 1,000
+// characters to the Carrier Bridge lead (see "lines to the lead" below) is
+// ok false, exit 1, yet its text is SAVED to cb-lane\long-lines and a one-line
+// pointer was sent to the lead; `pointer` says delivered, unconfirmed or failed
+// and `saved` names the file. A caller must not retry such a send (it would
+// save and point twice). --panes <file> and --long-dir <dir> are test hooks
+// (a test's own panes.json and folder, by argument); no sender should pass them.
+//
+// Routes (app/src/shared/peer-inbox.cjs has the measured why):
+//   1. inbox   a Claude session (TUI pane or headless -p worker, any config
+//              home) whose inbox bin/harbor-inbox-hook recorded: the message
+//              goes into Claude's own cross-session inbox and arrives as
+//              "Message from @<from>", idle or mid-turn, never typed. Proven
+//              delivered from the recipient's transcript.
+//   2. harbor  anything with no inbox (a Codex or Cursor pane, a Claude session
+//              that has not had a prompt since the hook was installed):
+//              Harbor's session:send, which types into the pane. Skipped with
+//              --no-fallback, and NEVER taken after an inbox send that may have
+//              landed, so one message is never delivered twice.
+// Codex has no native route for Harbor's panes: `codex queue` only reaches a
+// session attached to Codex's app-server daemon, and Harbor runs every Codex
+// pane with --no-daemon (bin/harbor-bin.cjs). Measured 2026-11-18: queued into
+// a --no-daemon pane, the message never arrived, not in 90 s, not on resume,
+// not at the next turn, while `codex queue` printed "Queued message".
+// No child process is spawned.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const shared = path.join(path.dirname(__dirname), 'app', 'src', 'shared');
+const inbox = require(path.join(shared, 'peer-inbox.cjs'));
+const { withLock } = require(path.join(shared, 'os-lock.cjs'));
+
+const SESSION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BUSY_CODES = new Set(['EBUSY', 'EAGAIN', 'ECONNREFUSED']);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--no-fallback') out.noFallback = true;
+    // Help is an ARGUMENT that is exactly --help or -h; a flag's value (`--text --help`)
+    // is consumed below and never reaches this test (2026-11-22: `send ... --help` sent).
+    else if (arg === '--help' || arg === '-h') out.help = true;
+    else if (arg.startsWith('--')) { out[arg.slice(2)] = argv[i + 1]; i += 1; }
+    else out._.push(arg);
+  }
+  return out;
+}
+
+// --- replies ----------------------------------------------------------------
+// Claude's SendMessage answers a peer only through an inbox registered under
+// its OWN config home (measured 2026-11-18: same plan, the reply arrived; across
+// plans it was refused, "refusing to send to an unvouched pipe ... the peer
+// process may have restarted", which reads as if the sender were gone). Most
+// agent seats run on different plans, so a message that cannot be answered
+// natively carries one plain line saying how to answer it.
+function configHome(dir) {
+  const resolved = path.resolve(dir || path.join(os.homedir(), '.claude'));
+  try { return fs.realpathSync.native(resolved).toLowerCase(); } catch { return resolved.toLowerCase(); }
+}
+
+// The sender's own session, for the reply line: --reply-to, else the Claude or
+// Codex session harbor-msg is running inside.
+function senderSession(replyTo, env = process.env) {
+  for (const id of [replyTo, env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID]) {
+    if (SESSION_RE.test(String(id || ''))) return String(id).toLowerCase();
+  }
+  return null;
+}
+
+function replyLine(fromSession, env = process.env, replyTo = null) {
+  // A managed Codex lane has a thread ID but no Harbor pane. Keep the ID as
+  // attribution and give the recipient the lane command for the return trip.
+  const lane = env.CB_LANE;
+  if (fromSession && !SESSION_RE.test(String(replyTo || '')) &&
+      fromSession === String(env.CODEX_THREAD_ID || '').toLowerCase() &&
+      /^[1-9]\d*$/.test(env.CB_LANE_RUN || '') &&
+      typeof lane === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(lane)) {
+    return `\n\n(To reply: node C:/tools/cb-lane/tell.mjs ${lane} --from <your name> --file <your reply file>)`;
+  }
+  return fromSession
+    ? `\n\n(To reply: node C:/dev/harbor/bin/harbor-msg send --to ${fromSession} --from <your name> --file <your reply file>)`
+    : '';
+}
+
+// The wrapped text for this recipient: the return address only where
+// SendMessage can use it (a sender inside a Claude session on the recipient's
+// own plan), the reply line everywhere else.
+function contentFor(record, text, { from, replyTo, env }) {
+  const me = inbox.senderIdentity(env);
+  const fromSession = senderSession(replyTo, env);
+  const native = Boolean(me.fromAddress) && me.fromSession === fromSession && configHome(record.home) === configHome(env.CLAUDE_CONFIG_DIR);
+  // A fresh id on every attempt (the wrapper's hop-chain field), so the
+  // transcript record that proves delivery can only be THIS send's.
+  return inbox.wrapMessage(native ? text : text + replyLine(fromSession, env, replyTo), {
+    fromName: from,
+    fromSession,
+    fromAddress: native ? me.fromAddress : null,
+    messageId: inbox.newMessageId(),
+  });
+}
+
+function clearedResult(found) {
+  return {
+    ok: false,
+    route: 'inbox',
+    final: true,
+    clearedInto: found.clearedInto,
+    why: `that session was cleared (/clear)${found.at ? ` at ${found.at}` : ''}; its process now runs session ${found.clearedInto}. Nothing was sent: send to the new session if the message still applies.`,
+  };
+}
+
+// --- route 1: Claude's own inbox -------------------------------------------
+async function viaInbox(sessionId, text, { from, replyTo = null, env = process.env, confirmMs = 15_000, lockWaitMs = 120_000 } = {}) {
+  const first = inbox.lookup(sessionId, env);
+  if (!first) return { ok: false, route: 'inbox', definite: true, why: 'no inbox recorded for this session' };
+  if (first.clearedInto) return clearedResult(first);
+  // One send at a time per recipient, through its delivery check: two sends of
+  // the same text must not both be credited with one transcript record (Claude
+  // drops an identical repeat).
+  try {
+    return await withLock(`harbor-msg-inbox-${sessionId.toLowerCase()}`, () => postAndConfirm(sessionId, text, { from, replyTo, env, confirmMs }), { waitMs: lockWaitMs });
+  } catch (error) {
+    if (error?.code !== 'LOCK_TIMEOUT') throw error;
+    return { ok: false, route: 'inbox', final: true, why: 'another message to this session has been in flight for 2 minutes; nothing was sent, try again shortly' };
+  }
+}
+
+async function postAndConfirm(sessionId, text, { from, replyTo, env, confirmMs }) {
+  let record = inbox.lookup(sessionId, env);
+  if (!record) return { ok: false, route: 'inbox', definite: true, why: 'no inbox recorded for this session' };
+  if (record.clearedInto) return clearedResult(record);
+  let renewed = false;
+  for (let busy = 0; ; ) {
+    const content = contentFor(record, text, { from, replyTo, env });
+    const since = inbox.transcriptSize(record);
+    const posted = await inbox.postMessage(record, content);
+    if (posted.ok || !posted.definite) {
+      const proof = posted.ok
+        ? await inbox.confirmDelivery(record, content, { since, timeoutMs: confirmMs })
+        : { confirmed: false, reason: `the connection failed after it opened (${posted.code}), so it may have landed` };
+      if (proof.confirmed) return { ok: true, route: 'inbox', delivered: true, via: proof.via };
+      const receipt = inbox.writeReceipt({ sessionId: record.sessionId, transcriptPath: record.transcriptPath, since, content }, env);
+      return { ok: 'unconfirmed', route: 'inbox', delivered: posted.ok ? 'unconfirmed' : 'unknown', receipt, why: `${proof.reason}; do not resend, check with: harbor-msg confirm --receipt ${receipt}` };
+    }
+    if (BUSY_CODES.has(posted.code) && busy < 5) { busy += 1; await sleep(400 * busy); continue; }
+    if (posted.code === 'TOO_LARGE') {
+      return { ok: false, route: 'inbox', final: true, why: `the message is ${posted.size.toLocaleString('en-US')} characters once serialized; Claude takes at most 1,048,576. Put the bulk in a file and send its path.` };
+    }
+    if (posted.code === 'ENOENT') {
+      await inbox.dropRecord(sessionId, env, { socket: record.socket });
+      // A resume publishes a fresh record on a new pipe; try that once.
+      const fresh = inbox.lookup(sessionId, env);
+      if (!renewed && fresh && !fresh.clearedInto && fresh.socket !== record.socket) { renewed = true; record = fresh; continue; }
+      if (fresh?.clearedInto) return clearedResult(fresh);
+      return { ok: false, route: 'inbox', definite: true, why: 'that session\'s inbox is gone (the session ended or restarted and has not had a prompt since)' };
+    }
+    return { ok: false, route: 'inbox', definite: true, why: `inbox post failed: ${posted.code}${posted.message ? ` (${posted.message})` : ''}` };
+  }
+}
+
+// --- route 2: Harbor's typing path --------------------------------------------
+function harborToken() {
+  const roots = [process.env.HARBOR_USER_DATA_DIR, path.join(process.env.APPDATA || '', 'harbor'), path.join(os.homedir(), 'AppData', 'Roaming', 'harbor')];
+  for (const root of roots) {
+    if (!root) continue;
+    try { return fs.readFileSync(path.join(root, 'server-token'), 'utf8').trim(); } catch { /* next */ }
+  }
+  return null;
+}
+
+function viaHarbor(sessionId, text, { from, replyTo = null, env = process.env, url = process.env.HARBOR_SERVER_WS || 'ws://127.0.0.1:8787/ws' } = {}) {
+  const token = harborToken();
+  if (!token || typeof WebSocket !== 'function') return Promise.resolve({ ok: false, route: 'harbor', why: 'Harbor server not reachable' });
+  const body = (from ? `[from: ${inbox.cleanName(from)}]\n${text}` : text) + replyLine(senderSession(replyTo, env), env, replyTo);
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`${url}?token=${encodeURIComponent(token)}`);
+    let settled = false;
+    const finish = (result) => { if (settled) return; settled = true; try { ws.close(1000); } catch { /* closed */ } resolve(result); };
+    const call = (method, payload, ms) => new Promise((done) => {
+      const id = crypto.randomInt(1, 2 ** 31);
+      const timer = setTimeout(() => done({ timeout: true }), ms);
+      const on = (ev) => {
+        let m; try { m = JSON.parse(String(ev.data)); } catch { return; }
+        if (m.id !== id) return;
+        clearTimeout(timer); ws.removeEventListener('message', on); done(m);
+      };
+      ws.addEventListener('message', on);
+      ws.send(JSON.stringify({ id, method, payload }));
+    });
+    // Once session:send has gone out, a dropped connection is NOT a failure:
+    // Harbor may be typing it (Sol's review, round two). Before that, it is.
+    let dispatched = false;
+    const lost = () => finish(dispatched
+      ? { ok: 'unconfirmed', route: 'harbor', delivered: 'unknown', why: 'the connection to Harbor dropped after it took the message; it may have been typed, so do not resend' }
+      : { ok: false, route: 'harbor', why: 'Harbor server not reachable' });
+    ws.addEventListener('error', lost);
+    ws.addEventListener('close', lost);
+    ws.addEventListener('open', async () => {
+      const st = await call('sidebar:get-state', {}, 20_000);
+      if (st.timeout) { finish({ ok: false, route: 'harbor', why: 'Harbor did not answer the pane lookup in 20 s' }); return; }
+      const projects = st.result?.model?.projects || st.result?.projects || [];
+      let pane = null;
+      for (const p of projects) for (const s of (p.sessions || [])) if (s.id === sessionId && s.paneId) pane = s.paneId;
+      if (!pane) { finish({ ok: false, route: 'harbor', why: 'no open Harbor pane holds this session' }); return; }
+      dispatched = true;
+      const r = await call('session:send', { sessionId, text: body, images: [], pane: { paneId: pane }, resumeOnly: false, strictTarget: true }, 60_000);
+      if (r.timeout) { finish({ ok: 'unconfirmed', route: 'harbor', delivered: 'unknown', why: 'Harbor did not answer in 60 s and may still be typing it (a stalled pane queues it); do not resend' }); return; }
+      if (r.result?.code === 'SESSION_CLEARED') {
+        finish({ ok: false, route: 'harbor', final: true, clearedInto: r.result.clearedInto || null, why: r.result.reason || 'that session ran /clear', code: 'SESSION_CLEARED' });
+        return;
+      }
+      if (r.result?.submission === 'unknown') {
+        finish({ ok: 'unconfirmed', route: 'harbor', delivered: 'unknown', why: `${r.result.reason || 'Harbor could not confirm the keys'}; it may have been submitted, so do not resend`, code: r.result.code || null });
+        return;
+      }
+      if (r.error || r.result?.ok === false) {
+        finish({ ok: false, route: 'harbor', why: r.error || r.result?.reason || 'refused', code: r.result?.code || null });
+        return;
+      }
+      // 'confirming': typed and Enter pressed; Harbor checks the transcript after.
+      const delivery = r.result?.delivery || 'delivered';
+      finish({ ok: true, route: 'harbor', delivered: delivery === 'delivered' ? true : delivery });
+    });
+  });
+}
+
+// --- lines to the Carrier Bridge lead are ONE short line (longline-1, OO 982; lead-115's ruling 2026-12-07) ----
+// Lanes' long lines to the lead were most of a lead's growth (about 100 lines an hour of 2,000 to 8,000
+// characters, measured three times). A send whose --to is the session C:\tools\cb-lane\panes.json names
+// "Orchestrator", exactly (never "Orchestrator-old"), and whose text is over 1,000 characters after trimming is
+// REFUSED: nothing is sent, truncated or queued. The panes file is read at send time; a file that cannot be
+// read lifts nothing and blocks nothing (a tool fault must not stop every line). Every other target is unchanged.
+const LEAD_PANES_FILE = 'C:\\tools\\cb-lane\\panes.json';
+const LEAD_NOTE = /^\s*Orchestrator(?![\w-])/;
+const LEAD_LINE_MAX = 1000;
+const LEAD_REFUSAL = 'refused: lines to the lead are ONE line under 1,000 characters; write the detail to a file and send one line: state, sha, path';
+
+function isLeadSession(sessionId, panesFile = LEAD_PANES_FILE) {
+  try {
+    const panes = JSON.parse(fs.readFileSync(panesFile, 'utf8')).panes || {};
+    const wanted = String(sessionId).toLowerCase();
+    return Object.entries(panes).some(([id, note]) => id.toLowerCase() === wanted && LEAD_NOTE.test(String(note)));
+  } catch { return false; }
+}
+
+function leadLineTooLong(to, text, panesFile) {
+  return Array.from(String(text || '').trim()).length > LEAD_LINE_MAX && isLeadSession(to, panesFile);
+}
+
+// Round 2 (RULE #2, Vox 05:18:58Z; lead-115 05:20Z): a refused long line is NEVER dropped (a scripted sender that
+// ignores the exit would lose it). Its full text is saved to <long-lines dir>\<UTC stamp>-<from>.txt (the newest 500
+// kept, pruned here), the lead is delivered ONE line "LONG LINE from <from> (<n> chars) saved: <path>", and the send
+// still fails (ok false, exit 1). A pointer that cannot be delivered is a failure the caller sees, never an ok:true.
+const LONG_LINES_DIR = 'C:\\tools\\cb-lane\\long-lines';
+const LONG_LINES_KEEP = 500;
+
+function saveLongLine(text, from, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+  const who = String(from || 'unsigned').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40) || 'unsigned';
+  let file;
+  for (let n = 1; ; n += 1) {
+    file = path.join(dir, `${stamp}-${who}${n > 1 ? `-${n}` : ''}.txt`);
+    try { fs.writeFileSync(file, text, { flag: 'wx' }); break; } catch (error) { if (error.code !== 'EEXIST' || n > 99) throw error; }
+  }
+  try {
+    const names = fs.readdirSync(dir).filter((name) => name.endsWith('.txt')).sort();
+    for (const name of names.slice(0, Math.max(0, names.length - LONG_LINES_KEEP))) { try { fs.unlinkSync(path.join(dir, name)); } catch { /* gone */ } }
+  } catch { /* pruning is best effort; the next long line prunes again */ }
+  return file;
+}
+
+async function refuseLongLine({ to, text, from, replyTo, noFallback, env, panesFile, longDir }) {
+  const refused = (why, extra = {}) => ({ ok: false, route: 'refused', final: true, session: to, why: `${LEAD_REFUSAL} ${why}`, ...extra });
+  const trimmed = String(text).trim();
+  let file;
+  try { file = saveLongLine(text, from, longDir); } catch (error) { return refused(`Your text could NOT be saved (${error.message}) and no pointer was sent to the lead.`); }
+  const pointer = `LONG LINE from ${String(from || 'unsigned').slice(0, 60)} (${Array.from(trimmed).length} chars) saved: ${file}`;
+  const sent = await send({ to, text: pointer, from, replyTo, noFallback, env, panesFile, longDir });
+  if (sent.ok === true) return refused(`The lead was sent a pointer to your full text (${file}); send one line next time.`, { saved: file, pointer: 'delivered' });
+  if (sent.ok === 'unconfirmed') return refused(`Your full text is saved at ${file}; pointer sent, receipt NOT confirmed (${sent.why}); do not resend it; send one line next time.`, { saved: file, pointer: 'unconfirmed' });
+  return refused(`The pointer to the lead was NOT delivered (${sent.why}); your full text is saved at ${file}.`, { saved: file, pointer: 'failed' });
+}
+
+async function send({ to, text, from = null, replyTo = null, noFallback = false, env = process.env, panesFile = LEAD_PANES_FILE, longDir = LONG_LINES_DIR }) {
+  if (!SESSION_RE.test(String(to || ''))) return { ok: false, why: `--to must be a session id, got ${to}` };
+  if (!String(text || '').trim()) return { ok: false, why: 'the message is empty' };
+  if (leadLineTooLong(to, text, panesFile)) return refuseLongLine({ to, text, from, replyTo, noFallback, env, panesFile, longDir });
+  const first = await viaInbox(to, text, { from, replyTo, env });
+  // Delivered, maybe delivered, or refused for a reason typing cannot fix: done.
+  if (first.ok || first.final || !first.definite) return { ...first, session: to };
+  if (noFallback) return { ...first, session: to };
+  const typed = await viaHarbor(to, text, { from, replyTo, env });
+  return { ...typed, session: to, tried: [first] };
+}
+
+function status(to, env = process.env) {
+  const found = SESSION_RE.test(String(to || '')) ? inbox.lookup(to, env) : null;
+  if (found?.clearedInto) return { session: to, clearedInto: found.clearedInto, at: found.at };
+  return { session: to, inbox: found ? { socket: found.socket, at: found.at, home: found.home, transcript: found.transcriptPath } : null };
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const verb = args._[0];
+  const print = (obj) => {
+    process.stdout.write(`${JSON.stringify(obj)}\n`);
+    if (typeof obj.why === 'string' && obj.why.startsWith(LEAD_REFUSAL)) process.stderr.write(`${obj.why}\n`);
+    process.exit(obj.ok === false ? 1 : 0);
+  };
+  const usage = 'usage: harbor-msg send --to <session id> (--file <path> | --text <text>) [--from <name>] [--reply-to <session id>] [--no-fallback] | harbor-msg confirm --receipt <id> | harbor-msg status --to <session id>';
+  if (args.help) { process.stdout.write(`${usage}\n`); process.exit(0); }
+  if (verb === 'status') print(status(args.to));
+  if (verb === 'confirm') print(inbox.checkReceipt(args.receipt));
+  if (verb !== 'send') print({ ok: false, why: usage });
+  let text = args.text;
+  if (args.file) {
+    try { text = fs.readFileSync(args.file, 'utf8'); } catch (error) { print({ ok: false, why: `cannot read ${args.file}: ${error.message}` }); }
+  }
+  // --panes <file> and --long-dir <dir>: a test's own panes.json and long-lines folder, passed by argument (never by environment).
+  print(await send({ to: args.to, text, from: args.from || null, replyTo: args['reply-to'] || null, noFallback: Boolean(args.noFallback), panesFile: args.panes || LEAD_PANES_FILE, longDir: args['long-dir'] || LONG_LINES_DIR }));
+}
+
+if (require.main === module) main();
+
+module.exports = { send, status, viaInbox, viaHarbor, senderSession, replyLine, configHome, contentFor, isLeadSession, LEAD_REFUSAL };

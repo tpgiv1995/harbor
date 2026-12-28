@@ -1,0 +1,8 @@
+{
+  "version": "1.6.4",
+  "model": {
+    "id": "gemini-4-hydrogen-low",
+    "display_name": "Gemini Hydrogen (Low)",
+    "effort": "low"
+  }
+}

@@ -1,0 +1,14 @@
+rary directory.
+
+  >_ OpenAI Codex (v0.180.0)
+     C:\…\astra-codex\harbor-codex-send-cwd-Vs4SCs
+  permissions: YOLO mode
+                                                  
+  Local  ctrl+x b cycle                           
+──────────────────────────────────────────────────
+›                                                 
+                                                  
+  saved words                                     
+──────────────────────────────────────────────────
+  GPT-6.1 Sol low · C:\dev\.orch\harbor\scratch\f…
+                         ⚠ 1 warning · f2 to view 

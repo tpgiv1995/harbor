@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   C:\work\sample
+
+
+❯ ASKQ                                                                                                                  
+
+● Declined to answer Claude's questions:
+  ⎿  · Which color do you prefer? (Red / Blue)
+     · Which size? (Small / Large)
+
+❯ ASKM                                                                                                                  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Top                                                                                                             
+
+  Which toppings?
+  ❯ 1. [ ] Cheese
+           c
+    2. [ ] Ham
+           h
+    3. [ ] Type something else                                                                                          
+       Submit
+                                                                                                                        
+  ↑/↓ to navigate · space to toggle · esc to cancel

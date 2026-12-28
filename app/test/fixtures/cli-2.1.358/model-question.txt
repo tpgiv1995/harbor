@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   C:\work\toy
+
+
+❯ hello there                                                                                                           
+
+● mock reply
+
+✻ Churned for 0s · done 7:11 PM
+
+❯ and again                                                                                                             
+
+● mock reply
+
+✻ Cooked for 0s · done 7:11 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Switch model?
+  Your next response will be slower and use more tokens
+
+  This conversation is cached for the current model. Switching to Sonnet 5.6 means the full history gets re-read.
+
+  ❯ 1. Yes, switch to Sonnet 5.6                                                                                        
+    2. No, go back
+                                                                                                                        
+  enter to confirm · esc to cancel                                                                                      

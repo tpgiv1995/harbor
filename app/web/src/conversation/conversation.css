@@ -1,0 +1,625 @@
+/* min-height:0 is load bearing. A flex item defaults to min-height:auto, so
+   this column refused to shrink below its own content: with a long transcript
+   the scroller grew past the screen and pushed the composer out of the
+   viewport entirely, which is why a phone could show a conversation with no
+   way to reply to it. */
+/* The glass pane holds the scroller (tokens.css: a pane never scrolls itself, a
+   fixed child does not stay still inside an iOS scroller). */
+.conv-glass {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.conv {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* The chat never slides sideways; what is wide (a table, code) scrolls inside itself. */
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 15px;
+  /* A short conversation used to sit at the TOP of a 694px scroller holding
+     512px of content, leaving 170px of nothing between the newest message and
+     the composer: measured at 430x873. Every chat surface people know puts the
+     newest message next to where they type, so the body is pushed to the
+     bottom instead. */
+  display: flex;
+  flex-direction: column;
+}
+
+/* Spacing carries the structure: a real gap BETWEEN turns, a tight one inside
+   one. Everything used to sit on a uniform 12px rhythm, so a screen of five
+   assistant blocks and three tool rows read as one undifferentiated column and
+   the only cue that a new turn had started was the repeated CLAUDE label. */
+.conv-body {
+  display: flex;
+  flex-direction: column;
+  /* Tool rows sit 10px apart; a reply block adds 4px of its own, so it is 14px
+     below whatever came before. */
+  gap: 10px;
+  /* `margin-top: auto` rather than `justify-content: flex-end` on the scroller:
+     flex-end on an overflowing scroll container pushes content out through the
+     TOP, where it cannot be scrolled back to. With auto margin, an overflowing
+     body resolves the margin to 0 and scrolls normally, while a short one is
+     pushed down. Both cases are measured in the mobile UI gate. */
+  margin-top: auto;
+}
+
+.conv-body > .conv-user {
+  margin-top: var(--space-6);
+}
+
+.conv-body > .conv-user:first-child {
+  margin-top: 0;
+}
+
+.conv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--frame-line);
+  border-radius: 14px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.conv-empty-act {
+  padding: 10px 14px;
+  min-height: var(--touch-min);
+  border: 1px solid var(--ln2);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--tx);
+}
+
+.conv-user {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 10px 14px;
+  border: 1px solid #8db2ff40;
+  border-radius: 16px 16px 5px 16px;
+  background: #101b38e6;
+  box-shadow: var(--frame-top);
+  color: #e4e5ec;
+  font-size: 15px;
+  word-break: break-word;
+}
+
+.conv-user.command {
+  border-color: var(--frame-line);
+  background: var(--frame);
+  color: var(--sub);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.conv-user-text p {
+  margin: 0;
+}
+
+/* When a prompt or reply was written, in the phone's own time zone
+   (2026-11-16, as on the desktop): tucked under a prompt on its side, a quiet
+   line under a reply. The full date is in the element's title. */
+.conv-time-row {
+  align-self: flex-end;
+  margin-top: -6px;
+  padding-right: 4px;
+}
+.conv-time {
+  color: var(--fnt);
+  font: 500 11px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.conv-time-reply {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.conv-assistant {
+  align-self: stretch;
+  max-width: 100%;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-1);
+  color: #e4e5ec;
+  font-size: 15px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+/* Links: Chromium and Safari use their own dark blue without a rule, which
+   cannot be read here (2026-12-25; the desktop's rule is in styles.css). */
+a, a:visited {
+  color: var(--ac2);
+  text-decoration-color: rgb(var(--ac-rgb) / 0.55);
+  text-underline-offset: 2px;
+}
+
+.md-file { border-bottom: 1px dotted rgba(255, 255, 255, 0.35); }
+
+/* A table keeps the desktop's look (styles.css, md-tables); the wrap scrolls,
+   so a wide one never widens the conversation. */
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 2px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+}
+
+.md-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.94em;
+}
+
+.md-table th,
+.md-table td {
+  min-width: 96px;
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.md-table th {
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.md-table tbody tr:last-child td { border-bottom: none; }
+
+.conv-assistant .md-p {
+  margin: 0 0 var(--space-2);
+}
+
+.conv-assistant .md-p:last-child {
+  margin-bottom: 0;
+}
+
+.conv-assistant .md-h {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--tx);
+  font-weight: 600;
+}
+
+.conv-assistant .md-list {
+  margin: 0 0 var(--space-2);
+  padding-left: 22px;
+}
+
+.conv-assistant .md-code,
+.conv-user .md-code {
+  margin: 6px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: #050709e0;
+  box-shadow: var(--frame-top);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: pre;
+}
+
+/* The shared markdown renderer wraps every fenced block with a Copy button, and
+   only the desktop sheet ever styled it, so on the phone it rendered as a bare
+   white browser button floating above the code (2026-10-21 sweep). It sits in
+   a slim bar ABOVE the code now: a corner overlay covered the end of the first
+   line, which on a phone is exactly where a short command ends. */
+.md-code-wrap {
+  display: flex;
+  flex-direction: column;
+  margin: 6px 0;
+  overflow: hidden;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: #050709e0;
+  box-shadow: var(--frame-top);
+}
+
+.conv-assistant .md-code-wrap .md-code,
+.conv-user .md-code-wrap .md-code {
+  margin: 0;
+  padding-top: 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.md-code-copy {
+  align-self: flex-end;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--fnt);
+  font: 500 12px var(--font-ui);
+}
+
+.md-code-copy:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.md-code-copy.is-copied {
+  color: var(--live);
+}
+
+.conv-assistant code,
+.conv-user code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.09);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+/* System discontinuity notes (compaction): a quiet centred divider, never a
+   speech bubble (the desktop window draws it the same way). */
+.conv-note {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 94%;
+  color: var(--fnt);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* `flex: none` plus a width, not `flex: 0 0 28px`: WebKit sizes the note from the
+   words alone when the dividers carry a flex-basis, and wraps "Conversation
+   compacted" onto two lines (measured, both engines agree with this form). */
+.conv-note::before,
+.conv-note::after {
+  content: '';
+  flex: none;
+  width: 28px;
+  height: 1px;
+  background: var(--ln);
+}
+
+/* Progress notes the model writes between tool calls: muted narration. */
+.conv-progress {
+  align-self: flex-start;
+  max-width: 92%;
+  color: var(--sub);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conv-note.warn {
+  color: var(--warn-text);
+}
+
+.conv-note.warn::before,
+.conv-note.warn::after {
+  background: var(--warn);
+  opacity: 0.5;
+}
+
+.conv-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.conv-img-btn {
+  padding: 0;
+  border: 1px solid var(--ln2);
+  border-radius: 10px;
+  overflow: hidden;
+  background: none;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+.conv-img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+}
+
+.conv-lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(var(--safe-top) + 64px)
+    calc(var(--safe-right) + 16px)
+    calc(var(--safe-bottom) + 24px)
+    calc(var(--safe-left) + 16px);
+  background: #030409f2;
+  cursor: pointer;
+}
+
+.conv-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+}
+
+/* Above the image, below the notch: the image is inset 64px from the safe top
+   so the button never sits on top of it. */
+.conv-lightbox-close {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  right: calc(var(--safe-right) + 12px);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #ffffff2e;
+  border-radius: 50%;
+  background: #ffffff1f;
+  color: var(--tx);
+  cursor: pointer;
+}
+
+.conv-lightbox-close svg { width: 18px; height: 18px; }
+
+/* The task checklist (renderer/stage/turn-cards.css) at a phone's reading size. */
+.conv-task { padding: 4px 0; font-size: 13.5px; line-height: 20px; }
+
+/* Tool-action rows: a single Edit/Read/Bash etc. Grouped runs collapse
+   behind a caret (below) so a long tool run does not push the actual
+   question or reply off the bottom of a small screen. */
+.conv-act {
+  position: relative;
+  align-self: stretch;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+  font-size: 13px;
+}
+
+.conv-act-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+}
+
+/* A check for done, a ring for running, a cross for failed: state is shape and
+   colour, never motion (the same marks as the desktop window's tool rows). */
+.conv-act-k {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  background: var(--live);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.conv-act-k.err {
+  background: var(--err);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.conv-act-k.run {
+  background: var(--ac2);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.2' stroke-dasharray='24 9'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.2' stroke-dasharray='24 9'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.conv-act-verb {
+  flex: 0 0 auto;
+  color: var(--tx);
+  font-weight: 600;
+}
+
+/* A described command: Claude's sentence leads; on a phone there is no room
+   for the command beside it, so the sentence takes the row, up to two lines. */
+.conv-act-said {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  color: var(--tx);
+}
+
+.conv-act-said + .conv-act-chip {
+  display: none;
+}
+
+.conv-act-chip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--tx);
+}
+
+.conv-act-pill,
+.conv-act-cv {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--sub);
+  background: #ffffff12;
+}
+
+.conv-act-pill.tone-ok {
+  color: var(--live);
+  background: rgb(111 211 157 / 14%);
+}
+
+.conv-act-pill.tone-err {
+  color: var(--err-text);
+  background: rgb(242 117 109 / 16%);
+}
+
+.conv-act-code {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: #050709e0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.diff-del {
+  color: var(--err-text);
+}
+
+.diff-add {
+  color: var(--live);
+}
+
+.diff-ctx {
+  color: var(--fnt);
+}
+
+.conv-act-group {
+  align-self: stretch;
+}
+
+.conv-act-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+  color: var(--sub);
+  font-size: 13px;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.conv-act-group-toggle:active {
+  background: #171a23;
+  border-color: var(--ln2);
+}
+
+.conv-act-group-caret {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 5px solid var(--fnt);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.conv-act-group.expanded .conv-act-group-caret {
+  transform: rotate(90deg);
+}
+
+.conv-act-group-caret.run {
+  border-left-color: var(--ac2);
+}
+
+.conv-act-group-summary {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tx);
+}
+
+.conv-act-group-count {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: #ffffff14;
+  font-size: 11.5px;
+}
+
+/* An expanded run indents its rows; no rule down the side. */
+.conv-act-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-left: var(--space-3);
+}
+
+/* What a turn does and did stands under its text, at the same left edge. */
+.turn-work, .turn-checklist, .turn-made { padding-inline: var(--space-1); }
+
+/* The "Latest" pill (Conversation.jsx). A zero-height sticky dock at the end of
+   the scroller, so it rides the bottom of the visible conversation while the
+   reader is up the page and takes no room at all at the tail. Static: it
+   appears and disappears, it does not animate. */
+.conv-jump-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.conv-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 16px;
+  transform: translateY(calc(-100% - 10px));
+  border: 1px solid var(--raised-rim);
+  border-radius: var(--radius-pill);
+  background: var(--raised-solid);
+  box-shadow: var(--shadow-pop);
+  color: var(--tx);
+  font-size: 13.5px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.conv-jump svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* An image the store no longer holds (see Conversation.jsx ConvImage). */
+.conv-img-gone {
+  display: inline-block;
+  padding: 8px 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+}
+
+.conv-act-group.thought .conv-act-group-toggle {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 2px 0;
+}
+.conv-act-group.thought .conv-act-group-summary { color: var(--sub); font-weight: 400; }
+.conv-working-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

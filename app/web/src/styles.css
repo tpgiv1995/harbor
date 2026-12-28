@@ -1,0 +1,853 @@
+@import './tokens.css';
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  /* --app-h is always the current visual viewport height. */
+  height: var(--app-h, 100%);
+  margin: 0;
+}
+
+/* #root, body and html stay PLAIN BOXES: no position, z-index, isolation,
+   opacity, transform, filter, clip-path, contain or will-change, ever. The app is
+   kept above the fixed ground by the ground's own z-index: -1 (tokens.css
+   body::before), not by anything on these boxes.
+
+   Why (Pat's phone, twice). All three are --app-h tall (552 on his iPhone with the
+   keyboard up) and clip. Safari scrolls the visual viewport down to keep the
+   message box above the keyboard, and the shell follows it (top:
+   --app-offset-top), so it sits BELOW that 552 box.
+   - 2026-11-09 morning: the reskin made #root `position: relative`, so it was the
+     shell's containing block and clipped it by the rules.
+   - 2026-11-09 evening "fix": `isolation: isolate` instead. Correct by the rules,
+     and every desktop engine shows the shell, but on the iPhone it changed
+     nothing (2026-11-10, same screenshot). iOS Safari puts every position:fixed
+     layer (each glass pane's painted copy) on the GPU, and GPU layers inside a
+     STACKING CONTEXT that clips are cut to its box whatever their containing
+     block. His screenshot proved which box: body is the same 552 clip, but no
+     stacking context, and the ground inside it still drew below the cut.
+   A plain #root is how it was before the reskin, when typing worked. Desktop
+   engines cannot reproduce the iOS half; the guard is the computed-style check in
+   scripts/drive-phone-ux-win.js (typingPanned) and MOBILE-KEYBOARD-2. */
+
+/* dvh, not vh: on a phone browser vh includes the retracting chrome, so a
+   100vh app is taller than the screen it is on and the bottom of it sits
+   under the URL bar. Only applies before --app-h is set at runtime. */
+@supports (height: 100dvh) {
+  html {
+    height: var(--app-h, 100dvh);
+  }
+}
+
+body {
+  /* The DOCUMENT never scrolls; the panes inside it do. */
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--tx);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+/* iOS ZOOMS THE PAGE INTO A FIELD WHOSE TEXT IS UNDER 16PX when it takes focus,
+   and leaves it zoomed (2026-10-21 review: session search, notes search, the
+   note title, body and tags, and the new-session select were 13 to 15px). On a
+   phone that is the screen lurching sideways the moment you tap to type. Scoped
+   to iOS so the desktop-sized controls elsewhere keep their type scale. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
+/* No scrollbars anywhere. This is a phone: every scrolling surface in the app
+   was drawing Chromium's desktop scrollbar, a light grey slab down the right
+   edge of the conversation and a horizontal one under the task filters, which
+   is the single most "unfinished" thing on the screen and steals real width
+   from a 430px viewport. Scrolling is by touch; the bar is pure cost. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* Horizontal chip rows scroll under the thumb and stop cleanly on a chip
+   instead of leaving one sliced in half at the edge. */
+.scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroll-x > * {
+  scroll-snap-align: start;
+}
+
+/* height, not min-height. With min-height the shell GREW with the transcript:
+   a long conversation made the whole app 2238px tall inside the phone, so
+   nothing scrolled internally and the composer, the last child, ended up 1200px
+   below the bottom of the screen. Measured, not guessed: scripts/audit-mobile-ui.js
+   reported composer top=2141. A bounded height is what
+   makes .app-main's flex:1 mean "the rest of the screen" instead of "however
+   tall the content is". */
+.app-shell {
+  position: absolute;
+  top: var(--app-offset-top, 0);
+  left: var(--app-offset-left, 0);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  height: var(--app-h, 100%);
+  width: var(--app-w, 100%);
+  min-height: 0;
+  /* Floating panes with an 8px gap and an 8px margin round them (Lighthouse
+     glass, 2026-11-09). The bottom tab bar is the last pane in the column and
+     keeps clear of the home bar itself (bottom-nav.css); while typing the
+     keyboard covers it and the composer sits 8px above the keyboard. */
+  gap: var(--pane-gap);
+  padding:
+    calc(var(--safe-top) + var(--pane-gap))
+    calc(var(--safe-right) + var(--pane-gap))
+    var(--pane-gap)
+    calc(var(--safe-left) + var(--pane-gap));
+}
+
+.app-shell.is-disconnected .session-list {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.app-header {
+  position: relative;
+  isolation: isolate;
+  z-index: 30;
+  flex: 0 0 auto;
+  padding: 3px 4px 2px 4px;
+}
+
+/* Row one: the session (icon, project, title, state, chevron), the connection
+   pill when there is something to say, and settings. The capability chips moved
+   to the facts strip below (shell.css .hdr-strip, 2026-10-21), which gives the
+   title the whole row: about 290px at 430, two lines when it needs them, so a
+   long title is named, not hinted at (the 2026-08 "Harbor handof…" rule). */
+.header-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.header-top > .hdr-session .hdr-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.bottom-nav button:focus-visible,
+.tasks-mobile button:focus-visible,
+.notes-mobile button:focus-visible,
+.notes-card-open:focus-visible,
+.notes-pin:focus-visible,
+.notes-editor button:focus-visible,
+.app-shell input:focus-visible,
+.app-shell textarea:focus-visible,
+.connect-card input:focus-visible,
+.connect-card button:focus-visible {
+  outline: 2px solid var(--ac2);
+  outline-offset: 2px;
+}
+
+/* ── The header IS the session, and IS the switcher ───────────────────────── */
+.hdr-session {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hdr-session:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hdr-session .project-icon,
+.hdr-session .project-dot {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.hdr-id {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hdr-id-static {
+  padding: 5px 10px;
+}
+
+.hdr-project {
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hdr-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One dot carries the session state. The rail row used to say it three ways
+   at once (a dot, the word "Idle", and an "Idle" pill); once is enough. */
+.hdr-state {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fnt);
+}
+
+.hdr-state-live { background: var(--live); box-shadow: 0 0 0 3px rgb(111 211 157 / 16%); }
+.hdr-state-working { background: var(--ac); box-shadow: 0 0 0 3px rgb(var(--ac-rgb) / 18%); }
+.hdr-state-blocked { background: var(--warn); box-shadow: 0 0 0 3px rgb(242 179 79 / 20%); }
+
+.hdr-chev {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--fnt);
+}
+
+.btn-ghost,
+.btn-primary {
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.btn-ghost {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: var(--fnt);
+  font-size: 18px;
+}
+
+.btn-ghost svg {
+  width: 20px;
+  height: 20px;
+}
+
+.btn-ghost:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: var(--btn);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim);
+  color: var(--on-ac);
+  font-weight: 600;
+}
+
+.btn-primary:active { background: var(--btn-hover); }
+
+.search-row {
+  margin-top: 10px;
+}
+
+.search-row input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 13px;
+  background: var(--well);
+  color: var(--tx);
+}
+
+.search-row input:disabled {
+  opacity: 0.5;
+}
+
+.app-main {
+  flex: 1 1 auto;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+
+.load-error,
+.empty-state {
+  margin: 16px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--frame-line);
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+}
+
+.offline-detail,
+.preview-hint,
+.connect-lead {
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.session-list {
+  padding: 8px 0 88px;
+}
+
+.project-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 6px;
+  color: var(--tx);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.project-live {
+  color: var(--live);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Rows are a LIST, not a stack of cards. At 70px per card with a 1px border
+   and an 8px gap, the phone showed nine sessions and a lot of rounded
+   rectangle; the same screen now shows about fourteen and reads as one
+   surface, which is what a list of sessions is. */
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: calc(100% - 12px);
+  margin: 0 6px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-soft, #d8d9e0);
+  text-align: left;
+}
+
+.session-row:active {
+  background: #ffffff14;
+}
+
+/* Selection is a lifted row, never a coloured bar down one edge. */
+.session-row.selected {
+  background: #ffffff1f;
+  color: var(--tx);
+}
+
+.session-row.needs-answer {
+  background: rgb(242 179 79 / 10%);
+}
+
+.session-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fnt);
+}
+
+.session-dot.live {
+  background: var(--live);
+  box-shadow: 0 0 0 3px rgb(111 211 157 / 18%);
+}
+
+.session-dot.blocked {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px rgb(242 179 79 / 20%);
+}
+
+.session-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Two lines before ellipsis. Session titles are sentences ("Route the 19
+   helper-registered IPC methods…") and a single 24-character line truncated
+   almost all of them at exactly the point they became distinguishable. */
+.session-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.session-meta {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--fnt);
+  font-size: 12px;
+}
+
+.session-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-time {
+  flex: 0 0 auto;
+  color: var(--fnt);
+}
+
+.session-ctx {
+  flex: 0 0 auto;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.session-ctx.warn { color: var(--warn); }
+
+.session-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-badge {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgb(242 179 79 / 16%);
+  color: var(--warn-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.session-badge.working {
+  background: rgb(111 211 157 / 14%);
+  color: var(--live);
+}
+
+.older-row {
+  padding: 8px 16px 12px;
+  color: var(--fnt);
+  font-size: 12px;
+}
+
+/* A segmented control, not two words floating on a bar. Two destinations do
+   not need the full width of the phone, and an underline-free "active" state
+   in a slightly brighter blue was almost invisible against the other label. */
+.preview-label {
+  color: var(--fnt);
+  font-size: 11.5px;
+}
+
+.connect-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding:
+    calc(24px + var(--safe-top))
+    calc(20px + var(--safe-right))
+    calc(24px + var(--safe-bottom))
+    calc(20px + var(--safe-left));
+}
+
+.connect-card {
+  position: relative;
+  width: min(100%, 390px);
+  padding: 24px 20px;
+}
+
+.connect-mark {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: url('/pwa/icon-192.png') center / cover no-repeat, var(--well);
+  border: 1px solid var(--raised-rim);
+}
+
+.connect-card h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.connect-card label {
+  display: block;
+  margin-top: 14px;
+}
+
+.connect-card label span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.connect-card input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 13px;
+  background: var(--well);
+  color: var(--tx);
+}
+
+.connect-error {
+  margin: 12px 0 0;
+  color: var(--err-text);
+  font-size: 13px;
+}
+
+.connect-card .btn-primary {
+  margin-top: 18px;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+/* Full-screen conversation view (SessionDetail). Replaces the list screen
+   entirely rather than sharing it with a footer strip: a 430px-wide phone
+   has no room to show both the rail and a conversation at once. */
+.detail-back {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--tx);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.detail-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sub);
+  font-size: 11.5px;
+}
+
+.detail-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.detail-live {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(111 211 157 / 14%);
+  color: var(--live);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.detail-live::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+/* ---- Mobile session sheet (rail) ---- */
+
+.rail-icon,
+.conv-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+
+.rail-dot,
+.conv-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex: 0 0 auto;
+}
+
+.sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: #03040999;
+}
+
+.sheet-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  max-height: min(calc(var(--app-h, 100dvh) * 0.88), 780px);
+  border-radius: 24px 24px 0 0;
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-bottom: 0;
+  background: var(--raised);
+  padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+.sheet-grab {
+  width: 40px;
+  height: 4px;
+  margin: 10px auto 4px;
+  border-radius: 999px;
+  background: #ffffff38;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 16px 8px;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.sheet-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--sub);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.sheet-search {
+  padding: 0 16px 8px;
+}
+
+.sheet-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 13px;
+  background: var(--well);
+  color: var(--tx);
+}
+
+.sheet-list {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 8px;
+}
+
+.project-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.older-row {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ac2);
+  font-size: 13px;
+  text-align: left;
+}
+
+.session-row {
+  min-height: 44px;
+}
+
+/* ---- Conversation pane ---- */
+
+.conv-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pane-gap);
+  height: 100%;
+  min-height: 0;
+}
+
+.conv-pane.empty {
+  position: relative;
+  /* The fade-up entrance must not leave its end transform behind: a transform
+     would make this glass pane the containing block of its own fixed layer
+     (tokens.css), and the photograph would stop lining up. */
+  animation-fill-mode: backwards;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.conv-empty-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.conv-empty-hint {
+  margin: 0 0 16px;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.conv-pick {
+  width: auto;
+  min-width: 200px;
+}
+
+.conv-header {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ln);
+}
+
+.conv-header-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 14px;
+  background: var(--frame);
+  color: inherit;
+  text-align: left;
+}
+
+.conv-header-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.conv-project {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.conv-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.conv-chevron {
+  color: var(--fnt);
+}
+
+.conv-swipe-hint {
+  margin-top: 6px;
+  color: var(--fnt);
+  font-size: 11px;
+  text-align: center;
+}
+
+.splash {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.splash-mark {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2px solid var(--ac);
+}
+
+.hdr-state-background { background: var(--background-work); }
+.session-badge.background { color: var(--background-work); padding: 8px 12px; font-size: 12px; }
+.session-dot.background, .session-status.background { background: var(--background-work); }
+
+/* A drawn mark (renderer/Marks.jsx) stands in the middle of its button, not on the line its letters would. */
+.mark { display: block; flex: none; margin: 0 auto; }

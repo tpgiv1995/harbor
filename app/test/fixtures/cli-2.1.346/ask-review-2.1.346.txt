@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   C:\work\sample
+
+
+❯ ASKQ                                                                                                                  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Size ✔   Submit 
+
+  Color:  Red
+  Size:   Small
+
+  ❯ 1. Submit answers
+    2. Cancel                                                                                                           
+   
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel                                                     
+  

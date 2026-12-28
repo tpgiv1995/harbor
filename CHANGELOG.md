@@ -1,0 +1,412 @@
+# Release notes
+
+## Unreleased
+
+## 0.4.0 (2026-12-28)
+
+### Highlights
+
+- **A new look, close to the old one.** The same night sky, with calmer panes, one blue for what you are using, and no yellow: a waiting question is white. More of each conversation fits in every window.
+- **Four layouts** beside Harbor's name: a grid, one large window with the rest beside it, columns, or by state (needs you, working, finished).
+- **Session names in full,** in every window and in the side panel, on two lines when they are long. All six window buttons stay in sight with sixteen windows open.
+- **Answer a short question with one press.** The answers are buttons at the foot of the window; More opens notes and details.
+- **The message box is one line** until you need more. It says which window the message goes to, and a click on that switches.
+- **Plan usage is one ring** at the foot of the side panel: the thin circle is the 5 hours, the bold one the week. A click opens all your plans above it.
+
+### Also
+
+- The control center in the title bar has Harbor's own colors, and the separate plan usage button at the top right is gone, because the control center has one.
+- Sorting, grouping, the project filter and the archive stand under one button beside the time ranges. What narrows the list shows under it, with an x to undo.
+- A message's time stands on its last line; Copy and Quote take its place under the pointer.
+- Permission requests stand at the foot of their window, like questions.
+- The plan card no longer cuts off Cursor's usage.
+
+## 0.3.3 (2026-12-28)
+
+- The line and the button to where new messages start stand in every window that got some since you last looked, without a click into it first, and also after you were in another program.
+- That button finds the place when more came in than the window holds.
+
+## 0.3.2 (2026-12-27)
+
+- Back in a window with new messages, one click takes you to the line where they start.
+
+## 0.3.1 (2026-12-27)
+
+- Copy and Quote stand under your own messages too, when the pointer is on one.
+
+## 0.3.0 (2026-12-27)
+
+### Highlights
+
+- **The control center** in the middle of the title bar: answer questions, check plans, start sessions, arrange windows, change the screen or check the computer (Ctrl+Period).
+- **The side panel** beside a conversation: what the session made, its changes with line notes, files, and work in the background (Ctrl+J). It previews a running site, and you can point at an element to put it in your message.
+- **Codex windows work like Claude ones.** Approvals and questions are answered in the window, on the desktop and the phone. Edits, pictures, permission modes, Codex's own commands and a second Codex plan work too.
+- **Opus 5.6 and Sonnet 5.6** can be chosen, also with a Claude CLI that does not list them yet.
+- **One search** for sessions, files, commands, settings and plans (Ctrl+K).
+- **Messages can wait.** Send one later or right after a plan resets, and edit, send or take back what waits.
+- **Files open in the conversation.** Click a picture or document, or mark a picture with boxes and arrows before you send it.
+- **Sessions sleep on macOS too**, and one command builds and installs Harbor there.
+- **Less work for the computer.** The session list needs less than half the processor time, and long conversations open faster.
+- **New preferences**, all off until you turn them on: desktop notifications, a task checklist for each turn, auto mode, hiding contents while you share your screen.
+
+Many of these came from Ryan Humphries (rhumphries09).
+
+### Everything in this version
+
+- Opus 5.6 and Sonnet 5.6 are in the model menus and the favorites of New session, on the desktop and the phone, also when the installed Claude CLI does not name them yet.
+- New session offers the Codex models and reasoning levels of the plan you picked.
+- The plans list says when a Claude login ends, and shows an ended one as signed out.
+- Compressed Codex sessions are read, and a working Codex turn keeps its session awake.
+- The side panel opens from a window's own buttons, for that session. A blue point there marks a new artifact.
+- The control center shows all its buttons at rest. What just happened stands beside them, with Undo where it applies.
+- Icons and the words beside them stand on one line, in the title bar, the session list, window headers, tasks, notes, the team chart and every menu.
+- The gauge button in the title bar opens every plan's usage, in the order Claude, Codex, Gemini, Cursor. Memory and CLI updates stand top right beside it, and the control center is in the middle of the window.
+- A Codex plan shows its usage in the list for choosing a plan and on the phone.
+- A long question from Claude Code is shown whole.
+- Side questions work with Claude Code 2.1.358, which opens them as a chat in the right half of a wide window. A message, an answer or Stop reaches the conversation while that chat is open.
+- An open help, status, settings or resume list in Claude Code keeps its session awake.
+- Gemini windows run Google's CLI 1.6: each window has its own service, and its questions, pictures and context meter are read correctly.
+- Press Ctrl+Period or a button of the control center to answer questions, check plans, start sessions, arrange windows, change the screen or check the computer. Use the arrows to switch cards. Undo still restores closed or moved windows.
+- Set a first command in Preferences and choose Catch up first for each project folder.
+- Arrow Up recalls messages in an empty box. Ctrl+F lists your messages across the session.
+- Type @ and a session name to include its title and reply command in a message.
+- Mark pictures with boxes, arrows and numbers before sending. Reopen a draft picture to change the marks.
+- Ctrl+Tab returns to the previous window. Hold Ctrl and press Tab again to choose from open windows.
+- Click a picture or document in the conversation to open it. A reply shows the last clear test result, including failures. Long code and command output fold after 24 lines.
+- The live voice button stands in line with the other buttons beside the text box, in their size and color.
+- On the phone, a long line about what a working session is doing is shortened to the screen, and the chat no longer slides sideways.
+- Replacing the background session service finishes even when the window it was started from closes, and returns to the older version by itself when the new one does not answer. A session record that cannot be read for a moment no longer counts as an ended session.
+- No zero has a line or a dot through it any more, in windows, menus, the terminal view and on the phone. The code font shipped until now held no digits, so the system filled them in from another one. Times, versions and percents keep their natural spacing, and the updates notice in the title bar reads like the text beside it. In numbered lists the period stands beside its number.
+- A waiting message shows at the end of its own conversation and never changes the size of a window. Click the queued count in that window's header to send it now, edit it or take it back, pictures included.
+- The title bar speaks up only for a session that needs an answer or an open window that finished, with the first sentence of its reply. Messages between agents have a blue edge and open with their news. A quote in the message box has an x.
+
+- Harbor uses less than half the processor time to keep the session list current, and writes a fraction of what it wrote to disk. Measured with 54,000 sessions.
+- A session list survives a folder that is busy for a moment, and a folder watch that stopped comes back by itself. A damaged names file is set aside instead of written over.
+- Quit and restart wait up to five seconds for a message on its way and for the lists. A Harbor started meanwhile opens when the first has gone.
+- Notes and tasks wait for each other when two programs save at once, instead of now and then refusing.
+- Renaming a session no longer unlocks its helpers or drops its pins until the next refresh. A new title shows within seconds.
+
+- Looking at, editing or taking back a scheduled message no longer triggers a send after a failed save. Harbor retries on its own clock, asks about uncertain delivery and keeps a separate copy of each scheduled picture.
+- When several windows open together, Harbor gives the selected conversation priority. Switch windows to change which conversation loads next.
+- A session’s artifacts stay available even when other sessions made 500 newer files. Pointing at a picture names the chip after its file.
+
+- Reopening a long conversation reuses the last reading. Messages keep their spelling even when a character arrives in two pieces. Step summaries describe the work, with unfamiliar tool names in the tooltip.
+- Artifacts start directly below the address field. Pointing at a table row names it by the first cell. Local pages can load nearby data, fonts and audio. Repeated errors share a count and moving within a page keeps the errors and pointer active.
+- Artifact badges load together and catch up after a folder watch reconnects. Send later starts at the end of the message, keeps scheduled pictures and asks before sending if an attachment is missing.
+- Preview a running site or local page beside its conversation. Follow links, go back and forward, reload, change width or zoom and put console errors in a draft. Saved pages and their loaded files reload in place.
+- Press Ctrl+Shift+P to point at a page element or a spot in a picture. Drag to mark an area. Hold Shift to add more references to the same message.
+- Drag the panel across the stage or fill and restore it. When space is tight, the selected conversation stays beside it until less than 320 pixels remain.
+- Use Ctrl+K to reopen the windows just closed as a group. Rest on a session to read its full title. File changes identify non-text files.
+
+- Press Ctrl+J to see what the selected session made, review changes and send line notes, browse files or check its plan and background work.
+- F6 visits the next session that waits for an answer.
+- Use the magnifying glass or Ctrl+K to find sessions, files, commands, settings and plans. Type task followed by a title to add it to My Day. Type jobs: for background work or bulk for window commands.
+- Fold plan usage to give sessions more room. Rest the pointer on a session for a preview. New session shows the branch, uncommitted changes and room on the plan.
+- Press F8 to keep only the selected window and its message box, hide everything, then show everything again. Harbor remembers the last mode. A separate preference leaves Harbor out of screen shares and screenshots.
+- Ctrl+F finds text in loaded messages. A line marks the first new message when you return. Quote adds a reply to your draft.
+- Schedule a message for a time or one minute after a plan reset. Edit it or take it back while it waits. Harbor asks before sending a message that came due while it was closed or asleep, or more than ten minutes ago.
+- Read a proposed plan in the conversation and open the terminal to answer it. F1 lists shortcuts first.
+- The side panel keeps the selected window in view. It opens pages with their local pictures and styles, reads PowerShell logs and shows long lists, text and changes in pages. Open file in a review goes to the selected text line.
+- Thinking and steps fold into one line on desktop and phone. Long runs keep their totals and leave room for prompts and replies. Open the line to read the details. Scroll up to read earlier messages, jump back to the latest reply or copy a whole reply.
+- Ask a running Claude session a separate question with Ctrl+semicolon. Edit or move waiting messages, take back eligible messages and expand a message from another session in place.
+
+The next part, up to the new settings, is mostly Ryan Humphries's work (rhumphries09),
+landed from his pull requests.
+
+- Live sessions with no history yet show their real age in the rail instead of
+  "just now", and a Claude session the daemon starts is linked to its transcript.
+- Plan usage is asked for once at a time, backs off while a plan's reading is
+  failing, and is asked less often while Harbor's window is hidden.
+- A "needs you" that arrives right after a finish is no longer lost, and
+  notifications arrive in order.
+- Pressing Execute twice in the Orch view starts one orchestrator, and both Orch
+  starts work on Windows.
+- The update chip reads how each CLI was installed (npm, Homebrew, Claude's own
+  installer) and updates it the same way. It runs nothing for an install it does
+  not recognise and says how to update that one.
+- Sleep works on macOS: an idle session is put to sleep and wakes on the next
+  message. An optional cap on live sessions is in `docs/CONFIGURATION.md`.
+- `setup/macos/install.sh` builds and installs Harbor.app on a Mac with one
+  command.
+- Transcript readers skip the copies of its API requests that Claude Code 2.1.300
+  stores, and Files no longer lists paths that only its system prompt mentions.
+- The Now card of the control center lists every session that waits for you,
+  wherever it runs. Open it to see each question, answer the simple ones with one
+  press, or go to the window. A Claude session in a terminal outside Harbor shows whether it
+  works, is ready or waits for an answer.
+- With many windows open, a window that waits for an answer keeps its state, model,
+  plan and context in the header and shows its question; and the header of a working
+  session no longer runs past its edge.
+- "Send now" hurries a message that waits in Claude's queue (desktop).
+- A machine-made session can be kept in the rail with "Show in rail" (desktop).
+- An Edit row counts and previews the change Claude Code really applied.
+- A resumed Claude session keeps the model and effort it was last running.
+- Links in a conversation are links everywhere, in a color that can be read. Before,
+  only lists drew them, in a dark blue; paragraphs, headings, tables and bold text
+  showed the markdown.
+- Saving a note, a task, a board, a setting or a pin no longer fails when another program
+  is reading the file at that moment, and never undoes what that program saved.
+- Copy resume command gives a Codex or Gemini session its own command. Cursor has none.
+- Code such as `arr[0](x)` is no longer drawn as a link, and links in lists keep the
+  brackets in their address.
+- A Cursor chat whose folder name ends in punctuation is found again.
+- The command bar's old model menu is gone. The model chip opens the settings.
+- Setup no longer takes one folder in two spellings for two plans.
+
+Phone:
+
+- The phone server answers right after a restart, while it still reads the session list.
+- After a launch the phone opens the chat that was started. An answer that did not land
+  keeps the card and the words you typed.
+- Gemini and Cursor windows have their own cards and commands, and the list shows a
+  Gemini session's context.
+
+Claude Code:
+
+- A model change is confirmed on versions that draw key hints under the question.
+- A question that waits because the prompt holds unsent text has a card that says so.
+- A long prompt with lines out of view is still read as your draft, so nothing is typed
+  behind it.
+- The context meter stays right on versions that measure their own percentage against the
+  auto-compact window.
+
+Gemini:
+
+- The context meter counts the latest request instead of the totals.
+
+Codex:
+
+- Messages reach a Codex window again: Codex 0.177.3 draws lines around its message
+  box, and Harbor read them as text already waiting there. The first message sent
+  from the phone to a new Codex session goes through too.
+- A Codex window answers approvals and questions in the window, on the desktop and
+  the phone, with the whole request shown. An answer only goes to the request it was
+  made for, and one that Codex cut short has to be read in the terminal first.
+- A Codex window shows its edits, its questions, the pictures you attached, how a
+  task ended and why a command failed.
+- A resumed Codex session keeps the permissions it ran with. It used to come back
+  with full access. A new one can start with less than full access, live web search
+  and extra folders. Apply on a closed Codex session reopens it with what changed;
+  the folders it was given stay open to it.
+- A Codex window offers Codex's own commands and skills. A second Codex plan's
+  sessions are followed under its own home, and its idle panes can now sleep.
+- Codex sessions in Files, archived Codex chats when searched for, and previews of
+  Codex, Cursor and Gemini sessions.
+- Agents that a Codex session starts are listed under it, and the Team chart and the
+  Orch view say when one failed or was stopped, and why.
+- Setup names the account of each Codex home and takes any number of them.
+- Apply with new settings, or two starts at once, open the session once and with what was
+  chosen. Settings that cannot be read start nothing.
+- A failed Codex task no longer shows an older answer as its own.
+- An open window follows a Codex chat that is archived or restored.
+- Harbor reads the screens of Codex up to 0.180.0. For Claude Code, the dialogs were
+  checked on 2.1.346, and the model question, the message queue, long prompts and
+  questions over unsent text on 2.1.358.
+
+New settings, all off until you turn them on (Preferences in the app menu):
+
+- Desktop notifications when a session finishes or needs you, Gemini windows included,
+  with a bell to mute a window.
+- A task checklist and an "Edited N files" card for each turn.
+- Start Claude, or new Codex sessions, in auto mode; resume a Claude session in the
+  mode it was left in; always ask for prompt suggestions; the Reading theme; a usage
+  debug log.
+- In `config.json` only: `control` lets another program on this computer open Claude
+  sessions here, and type into open ones (`docs/CONFIGURATION.md`).
+
+Good to know after updating: the first look at Files and at the Team chart takes a
+little longer once, because their indexes are read again.
+
+## 0.2.0 (2026-11-27)
+
+Gemini joins Claude Code, Codex and Cursor as Harbor's fourth provider.
+Windows, macOS and Linux installers are attached to the GitHub release, built by
+`.github/workflows/build.yml` from the `v0.2.0` tag.
+
+- Gemini is Harbor's fourth provider, beside Claude Code, Codex and Cursor, through
+  Google's Antigravity CLI (`agy`). New session has a Gemini tab with its own
+  models and effort levels; a Gemini session opens in a conversation window with
+  the Gemini mark on its model chip and its rail row, takes messages from the
+  command bar, resumes, and sleeps and wakes like the others. Harbor reads
+  Antigravity's own records for the conversation and a status line for whether it
+  is idle, working or waiting for an approval. The first session in a profile
+  that never ran Antigravity shows Google's two first-run pages (a colour
+  scheme, then the terms and the data-sharing choice) as a card in the window;
+  you make each choice, and Harbor never makes it for you. The setup wizard and
+  the phone know Gemini too. Antigravity is installed and updated by hand;
+  Harbor's update chip leaves it alone.
+- The plans menu shows Gemini beside Claude, Codex and Cursor: the 5-hour and
+  weekly windows of Antigravity's Gemini quota, read from the CLI itself with no
+  model turn. Cursor's row now shows its two pools separately (Auto and Composer,
+  and the named frontier models), so a spent frontier pool no longer hides behind
+  a low blended figure.
+- The Orch view's Team chart shows every running agent as a card: who launched
+  whom, its model, effort and plan, and its sub-workers under the agent that
+  started them.
+- Rename a session from the pencil on its rail row or window header, or Rename
+  in the row's right-click menu. The name is Harbor's own and shows on the rail,
+  window headers, notifications and the phone; it is never typed into the
+  session, and clearing it brings the automatic title back.
+- The rail has one launch button: "+" and a plan letter starts the plan you
+  picked last, and its arrow opens a picker listing every Claude plan with its
+  5-hour and weekly usage, then the other providers.
+- A note or task edited on the phone can no longer overwrite newer text. An edit
+  carries the text it started from and merges with changes made meanwhile; an
+  edit that cannot merge is kept as a "(conflicting copy)" beside the original.
+- A Gemini window no longer refuses messages after Antigravity asks "How's the
+  CLI experience so far?". That survey takes the place of the message box until
+  it is answered, so every send failed with "Gemini is not showing its prompt
+  box". Harbor now starts Gemini sessions with the survey switched off, and a
+  send that finds one already open skips it first.
+- A message sent to a Gemini window while Gemini is still working no longer
+  ends in "could not confirm the message reached the session". Antigravity
+  holds such a message and sends it when the current turn ends, together with
+  anything else sent meanwhile, so Harbor now checks Antigravity's own record
+  of what it took, and the status says the message is queued.
+- A Gemini window no longer shows a made-up question while Gemini works. A
+  numbered list in Gemini's reply was read as a question, so the window said
+  "needs your answer" and offered the list items as answers, under the label
+  "Claude is asking". Questions now come only from Gemini's own dialogs, and
+  the card names the provider that is asking. This also holds while Gemini runs
+  background agents or commands, which it lists under its message box; Harbor
+  used to lose track of the box then, and messages sent to the window in that
+  state could not find it either.
+- A Gemini session started on an Orchestrator model keeps that name on its
+  window. The orchestrator runs its own steps on other Gemini models, and the
+  window showed whichever one ran last (an "Orchestrator (Neon)" session read
+  "Gemini 4 Hydrogen"). Resuming such a session reopened it on that last model
+  too; it now reopens on the Orchestrator.
+- A Harbor built from this repository starts again: since the session-rename
+  change it stopped at launch with "resolveConfigFile is not defined".
+- Copy and paste keep their formatting. Pasting from Teams, Outlook, Word,
+  Google Docs, a web page or another Harbor window brings real bullets,
+  nesting, numbering, bold, italics, links, headings and quotes into the
+  message box; plain text and spreadsheet tables paste exactly as before.
+  Copying from a conversation window or the message box gives Teams, Outlook
+  and Word clean formatting (bullets, bold, tables with borders, a blank line
+  between paragraphs) instead of white-on-black text, and plain-text targets
+  get real "- " bullets and tab-separated table rows.
+- A message copied out of Teams no longer reports "could not confirm the
+  message reached the session". Claude Code now removes invisible characters
+  (zero-width spaces and similar) from what it receives, so Harbor removes
+  them before sending, and a message holding a direction mark is no longer
+  left unsent in Claude's box waiting for a second Enter.
+- Conversation windows stay where you left them. A window at its latest
+  message keeps following new replies through windows opening and closing,
+  rearranging, full-stage toggles and minimizing; a window you scrolled up
+  holds your place until you scroll back down or send it a message. A
+  rearrange no longer sends untouched windows to the top of their chat.
+- The mouse wheel scrolls the active conversation from anywhere on the stage,
+  including the message box, and PageUp/PageDown scroll it a page while you
+  type.
+- Every prompt and reply shows the time it was written, in your own time
+  zone; hover it for the full date.
+- Harbor Mobile gets the same: each chat keeps your place (a fling, a new
+  reply or the keyboard never moves it), each session remembers where you
+  were, and every prompt and reply shows its time.
+
+- Harbor has a new look on desktop and phone: a dark coastal night scene behind
+  the windows (solid panes in the Schibsted Grotesk typeface on desktop, glass
+  panels in Inter on the phone), plan usage shown as bars, and a roomier
+  message box with its buttons on the right. Everything works the way it did,
+  the glass is drawn without a live blur so it costs no more graphics power
+  than before, and the whiteboard is now a dark canvas.
+- Alt+Enter makes the selected session window fill the stage, and pressing it
+  again puts the window back. F11 still takes the whole app full screen.
+- A session that is waiting for its own background work (a long command, a
+  Monitor, a background agent) is no longer put to sleep for being idle. Harbor
+  used to end any session that sat at its prompt for an hour with little CPU,
+  which killed the work it was waiting on. A launch with no completion notice
+  now keeps the session up for as long as the work runs, up to 9 hours
+  (`HARBOR_SESSIOND_DORMANT_BACKGROUND_MAX_MS`).
+- The phone app lists Codex sessions from every Codex home, not only the default
+  one. A session in a second or third Codex home used to appear on the phone as a
+  nameless "Live session" while it ran and not at all once it stopped, with no
+  conversation to open. The phone server needs a restart to pick this up.
+
+## 0.1.0 (2026-10-12)
+
+The first packaged release. Windows, macOS and Linux installers are attached to
+the GitHub release, built by `.github/workflows/build.yml` from the `v0.1.0` tag.
+They are not code-signed, so the OS warns before running them; the release page
+says how to get past that. The Windows installer was unpacked and launched in an
+isolated profile before release (it opened, started its own session daemon and
+rendered every view, `app/scripts/drive-release-win.js`); the macOS and Linux
+installers were built by CI and have not been launched on real hardware.
+
+Changes since the notes below were written:
+
+- Typing stays responsive with a large session history. The rail used to resend
+  every session ever recorded about once a second; it now sends only what
+  changed (about 5.9 MB a second down to about 1 KB in a measured case).
+- Sessions that tools start on their own (codex reviews and exec runs, headless
+  Claude workers, orchestration batches) live in the Orch view instead of the
+  rail. A helper resumed into a live window still behaves like a normal session.
+- The phone app reconnects at once when you come back to it, keeps the last
+  session list on screen while it does, and its header shows the session's
+  context use, whether it is working or waiting, and its model.
+- On Windows each Harbor session's processes are held to 32 GB of committed
+  memory apiece (a Job Object limit, configurable), so one runaway test cannot
+  exhaust the machine.
+- Orchestration shows what could start: a pending batch reads "ready, not
+  started" or names what it waits on, batches are grouped Running, Error, Not
+  started and Done with a colored dot, and the ETA schedules the dependency graph
+  at the run's real width instead of assuming one batch at a time. The shipped
+  `/orchestrate` commands plan runs for parallel execution.
+
+From the earlier unreleased notes:
+
+- A message whose Enter Claude swallowed is submitted instead of left in the
+  composer (2026-09-23). A busy Claude CLI can read the typed text and the Enter
+  in one read and take the Enter as text, which stranded the message and showed
+  "could not confirm the message reached the session". Harbor now watches the
+  composer after Enter and presses it again, at most twice, only while the box
+  still ends with the message it just sent.
+- A pasted message shows as the words that were pasted (2026-09-20). Claude Code
+  2.1.27x wraps a large paste in `<pasted_content id="...">` tags in the transcript,
+  and the conversation window was showing the tags.
+- Typing in a note or a task no longer flashes the "Unsaved changes" banner on every
+  key (2026-09-20). The banner now appears only when a save was refused or an edit
+  has stayed unsaved for four seconds after the last change.
+- Provider model menus refresh when installed CLI versions change (2026-09-20),
+  including updates installed outside Harbor. Codex works without a configured
+  profile and offers reasoning levels per model; Cursor discovers its model
+  list from the CLI. Open configuration menus refetch after discovery.
+- The CLI update chip reconciles installed versions from disk before its first
+  response and on throttled state reads or window focus. External installs get
+  honest history, and installing an already-present version is a no-op.
+- The phone new-session sheet keeps long folder paths within its width
+  (2026-09-20). An isolated 390px browser drive verifies discovered models,
+  per-model effort submission, the empty-home fallback and Cursor picker reachability.
+- Harbor no longer spends the display GPU on decoration. The background glow
+  and every frosted-glass blur are gone from the desktop and phone clients, and
+  nothing in either client animates in a loop: status is shown by colour and
+  shape, and the terminal cursor does not blink. One looping animation makes
+  Chromium redraw the whole window at the display's refresh rate for as long as
+  it runs. Two diagnostics that woke the app at that rate for a test harness
+  are off outside that harness. Measured on a 240 Hz laptop panel driven by an
+  integrated GPU, Harbor focused: about 70% of that GPU with the glow, about
+  10% with the glow gone and the animations throttled, and under 2% with
+  nothing looping (0.0 to 0.2% idle, 0.1 to 1.7% with a session working).
+- Claude question forms receive structured `AskUserQuestion` input through a
+  hook, with the terminal answer card retained for sessions without it.
+- The rich composer supports nested lists, links and quotes, file chips and
+  image attachments. Voice dictation and live voice use an optional OpenAI key.
+- Notes has groups and topics, and its shared document model now ships with the
+  desktop and phone callers. Phone Notes still does not display groups.
+- Board offers shapes, stickies, connectors, frames, templates and a CLI.
+  Tasks includes Assign to Claude.
+- The title bar offers commit/memory information and provider CLI update notices.
+  Codex model and reasoning choices use the launch home's cache.
+- Session infrastructure includes daemon supervision and keeper-preserving
+  handover, Windows Job Objects, dormancy and local crash capture.
+- Screenshot tooling uses hidden windows on Windows and retains the Linux Xvfb
+  path. The public visual set uses one synthetic corpus.
+- Windows development, mobile test and setup-drive wrappers no longer depend
+  on directly spawning a command shim or a missing Xvfb executable.
+- Setup, configuration and packaging instructions now distinguish current
+  behavior from the retired backend. The Node floor is 22.12.0.
+- Both bundled font families include their upstream OFL notices. The Claude
+  SVG's exact provenance remains unresolved.
+
+Known limits and deferred fixes are in [the backlog](docs/BACKLOG.md).

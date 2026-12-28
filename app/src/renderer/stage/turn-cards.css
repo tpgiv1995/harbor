@@ -1,0 +1,120 @@
+/* The opt-in per-turn cards: the task checklist (TaskCard.jsx, desktop and
+   phone) and "Edited N files" (EditsCard.jsx, desktop). They take the frame of
+   the tool-action rows they stand among. Nothing here animates: "in progress"
+   is an arc while the turn runs and a plain ring once it ended. */
+.conv-tasks,
+.conv-edits {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(10, 13, 20, 0.4);
+  overflow: hidden;
+}
+
+.conv-tasks { padding: 8px 12px; }
+
+.conv-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 3px 0;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--tx);
+}
+
+.conv-task-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.conv-task.completed .conv-task-text { color: var(--sub); }
+.conv-task.in_progress .conv-task-text { font-weight: 600; }
+
+.conv-task-icon {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.conv-task-icon.todo circle { stroke: var(--fnt); stroke-dasharray: 2.4 2.3; }
+.conv-task-icon.doing .track { stroke: var(--sub); }
+.conv-task-icon.doing.live .track { stroke: rgb(var(--ac-rgb) / 28%); }
+.conv-task-icon.doing .arc { stroke: var(--ac2); }
+.conv-task-icon.done circle { fill: rgba(255, 255, 255, 0.16); }
+.conv-task-icon.done path { stroke: var(--tx); }
+
+.conv-edits-head,
+.conv-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 12px;
+}
+
+.conv-edits-head { font-size: 12.5px; font-weight: 600; color: var(--tx); }
+
+.conv-edit-row {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: var(--tx);
+  text-align: left;
+}
+
+button.conv-edit-row { cursor: pointer; }
+button.conv-edit-row:hover { background: rgba(255, 255, 255, 0.04); }
+button.conv-edit-row:focus-visible,
+.conv-edits-more:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+
+.conv-edit-badge {
+  flex: 0 0 34px;
+  font: 600 10px var(--font-ui);
+  color: var(--sub);
+}
+
+.conv-edit-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px var(--font-mono);
+}
+
+.conv-edit-counts {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  font: 600 11px var(--font-ui); font-variant-numeric: tabular-nums;
+}
+
+.conv-edit-add { color: var(--live); }
+.conv-edit-del { color: var(--err); }
+
+.conv-edit-hunk + .conv-edit-hunk {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.conv-edits-more {
+  padding: 7px 12px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: transparent;
+  color: var(--sub);
+  font: 500 12px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-edits-more:hover { background: rgba(255, 255, 255, 0.04); color: var(--tx); }

@@ -1,0 +1,467 @@
+/* The composer never owns the home-indicator inset (2026-10-21). It did, from
+   before the bottom tabs existed, and after they arrived (2026-08-31) the inset
+   was paid twice: 34px of dead band under the box at rest. The tabs below it
+   carry the inset; while typing they step aside and the keyboard covers the
+   home bar, so the composer sits flush on the keyboard. */
+.composer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--app-h, 100dvh) * .4);
+  overflow: hidden;
+  width: 100%;
+  /* No pane of its own: the text box is the pane. Anything above it (queued
+     message, status line, tools tray) is a solid inset of its own, 8px apart. */
+  gap: var(--pane-gap);
+  padding: 0;
+  background: transparent;
+  color: var(--tx);
+}
+
+.composer.is-focused {
+  z-index: 25;
+}
+
+
+.composer-extras { min-height: 0; overflow-y: auto; }
+.composer-extras:not(:empty) {
+  flex: 0 1 auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--frame-line);
+  border-radius: 16px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+}
+.composer-extras > :last-child { margin-bottom: 0; }
+
+/* THE CARD (2026-10-31: follow best practice and good examples online rather
+   than inventing it, Claude's phone app among them).
+   One rounded surface holds the whole composer, the way Claude and ChatGPT on the
+   phone and Vercel AI Elements' PromptInput (header / body / footer) do it:
+     chips      attachments, only while there are any
+     field      the text box at the card's FULL width, generous left padding
+     bar        tools toggle left, Stop / Send right, 12px in from the edges
+   Every button in the bar is the same size (--cmp-btn) on one centre line. The
+   card is the text box of the Lighthouse glass: a near-solid dark well with the
+   hybrid silver rim at its corners (its own border is transparent, or the two
+   would add up); while the box has focus the rim steps aside and the border
+   takes the accent, and the slash colour while a command is typed. */
+.composer-card {
+  --cmp-btn: 40px;
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: #04050aeb;
+  box-shadow: var(--pane-shadow);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.composer-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 1;
+  padding: 1px;
+  border-radius: 20px;
+  background: var(--rim-light);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.composer-card:focus-within {
+  border-color: #8db2ffb3;
+}
+
+.composer-card:focus-within::after,
+.composer-card.slash-valid::after,
+.composer-card.slash-invalid::after {
+  opacity: 0;
+}
+
+.composer-bar {
+  /* Above the text box (z-index 2 in slash.css) so the 2px a button's tap area
+     reaches past its circle land on the button, not on the box beside it. */
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* Send is the rightmost button and Stop, when there is one, the one just left of
+   it, so nothing changes place when a draft appears or goes. */
+.composer-actions {
+  display: flex;
+  align-items: center;
+  /* Stop is the one action with no undo: 16px between the circles keeps 12px
+     between the two 44px tap areas, so a second tap on a busy Send cannot land
+     on it. */
+  gap: var(--space-4);
+  margin-left: auto;
+}
+
+.composer-attach {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  min-width: var(--touch-min);
+  height: var(--touch-min);
+  border-radius: 13px;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.composer-attach:focus-within {
+  background: #ffffff14;
+}
+.composer-attach:focus-visible {
+  outline: 2px solid var(--ac2);
+  outline-offset: 2px;
+}
+
+.composer-attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+}
+
+.composer-attach svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* The attachment chips' strip, the card's header: drawn only while there are
+   attachments, inside the card, 12px from its top and side edges. */
+.composer-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.attach-chips {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+}
+
+.attach-chip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  max-width: 230px;
+  min-height: var(--touch-min);
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+  overflow: hidden;
+}
+
+.attach-chip img {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  object-fit: cover;
+}
+
+.attach-chip > span {
+  min-width: 0;
+  padding: 0 9px;
+  overflow: hidden;
+  color: var(--sub);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-chip button {
+  flex: 0 0 auto;
+  width: var(--touch-min);
+  min-width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: 22px;
+}
+
+/* One row to START, then it grows with what is typed. Reserving a two-line 52px
+   box plus a separate 34px interrupt bar plus the nav underneath was ~190px, a
+   fifth of the screen, spent on chrome before any conversation.
+   The growing half lives in Composer.jsx (a measured effect, because Safari has
+   no `field-sizing: content`). This comment claimed it for a long time while
+   nothing implemented it, so a long message showed one line and scrolled inside
+   itself. max-height here and the cap there must stay in agreement. */
+/* The box is a plain-text editable element, not a textarea (2026-11-01, see
+   plain-text.cjs): pre-wrap keeps typed line breaks and spaces exactly as a
+   textarea did, and it scrolls inside itself past the cap. */
+.composer-input {
+  display: block;
+  min-width: 0;
+  min-height: var(--touch-min);
+  max-height: min(150px, calc(var(--app-h, 100dvh) * .4));
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+  /* 24px in from the card's edge, like Claude's: the card is the surface, so the
+     box itself paints nothing and the focus ring is the card's border. */
+  padding: 14px var(--space-6) 10px;
+  border: 0 !important;
+  border-radius: 0;
+  outline: 0 !important;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  /* 16px exactly: iOS Safari zooms the whole page on focus below this. */
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+/* THE TEXT YOU TYPE MUST BE VISIBLE (live-caught 2026-08-07).
+ *
+ * This rule made the text box `color: transparent` the moment it held any text
+ * at all, so typing on the phone showed nothing but a caret. It is half of a
+ * highlight-overlay pattern: the real field goes transparent and a mirror
+ * element behind it paints the same text with the slash token coloured. THERE
+ * IS NO MIRROR in this client, and there never was. The desktop composer
+ * deliberately deleted its mirror layer, and the rule arrived here in the
+ * sprint that added slash colouring without the layer it depends on.
+ *
+ * Slash validity already had its own signal and still does: the coloured left
+ * bar in slash/slash.css. Nothing is added here, because a second rule for the
+ * same state is the "third copy of a signal" this project keeps deleting, and
+ * mine would have silently overridden the designed one by load order. Do not
+ * reintroduce a transparent field without the element that draws the text.
+ */
+
+.composer-format-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.composer-format-btn {
+  flex: 0 0 auto;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 11px;
+  background: var(--frame);
+  color: var(--tx);
+  font-weight: 600;
+}
+
+/* The placeholder a textarea drew for itself. Absolutely placed so the caret
+   sits at the start of the empty box, not after the hint text. */
+.composer-input[data-empty]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: var(--space-6);
+  right: var(--space-6);
+  top: 14px;
+  color: var(--fnt);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-input[contenteditable="false"] {
+  cursor: default;
+  opacity: .6;
+}
+
+/* Focus (touch or keyboard) shows as the card's border, .composer-card:focus-within. */
+
+.composer-queue-item button {
+  min-height: var(--touch-min);
+  border: 1px solid var(--ln2);
+  border-radius: 11px;
+  background: #ffffff12;
+  color: var(--tx);
+  font-weight: 600;
+}
+
+/* THE TOOLBAR'S BUTTONS (2026-10-31). All of them are one circle, --cmp-btn, on one
+   centre line, and each is a 44px target: the extra 2px a side is an inset pseudo
+   element, and the gap between neighbours keeps two tap areas from
+   overlapping (Stop and Send keep 12px between theirs). Same family as Claude's phone composer:
+     plus   a subtle filled square (radius 13), light icon
+     stop   the same subtle square with a solid square glyph in the text colour
+     send   the one accent button (--btn), a white arrow; muted until there is a draft */
+.composer-plus,
+.composer-stop,
+.composer-send {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--cmp-btn);
+  min-width: var(--cmp-btn);
+  height: var(--cmp-btn);
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  cursor: pointer;
+}
+
+.composer-plus::before,
+.composer-stop::before,
+.composer-send::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+}
+
+.composer-plus:focus-visible,
+.composer-stop:focus-visible,
+.composer-send:focus-visible {
+  outline: 2px solid var(--ac2);
+  outline-offset: 2px;
+}
+
+.composer-plus,
+.composer-stop {
+  background: #ffffff14;
+  color: var(--tx);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.composer-plus:active,
+.composer-stop:active {
+  background: #ffffff24;
+}
+
+.composer-plus svg { width: 18px; height: 18px; }
+
+/* Open stays a plus, never an x: next to an attachment chip an x reads as
+   "remove the image" (2026-10-06). The highlight says the tray is open. */
+.composer-plus.on {
+  background: #437ffe33;
+  color: var(--ac2);
+}
+
+.composer-stop-glyph {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.composer-send {
+  background: var(--btn);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim);
+  color: var(--on-ac);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.composer-send:active {
+  background: var(--btn-hover);
+}
+
+.composer-send svg {
+  width: 20px;
+  height: 20px;
+}
+
+.composer-send-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--on-ac);
+  border-radius: 50%;
+}
+
+.composer button:disabled {
+  opacity: 0.4;
+}
+
+/* Nothing to send: the same circle, dimmed, so Send never changes place or size. */
+.composer-send:disabled {
+  background: #2563ff38;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+  color: #f6f7ff80;
+  opacity: 1;
+}
+
+
+.composer-queue {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.composer-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.composer-queue-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-queue-item button {
+  flex: 0 0 auto;
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+}
+
+.composer-status {
+  margin: 0 0 var(--space-2);
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.composer-status.error {
+  color: var(--err-text);
+}
+
+.composer-status.waiting {
+  color: var(--warn);
+  font-size: 12.5px;
+}
+
+/* ── Composer tools behind one plus ────────────────────────────────────────
+   Attach and formatting stay in this tray; dictation and live voice too. The
+   plus that opens it is the left button of the card's toolbar (above). */
+
+.composer-tools {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid var(--frame-line);
+  border-radius: 16px;
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+}
+
+.composer-tools > * { flex: 0 0 auto; }

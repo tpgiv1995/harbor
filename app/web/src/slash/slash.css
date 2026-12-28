@@ -1,0 +1,94 @@
+.composer-field {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* THE TEXT BOX PAINTS ITS OWN TEXT AND ITS OWN PILL. It used to be transparent
+ * over a `.slash-backdrop` mirror that re-rendered the draft and tinted the
+ * slash token. That mirror is gone (2026-08-07): with the field transparent the
+ * whole draft was invisible, and once the field was made readable the mirror's
+ * tinted token showed through MISALIGNED under the real text, and the pill it
+ * drew did not grow with a wrapped draft, so long text spilled out of the box.
+ * A metric-matched mirror can never stay aligned with the field it shadows,
+ * which is the same reason the desktop composer deleted its own. Slash validity
+ * is the coloured card border below; the palette still does the useful work. */
+.composer-field .composer-input {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+}
+
+/* Slash validity colours the card's border (2026-10-31). It was an inset bar down
+ * the text box's left edge: a coloured bar on one side, which a rounded card
+ * cannot hold cleanly and which this project does not draw. */
+.composer-card.slash-valid,
+.composer-card.slash-valid:focus-within {
+  border-color: rgb(111 211 157 / 0.75);
+}
+
+.composer-card.slash-invalid,
+.composer-card.slash-invalid:focus-within {
+  border-color: rgb(255 154 146 / 0.75);
+}
+
+.slash-token-ok {
+  color: var(--live);
+}
+
+.slash-token-bad {
+  color: var(--err-text);
+}
+
+.slash-palette {
+  position: fixed;
+  z-index: 40;
+  max-height: calc(var(--app-h, 100dvh) * 0.35);
+  overflow: auto;
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-radius: 18px;
+  background: var(--raised-solid);
+  box-shadow: var(--pane-shadow);
+}
+
+.slash-palette-row {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid #ffffff10;
+  background: transparent;
+  color: var(--tx);
+  text-align: left;
+}
+
+.slash-palette-row.active {
+  background: #ffffff1f;
+}
+
+.slash-palette-name {
+  font-weight: 600;
+}
+
+.slash-palette-src {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.slash-palette-desc {
+  grid-column: 1 / -1;
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.slash-palette-dismiss {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+}

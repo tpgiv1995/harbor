@@ -1,0 +1,3 @@
+.sp-cut { display: inline-flex; user-select: all; vertical-align: bottom; white-space: pre; min-width: 0; max-width: 100%; }
+.sp-cut > span:first-child { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.sp-cut > span:last-child { flex: none; max-width: 64%; overflow: hidden; display: flex; justify-content: flex-end; }

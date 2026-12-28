@@ -1,0 +1,68 @@
+/* Ctrl+K (Jump.jsx): one panel near the top over the dimmed app, one tone, rows
+   without boxes. Nothing animates. */
+.jp-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 14000; /* over the file viewer (13000): it opens from anywhere */
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 11vh 16px 16px;
+  background: var(--surface-1);
+  -webkit-app-region: no-drag; /* or a click over the title bar drags the window */
+}
+
+.jp-panel {
+  container: jp / inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: min(580px, 78vh);
+  overflow: hidden;
+  border: 1px solid var(--ln2);
+  border-radius: 14px;
+  background: var(--glass-2);
+  color: var(--tx);
+  font-family: var(--font-ui);
+  text-align: left;
+}
+
+.jp-svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.jp-field { display: flex; flex: none; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--ln); color: var(--sub); }
+.jp-panel .jp-input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: none; background: transparent; box-shadow: none; color: var(--tx); font: 450 15px/1.4 var(--font-ui); text-overflow: ellipsis; }
+.jp-input::placeholder { color: var(--sub); }
+
+.jp-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 0 6px; scroll-padding-block: 6px; }
+.jp-group:last-child { padding-bottom: 6px; }
+.jp-head { display: flex; justify-content: space-between; gap: 12px; padding: 12px 10px 4px; color: var(--sub); font-size: 12px; font-weight: 600; line-height: 1.3; }
+.jp-count { font-weight: 450; }
+
+.jp-row { display: flex; align-items: center; gap: 10px; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.jp-row[aria-selected="true"] { background: var(--surface-3); }
+.jp-icon { display: grid; flex: none; place-items: center; color: var(--sub); }
+.jp-icon.is-needs { color: var(--warn); }
+.jp-icon.is-working { color: var(--ac); }
+.jp-icon.is-done { color: var(--live); }
+.jp-icon.is-idle { color: var(--sub); }
+.jp-track { opacity: 0.25; }
+.jp-text { display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; line-height: 1.4; }
+/* The title takes what it needs; the detail has what is left, never under 72px. */
+.jp-title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 450; text-overflow: ellipsis; }
+.jp-title b { font-weight: 650; }
+.jp-detail { flex: 1 1 0; min-width: 72px; overflow: hidden; color: var(--sub); font-size: 12px; text-overflow: ellipsis; }
+.jp-right { flex: none; color: var(--sub); font-size: 12px; }
+
+.jp-empty { padding: 20px 16px 22px; }
+.jp-empty-title { margin: 0 0 4px; font-size: 13.5px; font-weight: 650; }
+.jp-empty-body { max-width: 62ch; margin: 0; color: var(--sub); font-size: 12.5px; line-height: 1.5; text-wrap: pretty; }
+.jp-note { flex: none; margin: 0; padding: 14px 16px; color: var(--sub); font-size: 12px; line-height: 1.45; }
+.jp-empty + .jp-note { margin-top: -12px; padding-top: 0; }
+.jp-foot { flex: none; margin: 0; padding: 9px 16px; border-top: 1px solid var(--ln); color: var(--sub); font-size: 12px; line-height: 1.45; text-wrap: balance; }
+
+@container jp (max-width: 440px) {
+  .jp-field { padding: 0 12px; }
+  .jp-row { gap: 8px; padding: 0 8px; }
+  .jp-head { padding-inline: 8px; }
+}

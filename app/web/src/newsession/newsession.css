@@ -1,0 +1,421 @@
+.newsession-sheet {
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  left: var(--app-offset-left, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100dvh);
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: #03040999;
+  padding:
+    var(--safe-top)
+    var(--safe-right)
+    var(--safe-bottom)
+    var(--safe-left);
+}
+
+.newsession-panel {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 430px;
+  margin: 0 auto;
+  background: var(--raised);
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.newsession-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--ln);
+}
+
+.newsession-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.newsession-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff12;
+  color: var(--sub);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.newsession-error {
+  flex: 0 0 auto;
+  margin: 8px 16px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgb(242 117 109 / 12%);
+  color: var(--err);
+  font-size: 14px;
+}
+
+.newsession-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 8px;
+}
+
+.newsession-field {
+  /* 2026-09-20: fieldset's min-content floor let long folder paths and model
+     names widen the scrolling body beyond a 390px phone. Let it shrink. */
+  min-width: 0;
+  margin: 0 0 16px;
+  border: 0;
+  padding: 0;
+}
+
+.newsession-field legend {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+/* Same shape as the session browser's search. 16px text, because iOS Safari
+   zooms the whole page into any focused input smaller than that. */
+.newsession-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.newsession-search > svg {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--fnt);
+  pointer-events: none;
+}
+
+.newsession-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 44px 9px 36px;
+  border: 1px solid var(--ln);
+  border-radius: 13px;
+  background: var(--well);
+  color: var(--tx);
+  font-size: 16px;
+  outline: none;
+}
+
+.newsession-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.newsession-search input:focus {
+  border-color: rgb(141 178 255 / 0.7);
+}
+
+.newsession-search-clear {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+
+.newsession-search-clear svg { width: 16px; height: 16px; }
+
+.newsession-folder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.newsession-group-row {
+  display: flex;
+  gap: 6px;
+}
+
+.newsession-group-row > .newsession-folder {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.newsession-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid var(--ln);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--tx);
+  text-align: left;
+  cursor: pointer;
+}
+
+.newsession-folder.on {
+  border-color: rgb(141 178 255 / 0.65);
+  background: #437ffe26;
+}
+
+/* A parent no session ever ran in: it only opens its folders. */
+.newsession-folder-heading {
+  position: relative;
+  padding-right: 40px;
+  background: transparent;
+  border-style: dashed;
+}
+
+.newsession-folder-heading .newsession-chevron {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  margin-top: -7px;
+}
+
+.newsession-group-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 56px;
+  padding: 0 10px;
+  border: 1px solid var(--ln);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.newsession-group-toggle[aria-expanded="true"] {
+  color: var(--tx);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* The selection is inside this closed group. */
+.newsession-group-toggle.holds,
+.newsession-folder-heading.holds {
+  border-color: rgb(var(--ac-rgb) / 0.65);
+  color: var(--ac2);
+}
+
+.newsession-chevron {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+.newsession-subfolders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 2px 14px;
+  padding-left: 10px;
+}
+
+.newsession-folder.sub {
+  min-height: 48px;
+  padding: 8px 12px;
+}
+
+.newsession-folder.sub .newsession-folder-label {
+  font-size: 14px;
+}
+
+.newsession-folder-label {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.newsession-folder-path {
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.newsession-empty {
+  margin: 0;
+  color: var(--sub);
+  font-size: 14px;
+}
+
+.newsession-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--ln);
+  border-radius: 13px;
+  background: var(--well);
+  color: var(--tx);
+}
+
+.newsession-providers,
+.newsession-efforts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.newsession-provider,
+.newsession-effort {
+  min-height: var(--touch-min);
+  padding: 8px 14px;
+  border: 1px solid var(--ln);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--tx);
+  cursor: pointer;
+}
+
+.newsession-provider.on,
+.newsession-effort.on {
+  border-color: rgb(141 178 255 / 0.65);
+  background: #437ffe33;
+  color: var(--ac2);
+}
+
+.newsession-foot {
+  flex: 0 0 auto;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--ln);
+}
+
+.newsession-start {
+  width: 100%;
+  min-height: 48px;
+}
+
+/* A start that cannot start looks it (2026-10-21 review: full-strength blue
+   with no folder to start in). */
+.newsession-start:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fnt);
+  cursor: default;
+}
+
+/* Names the chosen folder, which may sit in a closed group or be filtered out
+   of view by the search. */
+.newsession-summary {
+  margin: 0 0 10px;
+  color: var(--sub);
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The chosen folder, when the sheet is opened from a chat's header button
+   (2026-10-31): the folder is already decided, so it is one card (the same card
+   as a picked folder in the list) with a Change button, and the list stays
+   folded until asked for. */
+.newsession-chosen {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid rgb(141 178 255 / 0.65);
+  border-radius: 12px;
+  background: #437ffe26;
+}
+
+.newsession-chosen + .newsession-search {
+  margin-top: 10px;
+}
+
+.newsession-chosen-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.newsession-chosen-change {
+  flex: 0 0 auto;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ac2);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.newsession-chosen-change:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Four provider tabs share one row on a phone (they used to wrap, three and one, once Gemini made four):
+   equal columns that fall back to wrapping only when the screen is too narrow for four. */
+.newsession-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 6px;
+}
+
+.newsession-providers .newsession-provider {
+  justify-content: center;
+  min-width: 0;
+  padding: 8px 6px;
+  gap: 5px;
+}
+
+/* The provider's mark beside its name on each tab (the same marks the desktop draws; Gemini's
+   was missing everywhere on the phone before 2026-11-23). Fixed box so a 24px-viewBox mark and
+   a 20px one sit at the same size. */
+.newsession-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.newsession-provider-mark {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: center / contain no-repeat;
+}
+
+/* The marks are the desktop's own svgs. They are CSS backgrounds, not script imports, so the unit tests that
+   bundle the sheet with a bare esbuild (no asset loader) keep working. A provider with no rule here draws no mark. */
+.newsession-provider-mark[data-provider="claude"] { background-image: url("../../../assets/logo-claude.svg"); }
+.newsession-provider-mark[data-provider="codex"] { background-image: url("../../../assets/logo-openai.svg"); }
+.newsession-provider-mark[data-provider="cursor"] { background-image: url("../../../assets/logo-cursor.svg"); }
+.newsession-provider-mark[data-provider="gemini"] { background-image: url("../../../assets/logo-gemini.svg"); }

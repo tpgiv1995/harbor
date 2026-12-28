@@ -1,0 +1,345 @@
+/* Bounded by the VISIBLE height, never vh (2026-10-21 review, P0): 68vh is
+   68% of the full layout viewport, 634px on this phone, so with the keyboard up
+   (552px visible) the card alone outgrew the screen and pushed the composer
+   under the keyboard. While the composer has focus the card gives up more room;
+   while the card's own field has focus it keeps it. Its option list scrolls. */
+.ask-card {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(var(--app-h, 100dvh) * 0.5);
+  margin: 0;
+  padding: 12px;
+  border: 1px solid rgb(242 179 79 / 45%);
+  border-radius: 18px;
+  background: #14110afa;
+  box-shadow: var(--frame-top);
+  /* The WHOLE card scrolls inside its cap, explanation and choices together:
+     with only the option list scrolling, a long explanation took the whole
+     cap and the list was left zero pixels tall, so no answer could be reached
+     (2026-10-21, second review: seven paragraphs, ten choices). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ask-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask-badge {
+  color: var(--warn);
+  font-size: 16px;
+}
+
+.ask-eyebrow {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn-text);
+}
+
+.ask-count {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--sub);
+  font-size: 11px;
+}
+
+/* 36px was under Apple's 44px floor on a control that dismisses a question
+   card, i.e. one a mis-tap loses. Caught by the SIZES layout gate the first
+   time it ran; the audit missed it because that fixture had no blocked
+   session, so the card never rendered. */
+.ask-dismiss {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--ln2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.ask-note {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ask-screen {
+  margin: 0;
+  padding: 10px;
+  max-height: calc(var(--app-h, 100dvh) * 0.3);
+  overflow: auto;
+  border: 1px solid var(--frame-line);
+  border-radius: 12px;
+  background: #050709e0;
+  color: var(--tx);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ask-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask-key {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--ln2);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--tx);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ask-key.primary {
+  border-color: transparent;
+  background: var(--btn);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim);
+  color: var(--on-ac);
+}
+
+.ask-key:disabled,
+.ask-dismiss:disabled {
+  opacity: 0.5;
+}
+
+.ask-q {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ask-q-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ask-q-block .ask-q {
+  font-size: 16px;
+}
+
+.ask-q-detail {
+  margin: 0;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.ask-err {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(242 117 109 / 16%);
+  color: var(--err-text);
+  font-size: 13px;
+}
+
+.ask-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ask-tab {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--sub);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ask-tab.cur,
+.ask-tab.done {
+  color: var(--tx);
+  background: #437ffe33;
+}
+
+.ask-tab.submit {
+  color: var(--live);
+  background: rgb(111 211 157 / 14%);
+}
+
+.ask-list {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ask-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ask-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--ln2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--tx);
+  text-align: left;
+}
+
+.ask-row-btn.cur {
+  border-color: rgb(141 178 255 / 60%);
+  background: #437ffe33;
+}
+
+.ask-row-btn.on {
+  border-color: rgb(111 211 157 / 55%);
+  background: rgb(111 211 157 / 12%);
+}
+
+.ask-row-btn.off {
+  opacity: 0.75;
+}
+
+.ask-row-btn:disabled {
+  opacity: 0.5;
+}
+
+.ask-num {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ask-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ask-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ask-rec {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(111 211 157 / 16%);
+  color: var(--live);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ask-desc {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.ask-desc.lead {
+  margin: 0 0 2px;
+  color: var(--tx);
+}
+
+.ask-go {
+  flex: 0 0 auto;
+  color: var(--fnt);
+  line-height: 18px;
+}
+/* With a description below it, the number and the arrow are level with the label's own line. */
+.ask-row-btn:has(.ask-desc) { align-items: flex-start; }
+.ask-row-btn:has(.ask-desc) .ask-num { margin-top: -2px; }
+
+.ask-note-btn {
+  align-self: flex-end;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--ln2);
+  border-radius: 999px;
+  background: none;
+  color: var(--sub);
+  font-size: 11px;
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ask-row.text.busy {
+  opacity: 0.6;
+}
+
+.ask-input {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--ln2);
+  border-radius: 11px;
+  background: var(--well);
+  color: var(--tx);
+  font-size: 15px;
+}
+
+.ask-send {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--btn);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim);
+  color: var(--on-ac);
+  font-size: 16px;
+}
+
+.ask-send:disabled {
+  opacity: 0.4;
+}
+
+.ask-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ln);
+}
+
+.ask-foot-note {
+  flex-basis: 100%;
+  color: var(--fnt);
+  font-size: 11px;
+}

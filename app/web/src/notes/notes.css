@@ -1,0 +1,307 @@
+/* Apple-Notes-inspired mobile Notes: a grouped, scannable list and a seamless
+   full-screen editor where the note is the surface, not a form. */
+
+.notes-mobile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--tx);
+  font-family: var(--font-ui);
+}
+.notes-mobile button,
+.notes-mobile input,
+.notes-mobile textarea { box-sizing: border-box; color: inherit; font: inherit; }
+
+/* --- list header --- */
+.notes-top { flex: 0 0 auto; padding: var(--space-4) var(--space-4) var(--space-2); }
+/* The app header already says Notes; a second 2rem "Notes" pushed the list down
+   (2026-10-21 review). The heading stays for screen readers only. */
+.notes-h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.notes-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border-radius: 13px;
+  background: var(--well);
+}
+.notes-lens { flex: none; color: var(--sub); }
+.notes-search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: 0; min-height: var(--touch-min); }
+.notes-search input::placeholder { color: var(--fnt); }
+
+/* --- list --- */
+.notes-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 var(--space-4) calc(var(--space-10) + 40px);
+}
+.notes-section {
+  padding: var(--space-4) var(--space-1) var(--space-2);
+  color: var(--sub);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.notes-group {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--frame-line);
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+  box-shadow: var(--frame-top);
+  overflow: hidden;
+}
+.note-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--space-3) var(--space-4);
+  min-height: var(--touch-min);
+  border: 0;
+  border-bottom: 1px solid var(--ln);
+  background: transparent;
+  text-align: left;
+}
+.note-row:last-child { border-bottom: 0; }
+.note-row:active { background: #ffffff14; }
+.note-row-title {
+  color: var(--tx);
+  font-size: 1.02rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-row-preview {
+  color: var(--sub);
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- empty --- */
+.notes-empty {
+  margin: var(--space-6) var(--space-4);
+  padding: var(--space-8) var(--space-5);
+  border: 1px solid var(--frame-line);
+  border-radius: var(--radius-lg);
+  background: var(--frame);
+  text-align: center;
+}
+.notes-empty-mark { color: var(--sel); font-size: 2rem; }
+.notes-empty h3 { margin: var(--space-3) 0 var(--space-2); }
+.notes-empty p { margin: 0 auto; max-width: 22rem; color: var(--sub); line-height: 1.5; }
+.notes-status { padding: var(--space-6) var(--space-4); color: var(--sub); }
+
+/* --- compose button (floats above the bottom tab bar) --- */
+.notes-compose {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 17px;
+  background: var(--btn);
+  color: var(--on-ac);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim), var(--shadow-pop);
+}
+.notes-compose:active { transform: scale(0.96); }
+
+/* --- editor: full-screen, seamless --- */
+/* Sized to the VISIBLE rectangle (use-visual-viewport.js), like every sheet:
+   inset:0 is the layout viewport, which with the keyboard up can run under it,
+   taking the editor's tag bar and the end of the note with it (2026-10-21). */
+.ne-screen {
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  left: var(--app-offset-left, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  isolation: isolate;
+  color: var(--tx);
+  font-family: var(--font-ui);
+}
+
+/* The full-screen editor is a reading surface: the frosted ground, painted from
+   the baked blur, with no photograph detail behind the note. */
+.ne-screen::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--pane-read), var(--pane-read)),
+    var(--ground-shade),
+    var(--ground-blur),
+    #05070d;
+}
+.ne-screen input,
+.ne-screen textarea,
+.ne-screen button { box-sizing: border-box; color: inherit; font: inherit; }
+
+.ne-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-2);
+}
+.ne-back {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--ac2);
+  font-size: 1.05rem;
+}
+.ne-back svg { margin-right: 2px; }
+.ne-bar-right { position: relative; display: flex; align-items: center; gap: var(--space-2); }
+.ne-pinned { color: var(--sel); font-size: 0.82rem; font-weight: 600; }
+.ne-more {
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ac2);
+}
+.ne-more svg { fill: currentColor; }
+.ne-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: var(--space-1);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: var(--space-1);
+  border: 1px solid var(--raised-rim);
+  border-radius: 18px;
+  background: var(--raised-solid);
+  box-shadow: var(--pane-shadow);
+}
+.ne-menu button {
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--tx);
+  text-align: left;
+}
+.ne-menu button:active { background: #ffffff14; }
+.ne-menu button.danger { color: var(--err); }
+.ne-scrim { position: fixed; inset: 0; z-index: 1; border: 0; background: transparent; }
+
+.ne-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-1) var(--space-4) var(--space-4);
+}
+/* Two classes deep: `.ne-screen input { font: inherit }` above outranked a
+   single class and flattened the title to body text (2026-10-21 review). */
+.ne-screen .ne-title {
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.25;
+  outline: 0;
+}
+.ne-title::placeholder { color: var(--fnt); }
+.ne-screen .ne-body {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: calc(var(--app-h, 100dvh) * 0.25);
+  padding: var(--space-1) 0 var(--space-6);
+  border: 0;
+  background: transparent;
+  color: var(--tx);
+  font-size: 16px;
+  line-height: 1.55;
+  resize: none;
+  outline: 0;
+}
+.ne-body::placeholder { color: var(--fnt); }
+.ne-title:focus-visible,
+.ne-body:focus-visible { box-shadow: 0 -2px 0 rgb(var(--ac-rgb) / 0.4) inset; }
+
+.ne-tags {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + var(--safe-bottom));
+  border-top: 1px solid var(--ln);
+}
+/* The keyboard covers the home bar while a field in the editor has focus, so
+   the inset is not paid then. The editor is portaled to body, outside
+   .app-shell, so it keys on its own focus (2026-10-21, second review). */
+.ne-screen:focus-within .ne-tags { padding-bottom: var(--space-2); }
+.ne-tags-hash { color: var(--ac2); font-weight: 700; }
+.ne-tags input { flex: 1; min-width: 0; min-height: var(--touch-min); border: 0; background: transparent; outline: 0; }
+.ne-tags input::placeholder { color: var(--fnt); }
+
+/* --- delete confirm --- */
+.ne-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: #03040999;
+}
+.ne-confirm {
+  width: 100%;
+  max-width: 20rem;
+  padding: var(--space-5);
+  border: 1px solid var(--ln2);
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-radius: 24px;
+  background: var(--raised);
+  box-shadow: var(--pane-shadow);
+  text-align: center;
+}
+.ne-confirm h3 { margin: 0 0 var(--space-2); }
+.ne-confirm p { margin: 0 0 var(--space-4); color: var(--sub); line-height: 1.5; }
+.ne-confirm > div { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.ne-confirm button {
+  min-height: var(--touch-min);
+  border: 1px solid var(--ln2);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--tx);
+}
+.ne-confirm button.danger { border-color: transparent; background: var(--err); color: #1a0e0e; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-compose:active { transform: none; }
+}

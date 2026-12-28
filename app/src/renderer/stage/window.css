@@ -1,0 +1,174 @@
+/* A session window's header, and the two layouts that order windows by what they are.
+
+   The header is two rows. First what the window is: its key, project and the whole name. Then what it does:
+   state and time, model with effort and plan, context, cache, and the buttons at the right. Every fact and every
+   button stays at sixteen windows; what gives is size, by the window's own width and height, never a hidden fact
+   (test/renderer/window-header-facts.test.js). A question changes nothing here: it stands at the window's foot. */
+.wh {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 12px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: grab;
+}
+.win2.sel .wh::after,
+.win2.working .wh::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; }
+.win2.sel .wh::after { background: linear-gradient(90deg, transparent, rgb(var(--sel-rgb) / 60%), transparent); }
+.win2.working .wh::after { background: var(--ac); }
+
+.wh-top, .wh-key, .wh-state, .wh-meta, .wh-ctl { display: flex; align-items: center; min-width: 0; }
+.wh-top { gap: 7px; min-height: 19px; }
+.wh-key { flex: 0 0 auto; gap: 6px; }
+.wh .kc { display: inline-flex; align-items: center; gap: 1px; padding: 1px 4px 1px 3px; }
+.wh .pj-icon { width: 18px; height: 18px; flex-basis: 18px; }
+.wh .pj { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 10px/15px var(--font-ui); color: var(--pj, var(--fnt)); }
+
+/* The name is the first thing read: whole on one line where it fits, on two where it does not. */
+.wh .ti-row { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.wh .ti {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden;
+  font-size: 12px; font-weight: 600; line-height: 15px; letter-spacing: -0.01em; overflow-wrap: anywhere; color: var(--tx);
+}
+.wh .ti-rn { flex: none; display: none; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--sub); cursor: pointer; }
+.wh:hover .ti-rn, .wh:focus-within .ti-rn { display: inline-flex; }
+.wh .ti-rn:hover { background: var(--surface-3); color: var(--tx); }
+.wh .ti.ti-editing { display: block; flex: 1; overflow: visible; }
+/* Its text starts where the name did, and the header keeps its height. */
+.wh .ti-input { display: block; width: calc(100% + 7px); height: 1.7em; margin: -3px 0 -3px -7px; font: inherit; letter-spacing: inherit; }
+
+.wh-meta { gap: 6px; min-height: 24px; }
+.wh-facts { display: contents; }
+.wh-state { flex: 0 1 auto; gap: 4px; }
+.wh .runstate { gap: 5px; letter-spacing: 0; }
+.wh .runstate-running { color: var(--ac2); }
+.wh .work-meter { font: 600 10px var(--font-ui); color: var(--ac2); }
+.wh .model { flex: 0 1 auto; min-width: 44px; height: 20px; gap: 4px; padding: 0 3px; font-size: 9px; border: 0; box-shadow: inset 0 0 0 1px var(--ln); }
+.wh .model:hover { box-shadow: inset 0 0 0 1px var(--ln2); }
+.wh .logomk { width: 14px; height: 14px; flex-basis: 14px; }
+.wh .model .eff { font: 600 8px var(--font-ui); letter-spacing: 0; text-transform: none; padding: 1px 3px; }
+.wh .model-acct { display: grid; place-items: center; width: 14px; height: 14px; margin: 0; padding: 0; line-height: 1; font-size: 8px; }
+.wh .gauge { width: 22px; height: 22px; }
+.wh .gauge > span { width: 17px; height: 17px; font-size: 8px; font-variant-numeric: normal; }
+.wh .gauge.gauge-tokens { width: auto; }
+.wh .gauge.gauge-tokens > span { width: auto; font-size: 7.5px; }
+.wh .cache-chip { padding: 1px 5px; font-size: 9px; letter-spacing: 0; }
+.wh .orch-pill { flex: 0 1 auto; min-width: 30px; padding: 2px 6px; }
+
+.wh-ctl { flex: 0 0 auto; margin-left: auto; }
+.wh .ico { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #9ba4b7; cursor: pointer; }
+.wh .ico:hover { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
+.wh .ico:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+.wh .ico.on, .wh .ico.ok { background: rgb(var(--ac-rgb) / 18%); color: var(--ac2); }
+.wh .ico.tile-bell.off { color: var(--tx); }
+.wh .tile-close:hover { color: #ff9c9c; }
+.wh .ico svg { display: block; width: 15px; height: 15px; }
+
+/* Narrower windows: the same things, smaller. Widths measured with nine windows (about 460 px at 1707) down to
+   sixteen (342 px at 1707, 265 px at 1400). The count of tokens is the one thing that goes: the task shows it. */
+@container win (max-width: 559px) {
+  .wh .work-tokens { display: none; }
+}
+@container win (max-width: 452px) {
+  .wh { padding-inline: 10px; }
+  .wh-meta { gap: 4px; }
+  .wh .ico { width: 19px; border-radius: 6px; }
+}
+@container win (max-width: 404px) {
+  .wh .ti { font-size: 11px; line-height: 14px; }
+  .wh .ico { width: 17px; }
+  .wh .ico svg { width: 14px; height: 14px; }
+  .wh-top, .wh-key { gap: 4px; }
+}
+@container win (max-width: 359px) {
+  .wh { padding-inline: 9px; }
+  .wh-meta { gap: 3px; }
+  .wh .ico { width: 15.5px; }
+  .wh .ico svg { width: 13px; height: 13px; }
+  .wh .model { min-width: 38px; gap: 3px; padding: 0 2px; font-size: 8.5px; letter-spacing: -0.02em; }
+  .wh .logomk { width: 12px; height: 12px; flex-basis: 12px; }
+  .wh .model-acct { width: 13px; height: 13px; }
+  .wh .gauge:not(.gauge-tokens) { width: 20px; height: 20px; }
+  .wh .gauge:not(.gauge-tokens) > span { width: 15.5px; height: 15.5px; font-size: 7.5px; }
+  .wh .cache-chip { padding: 1px 3px; font-size: 8.5px; }
+  .wh :is(.runstate, .work-meter) { font-size: 9px; }
+  .wh .runstate { gap: 3px; }
+  .wh .runstate-dot { width: 5px; height: 5px; flex-basis: 5px; }
+}
+/* Sixteen windows on a small screen: the name takes the right half of two short lines, the state the left. */
+@container win (max-width: 315px) {
+  .wh { display: grid; grid-template-columns: fit-content(46%) minmax(0, 1fr); grid-template-rows: 16px 13px 22px; gap: 0 6px; padding-block: 5px 3px; }
+  .wh-top, .wh-meta { display: contents; }
+  .wh-key { grid-area: 1 / 1; }
+  .wh .pj-icon { width: 15px; height: 15px; flex-basis: 15px; }
+  .wh .pj { font-size: 9px; }
+  .wh .ti-row { grid-area: 1 / 2 / 3 / 3; }
+  .wh .ti { font-size: 10px; line-height: 13px; }
+  .wh-state { grid-area: 2 / 1; }
+  .wh-facts { grid-area: 3 / 1 / 4 / 3; display: flex; align-items: center; gap: 3px; min-width: 0; }
+  .wh .ico { width: 16px; height: 20px; }
+}
+/* The narrowest a window gets (sixteen on a very small screen): the six buttons take a line of their own, so every
+   fact and every button stays in sight. */
+@container win (max-width: 230px) {
+  .wh { padding-inline: 7px; grid-template-rows: 14px 11px auto; }
+  .wh-facts { flex-wrap: wrap; gap: 0 3px; }
+  .wh .model { flex: 1 1 56px; min-width: 0; }
+  .wh-ctl { width: 100%; margin: 0; justify-content: space-between; }
+}
+/* A window two or three lines tall keeps its header to what one line of a conversation costs. */
+@container win (max-height: 170px) {
+  .wh { padding-block: 3px 1px; row-gap: 0; }
+  .wh-top { min-height: 15px; }
+  .wh .ti { -webkit-line-clamp: 1; line-height: 14px; }
+  .wh-meta { min-height: 19px; }
+  .wh .ico { height: 19px; }
+}
+@container win (min-width: 231px) and (max-width: 315px) and (max-height: 170px) {
+  .wh { grid-template-rows: 14px 11px 18px; }
+}
+@container win (max-width: 315px) and (max-height: 170px) {
+  .wh .ti { -webkit-line-clamp: 2; line-height: 12.5px; }
+  .wh .ico, .wh .model { height: 17px; }
+}
+
+/* ── One large window and the rest beside it ── the list scrolls, the large window stays. */
+.grid4.focus {
+  overflow: hidden auto;
+  grid-template: repeat(var(--rows), max(200px, calc(50% - 4px))) / minmax(0, 1.78fr) minmax(0, 1fr);
+}
+.grid4.focus[data-grid-rows="1"] { grid-template-rows: 100%; }
+.grid4.focus[data-grid-cols="1"] { grid-template-columns: 100%; }
+.grid4.focus .win2.lead { position: sticky; top: 0; align-self: start; height: 100%; }
+.grid4.focus:not([data-grid-rows="1"]) .win2.lead { height: calc((100% - (var(--rows) - 1) * 8px) / var(--rows) * 2 + 8px); }
+
+/* ── A lane for each state ── */
+.grid4.board {
+  overflow: auto;
+  grid-template: 22px repeat(var(--rows), max(200px, calc(50% - 19px))) / repeat(var(--cols), minmax(300px, 1fr));
+}
+.grid4.board[data-grid-rows="1"] { grid-template-rows: 22px calc(100% - 30px); }
+.lane-name {
+  position: sticky; top: 0; z-index: 8; grid-row: 1;
+  display: flex; align-items: center; gap: 7px; margin: 0; padding: 0 12px; border-radius: 9px;
+  background: var(--glass-rail); font: 600 11px var(--font-ui); color: var(--text-soft);
+}
+.lane-name i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.lane-name[data-lane="1"] i { background: var(--ac); }
+.lane-name[data-lane="2"] i { background: var(--live); }
+.lane-name span { font-weight: 500; color: var(--sub); }
+
+/* The four layouts, in the title bar and in the island's Windows card. */
+.titlebar-layouts, .island-layouts { display: flex; align-items: center; gap: 1px; -webkit-app-region: no-drag; }
+.titlebar-layouts button {
+  display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px;
+  background: transparent; color: var(--sub); cursor: pointer;
+}
+.titlebar-layouts button:hover { background: var(--surface-2); color: var(--tx); }
+.titlebar-layouts button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.12); color: var(--tx); }
+.titlebar-layouts button:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+.island-layouts { gap: 6px; }
+.island-layouts svg { display: block; }
+@media (max-width: 1050px) { .titlebar-layouts button { width: 28px; } }

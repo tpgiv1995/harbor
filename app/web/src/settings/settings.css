@@ -1,0 +1,171 @@
+.settings-sheet {
+  /* The VISIBLE rectangle, like every sheet (use-visual-viewport.js): inset:0
+     is the layout viewport, which runs under the keyboard (2026-10-21). */
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  left: var(--app-offset-left, 0px);
+  width: var(--app-w, 100%);
+  height: var(--app-h, 100%);
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: #03040999;
+  padding:
+    var(--safe-top)
+    var(--safe-right)
+    var(--safe-bottom)
+    var(--safe-left);
+}
+
+.settings-panel {
+  flex: 0 1 auto;
+  width: 100%;
+  max-width: 430px;
+  max-height: min(calc(var(--app-h, 100dvh) * 0.88), 720px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 auto;
+  background: var(--raised);
+  border: 1px solid var(--raised-rim);
+  border-top-color: #ffffff3a;
+  border-radius: 24px 24px 0 0;
+  overflow: hidden;
+}
+
+.settings-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--ln);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.settings-close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #ffffff12;
+  color: var(--sub);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.settings-row {
+  margin: 0 0 16px;
+}
+
+.settings-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--sub);
+}
+
+.settings-value {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--tx);
+  word-break: break-all;
+}
+
+.settings-value-muted {
+  color: var(--sub);
+}
+
+.settings-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--ln);
+}
+
+.settings-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--ln);
+  background: #ffffff0d;
+  color: var(--tx);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.settings-btn-danger {
+  border-color: rgb(242 117 109 / 35%);
+  color: var(--err);
+  background: rgb(242 117 109 / 8%);
+}
+
+.settings-btn-primary {
+  border-color: transparent;
+  background: var(--btn);
+  box-shadow: var(--btn-light), inset 0 0 0 1px var(--btn-rim);
+  color: var(--on-ac);
+}
+
+.settings-btn-quiet {
+  color: var(--sub);
+}
+
+.settings-secondary {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-conn::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--live);
+}
+
+.settings-conn.is-offline { color: var(--err); }
+.settings-conn.is-offline::before { background: var(--err); }
+
+.settings-confirm {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--frame-line);
+  background: var(--frame);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+
+.settings-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-confirm-actions .settings-btn {
+  flex: 1 1 auto;
+}

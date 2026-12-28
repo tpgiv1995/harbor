@@ -1,0 +1,77 @@
+'use strict';
+
+const keys = [
+  ['@', 'Name another session. Type to narrow the list, Enter to choose or Escape to keep the text.'],
+  ['B / A / N', 'In a picture preview, draw a box, arrow or number. Ctrl+Z undoes. Done and Escape keep your edits.'],
+  ['Ctrl+K', 'Find a session, file, setting, plan or command.'],
+  ['Ctrl+Shift+P', 'Point at it in a page or picture. Escape stops pointing.'],
+  ['Up / Down', 'In an empty message box, recall an earlier message or return to an empty box.'],
+  ['Ctrl+F', 'Choose from your messages across the session. Type to search loaded messages. Enter goes forward and Shift+Enter goes back.'],
+  ['Ctrl+J', 'Open or close the selected window’s tools.'],
+  ['Ctrl+;', 'Ask a running Claude session a side question.'],
+  ['Ctrl+.', 'Open the island. Use Left and Right to choose a card, Enter to open it and Escape to step back.'],
+  ['F6', 'Visit the next session waiting for an answer.'],
+  ['F8', 'Hide other windows, hide all contents, then show everything.'],
+  ['Ctrl+Tab', 'Return to the previous window. Hold Ctrl and press Tab again for the list. Shift+Tab goes back. Escape cancels.'],
+  ['Ctrl+1–9', 'Select one of the first nine windows.'],
+  ['Alt+arrows', 'Move between windows.'],
+  ['Alt+Enter', 'Expand or restore the selected window.'],
+  ['Ctrl+Shift+B', 'Hide or show the rail.'],
+  ['PageUp / PageDown', 'Read the selected conversation from the message box.'],
+  ['Enter / Shift+Enter', 'Send the message or start a new line.'],
+  ['Ctrl+B / I / U / E', 'Bold, italic, underline or code in the message box.'],
+  ['Ctrl+Shift+X / 8 / 7', 'Strikethrough, bullets or numbering.'],
+  ['F11', 'Toggle full screen for the app.'],
+  ['Ctrl+plus / minus / 0', 'Zoom in, out or back to normal.'],
+  ['Ctrl+Shift+R / Q', 'Reload the interface or quit Harbor.'],
+  ['F1 / Escape', 'Open or close this guide.'],
+];
+const views = [
+  ['Agents', 'Open up to 16 sessions. Set a first command in Preferences to offer Catch up first for new sessions. Right-drag a header to move a window. Closing a window leaves the session running.'],
+  ['Tasks', 'Organize tasks in lists, My Day, Important and Planned. My Day rolls over at 6 AM.'],
+  ['Notes', 'Write and copy formatted drafts.'],
+  ['Board', 'Draw and arrange items, or open a board in its own window.'],
+  ['Orch', 'Follow runs and delegated work when orchestration is enabled.'],
+  ['Files', 'Preview pages, pictures, PDFs and videos sessions have made.'],
+];
+const topics = [
+  ['Title bar', [
+    'The magnifying glass opens search. The plus starts a session with your usual settings. Click the count between them for six cards.',
+    'Use the arrows, drag sideways or scroll sideways to switch cards. Click outside to close. The last card is selected next time unless someone needs an answer.',
+    'Now shows questions, finished replies, work in progress and workers. Answer there or open the conversation. Clear leaves questions waiting.',
+    'Plans shows usage and reset times. Choose a plan to start there or move an eligible idle session. New starts in a recent project. Choose opens the full session settings.',
+    'Windows changes the grid or switches to columns. A smaller grid follows the selected window. Fit open windows shows them all again. You can also bring back the last group you closed.',
+    'Screen changes the look, text size and sharing settings. Computer shows memory, free space, updates and the session service.',
+  ]],
+  ['Sessions and plans', [
+    'Rest on a session for half a second to read its full title, state, last prompt and last reply. Click to open it. Right-click for rename, archive and resume options.',
+    'Click the rail search to filter that list. In Ctrl+K start with > for commands or / for files. Ctrl+Enter opens a session beside the others. Type task followed by a title to add to My Day.',
+    'Type jobs: to find sessions with background work. Search for bulk to close finished windows, open sessions that need you or keep only this window. Open the windows just closed restores the last group. The grid holds 16 windows.',
+    'Click the arrow beside plan usage to fold it. The line keeps plan letters and percentages at 75% or higher. New session shows the branch, uncommitted changes and available plan room.',
+  ]],
+  ['Reading and answering', [
+    'Open a step group for thinking, commands and pictures. Scroll up for earlier messages. The new-message line marks your return. Choose the down arrow to follow the latest message. Hover over a time for the full date.',
+    'Hover over a reply to copy it or quote it in your draft. Open a message from another session to read it in full.',
+    'Open the last line of a working conversation for the list and its steps. Quiet means a longer gap than usual.',
+    'Click a file tile to open it in session tools. Under a reply, click a result or Sources to see the details. Click again to close them. Test counts come from the last complete run.',
+    'Choose Show all on long code or output. Wrap fits long lines. Copy leaves out line numbers.',
+    'Use the >_ terminal for a read-only plan review or a prompt the card cannot answer.',
+    'The terminal keeps its own shortcuts for Ctrl+J, Ctrl+semicolon, Ctrl+F, Ctrl+Period and F6 while it has focus.',
+  ]],
+  ['Session tools', [
+    'Open them for a session with the half-filled square among its window buttons, or with Ctrl+J for the selected window. A blue point there marks something new.',
+    'Drag the left edge to resize or double-click it to reset. Fill stage keeps the message box available. Escape inside closes the panel.',
+    'Open a page or enter an address such as localhost:5173. Use Preview options to change width and zoom. Local pages reload on save. Send to session puts console errors in your draft.',
+    'Point at it adds a reference at the cursor. Up selects the parent and Down returns. Hold Shift to pick several. On pictures, click a spot or drag an area. Hover over a reference to see the selection.',
+    'Artifacts shows what the session put there first. Files browses the session folder. Name search needs Git.',
+    'Changes lets you send notes on lines. Open file jumps to the selected line in a text file. Choose Review on an edits card for that turn. Activity shows plans, background jobs and helpers.',
+    'Ask keeps answers separate. Put a reply into your draft only when you want it there.',
+  ]],
+  ['Messages and sharing', [
+    'Use + to attach files or choose Send later. Choose a time or one minute after a plan reset. Harbor asks if it was closed, asleep or over ten minutes late.',
+    'A waiting message stands at the end of its own conversation. Click the queued count in that window’s header to edit, move or remove it, send it now or take it back with its pictures.',
+    'The green point marks unseen finishes. Hover to pause a notice. Undo restores closed or moved windows. The x beside a quote takes it out of your message.',
+    'In Preferences, Leave Harbor out of screen shares also makes Harbor screenshots empty. Hide contents is a separate setting. F8 keeps the selected window and message box visible, then hides everything, then restores it.',
+  ]],
+];
+module.exports = { keys, views, topics };

@@ -1,0 +1,15 @@
+> Use ask_question to ask me to pick Red or Green.
+
+? Please pick Red or Green:
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Please pick Red or Green:
+
+> 1. Red
+  2. Green
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel · Gemini Hydrogen (Low)

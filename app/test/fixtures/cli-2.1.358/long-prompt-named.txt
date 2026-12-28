@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 · API Usage Billing
+ ▝▝   ▝▝   C:\work\toy
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─── ↑ 17 more ──────────────────────────────────────────────────────────────────────────────────── my long prompt test ─
+  typed line 25                                                                                                         
+  typed line 26                                                                                                         
+  typed line 27                                                                                                         
+  typed line 28                                                                                                         
+  typed line 29                                                                                                         
+  typed line 30                                                                                                         
+  typed line 31                                                                                                         
+  typed line 32                                                                                                         
+  typed line 33                                                                                                         
+  typed line 34                                                                                                         
+  typed line 35                                                                                                         
+  typed line 36                                                                                                         
+  typed line 37                                                                                                         
+  typed line 38                                                                                                         
+  typed line 39 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on

@@ -1,0 +1,60 @@
+
+ ▐▛███▛█   Claude Code v2.1.321
+▝▜██████▀  Haiku 5.5 with low effort · Claude Ultra
+ ▝▝   ▝▝   ~\AppData\Local\Temp\harbor-send-now-cwd-sample
+
+
+❯ Use the Bash tool to run exactly: ping -n 45 127.0.0.1 > nul 2>&1; echo first-done . Then reply FIRST.                
+
+  Running the 45-ping delay then echo first-done · 3s
+  ⎿  $ ping -n 45 127.0.0.1 > nul 2>&1; echo first-done
+
+❯ Now reply with only the word PINEAPPLE.                                                                               
+  ctrl+x ctrl+s to send now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+✽ Wrangling… (6s · ↓ 363 tokens)
+                                                                                                       ○ low · /effort  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Press up to edit queued messages
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  plan-a ·  Haiku 5.5  ·  harbor-send-now-cwd-Vb9dxW  ·  ctx 7%  ·  5h --  ·  wk 16%  ·  $0.01
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents

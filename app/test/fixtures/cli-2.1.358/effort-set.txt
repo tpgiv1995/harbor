@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Opus 5.6 with low effort · API Usage Billing
+ ▝▝   ▝▝   C:\work\toy
+
+
+❯ hello there                                                                                                           
+
+● mock reply
+
+✻ Churned for 0s · done 7:11 PM
+
+❯ and again                                                                                                             
+
+● mock reply
+
+✻ Cooked for 0s · done 7:11 PM
+
+❯ /model sonnet 
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort low                                                                                                           
+  ⎿  Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with
+     minimal overhead
+
+
+
+
+
+
+                                                                                                                        
+
+
+
+
+                                                                                                       ○ low · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts                                                                                    
