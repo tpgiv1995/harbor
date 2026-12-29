@@ -13,4 +13,7 @@ module.exports = {
   // Holding phone watch reports changes no transcript facts.
   '399175686c355696': 'de855f9475efa9c4',
   'b952ebf8b878d638': '1491d28f2cab1809',
+  // A line after a stopped Claude message; the saved facts are of the other providers' files.
+  '1d12fca7101d1be5': 'de855f9475efa9c4',
+  '4ed6a7a43861d224': '1491d28f2cab1809',
 };

@@ -41,6 +41,7 @@ const { UUID_RE: GEMINI_ID_RE, geminiStoreRoot, geminiTranscriptPath, unwrapUser
 const { readGeminiRows, geminiChosenModel } = require('./gemini-model-catalog.js');
 const { isApiRequestRecordLine, isApiRequestRecordBytes } = require('./claude-request-records.js');
 const { contextPercent, transcriptCountsBetter } = require('./context-tee.js');
+const { accessHint } = require('./plan-models.js');
 const { cursorProjectDir } = require('../../shared/cursor-project-dir.cjs');
 
 
@@ -2000,6 +2001,8 @@ class TranscriptParser {
         this.push({ kind: 'note', tone: 'warn', text: clip(obj.content, 400), ts });
         this.header.lastSignal = 'idle';
       }
+      const hint = accessHint(obj);
+      if (hint) this.push({ kind: 'note', text: hint, ts });
       return changed;
     }
 

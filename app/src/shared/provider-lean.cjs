@@ -108,6 +108,12 @@ const TASK_KINDS = Object.freeze([
     detail: 'checking what a GPT seat or Cursor produced',
     why: 'A different model catches mistakes the author misses.',
   }),
+  // Which Claude plan is a second question: bin/harbor-lean names the one its maker verified (plan-models.js).
+  Object.freeze({
+    id: 'security', side: 'claude', label: 'Security work',
+    detail: 'security reviews, vulnerability checks, incident and malware analysis, detection rules',
+    why: 'A GPT seat can refuse a security review, and a Claude plan can be verified for the work.',
+  }),
   Object.freeze({
     id: 'general', side: null, label: 'Everything else',
     detail: 'coding, writing, planning, research, data work',

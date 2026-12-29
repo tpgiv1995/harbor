@@ -20,9 +20,9 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 
-// Families Harbor offers. mythos is deliberately absent: the id exists in the
-// CLI but access is invitation-only (Project Glasswing), so listing it would
-// offer a dead menu row on these accounts.
+// Families every plan has. mythos is deliberately absent: the CLI names it, but
+// only a verified organization may start it, so it is offered per plan, from the
+// list that plan was given (plan-models.js, 2026-12-29).
 const FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
 
 // A launchable dateless first-party id: claude-<family>-<gen>[-<minor>] where

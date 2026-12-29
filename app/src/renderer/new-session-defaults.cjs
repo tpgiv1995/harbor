@@ -1,4 +1,5 @@
 'use strict';
+const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 
 // Pat's default since 2026-12-21: Opus 5.6 at effort xhigh (was Opus 5.5 at high from 2026-09-28).
 const FALLBACK = { provider: 'claude', model: 'claude-opus-5-6', effort: 'xhigh' };
@@ -33,6 +34,10 @@ function resolveNewSessionDefaults({ request = {}, stored, options = {} } = {}) 
   const profiles = registry.profiles || options.profilesByProvider?.[provider] || [];
   if (!profiles.some((profile) => profile.id === result.account)) {
     result.account = registry.defaultProfile || profiles[0]?.id || null;
+  }
+  // A saved Mythos stays with the plans that have it.
+  if (isPlanOnlyModel(result.model) && !registry.catalogsByProfile?.[result.account]?.modelVersions.some((v) => v.id === result.model)) {
+    result.model = [configured.model, FALLBACK.model].find((model) => model && !isPlanOnlyModel(model));
   }
   return result;
 }

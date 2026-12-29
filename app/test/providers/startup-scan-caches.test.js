@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { realTmpDir } = require('../support/real-tmpdir.js');
-const { createProviderHistory } = require('../../src/main/providers/provider-history.js');
+const { READER, createProviderHistory } = require('../../src/main/providers/provider-history.js');
 const { savedRows } = require('../support/saved-rows.js');
 const { createScanner } = require('../../src/main/providers/delegations-worker.js');
 const { createDelegationIndex } = require('../../src/main/providers/delegations.js');
@@ -85,8 +85,21 @@ test('the catalog imports unchanged stage 1 head facts without a background rere
   t.after(() => provider.close());
   const [row] = await provider.listSessions();
   assert.equal(row.title, 'widget');
-  // Edits that are not committed are another reader, and read again by right: only the reader as committed is held to it.
-  if (readerEdited()) { t.diagnostic('the reader has uncommitted edits: not checked'); return; }
+  // Edits that are not committed are another reader, and read again by right. Then the reader as committed is held to it by
+  // its fingerprint: skipping it let an edit pass every run in such a copy and stop at the public gate (2026-12-29).
+  if (readerEdited()) {
+    const hash = require('node:crypto').createHash('sha1');
+    const providers = path.join(__dirname, '..', '..', 'src', 'main', 'providers');
+    for (const file of READER) {
+      const { status, stdout } = require('node:child_process').spawnSync('git', ['show', `HEAD:./${path.basename(file)}`],
+        { cwd: path.dirname(path.join(providers, file)), windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+      assert.equal(status, 0, file);
+      hash.update(stdout);
+    }
+    assert.equal(require('../../src/main/providers/provider-fact-formats.js')[hash.digest('hex').slice(0, 16)], 'de855f9475efa9c4',
+      'the committed reader has a new fingerprint: list it in provider-fact-formats.js if it stores the same facts');
+    return;
+  }
   assert.deepEqual(await provider.migrateEntries(), { changed: 0, remaining: 0 });
   assert.ok(!row.unread);
 });

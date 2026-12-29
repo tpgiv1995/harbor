@@ -10,6 +10,9 @@ export const CloseMark = ({ size = 12 }) => mark(size, <path d="M2 2l8 8M10 2l-8
 export const PlusMark = ({ size = 10 }) => mark(size, <path d="M6 1.5v9M1.5 6h9" />);
 export const CheckMark = ({ size = 10 }) => mark(size, <path d="M1.8 6.2 4.7 9.2l5.5-6.4" strokeWidth="1.7" />);
 export const StarMark = ({ size = 11 }) => mark(size, <path d="m6 1 1.6 3.4 3.6.5-2.6 2.6.6 3.7L6 9.4l-3.2 1.8.6-3.7L.8 4.9l3.6-.5z" fill="currentColor" stroke="none" />);
+// A plan its maker verified for security work (main/providers/plan-models.js), beside the plan's name.
+export const AccessMark = ({ plan }) => (plan?.access ? <span className="plan-access" role="img" aria-label={plan.access} title={plan.access}>
+  {mark(11, <path d="M6 1 10.2 2.6V6c0 2.4-1.7 4.1-4.2 5-2.5-.9-4.2-2.6-4.2-5V2.6z" strokeLinejoin="round" />)}</span> : null);
 // Points down; `right` for a group that is closed.
 export const Caret = ({ right, size = 8 }) => mark(size, <path d={right ? 'M3.5 1.5 9 6l-5.5 4.5z' : 'M1.5 3.5 6 9l4.5-5.5z'} fill="currentColor" stroke="none" />);
 

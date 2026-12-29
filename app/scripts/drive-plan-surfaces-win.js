@@ -43,6 +43,7 @@ const PORT = 9351;
 const OUT = path.join(os.tmpdir(), 'harbor-drive-plan-surfaces');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const { railLaunchPlan, railPrimaryPlan, RAIL_DEFAULT_WIDTH } = require('../src/renderer/profiles.cjs');
+const { read: readPlanModels } = require('../src/main/providers/plan-models.js');
 
 class Cdp {
   constructor(ws) {
@@ -141,6 +142,15 @@ const railGeometry = (width) => `(() => {
   };
 })()`;
 
+// A shield stands level with the name beside it. Measured on the letters' own box: a pixel does not show in a picture.
+const shieldsOff = (where) => `(() => [...document.querySelectorAll(${JSON.stringify(where)} + ' .plan-access')].map((mark) => {
+  const label = mark.parentElement.matches('.rm-name, .rail-menu-label') ? mark.parentElement : mark.previousElementSibling;
+  const range = document.createRange();
+  range.selectNodeContents(label.firstChild);
+  const text = range.getBoundingClientRect(), box = mark.firstElementChild.getBoundingClientRect();
+  return { off: Math.round((box.top + box.height / 2 - text.top - text.height / 2) * 100) / 100, gap: Math.round((box.left - text.right) * 100) / 100 };
+}))()`;
+
 async function main() {
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
@@ -234,9 +244,11 @@ async function main() {
 
     await waitFor(cdp, `document.querySelectorAll('.rail-head .launch-split').length === 1`, 'the one rail launch control');
     await waitFor(cdp, "Boolean(document.querySelector('.rail-meters .rm-now'))", 'the plan ring');
+    facts.meterShields = [];
     const openMeters = async () => {
       if (!await cdp.eval("Boolean(document.querySelector('.rail-plans'))")) await cdp.eval(click('.rm-now'));
       await waitFor(cdp, `document.querySelectorAll('.rail-plans .rm-row:not(.rm-head)').length >= ${claudeProfiles.length}`, 'one row per plan');
+      facts.meterShields = await cdp.eval(shieldsOff('.rail-plans'));
       await cdp.eval(`(() => { window.claudeRows = () => [...document.querySelectorAll('.rail-plans .rm-row:not(.rm-head)')].filter((row) => ${JSON.stringify(claudeProfiles.map((p) => p.id))}.includes(row.dataset.account)); return true; })()`);
     };
     await sleep(2500); // let the first usage read land so the meters show real values
@@ -303,6 +315,7 @@ async function main() {
     await sleep(500);
     facts.picker = await pickerFacts('head');
     shots.push(await cdp.shot(`1c-plan-picker-at-${PAT_RAIL}`));
+    facts.pickerShields = await cdp.eval(shieldsOff('.plan-picker'));
     const pk = facts.picker;
     if (pk.letters !== facts.claude) problems.push(`the picker lists "${pk.letters}", config says "${facts.claude}"`);
     if (launch.otherProvider && !pk.other) problems.push('the picker has no Other row');
@@ -496,6 +509,36 @@ async function main() {
     shots.push(await cdp.shot('4-session-config-plan-picker'));
     if (facts.planPicker.labels.length !== claudeProfiles.length) problems.push(`Plan picker shows ${facts.planPicker.labels.length} Claude plans, config has ${claudeProfiles.length}`);
     if (!facts.planPicker.inside || facts.planPicker.truncated.length) problems.push(`Plan picker geometry: ${JSON.stringify(facts.planPicker)}`);
+    // 5'. The plan its maker verified for security work (2026-12-29): one shield per such plan, one line that says what it
+    // means once it is picked, its own models in the list, and Mythos gone again when another plan is picked.
+    const verified = (await Promise.all(claudeProfiles.map(async (p) => ({ ...p, own: await readPlanModels(p.configHome) })))).filter((p) => p.own.access);
+    if (verified.length) {
+      const pickPlan = (label) => cdp.eval(`(() => { const b = [...document.querySelectorAll('.config-account button')].find((x) => x.textContent.trim().endsWith(${JSON.stringify(label)})); b?.click(); return Boolean(b); })()`);
+      const [plan] = verified;
+      const other = claudeProfiles.find((p) => !verified.some((q) => q.id === p.id));
+      await pickPlan(plan.label);
+      await sleep(400);
+      shots.push(await cdp.shot('4c-verified-plan'));
+      facts.access = await cdp.eval(`({ marks: [...document.querySelectorAll('.config-account .plan-access')].map((m) => m.title), note: document.querySelector('.config-account + .cap-note')?.textContent || null })`);
+      if (facts.access.marks.length !== verified.length) problems.push(`${facts.access.marks.length} plans carry the shield, ${verified.length} are verified`);
+      if (!facts.access.note?.startsWith(plan.own.access)) problems.push(`the verified plan's line reads "${facts.access.note}"`);
+      facts.configShields = await cdp.eval(shieldsOff('.config-account'));
+      await cdp.eval(click('.model-select'));
+      await waitFor(cdp, 'Boolean(document.querySelector(".model-select-row"))', 'the model list');
+      shots.push(await cdp.shot('4d-verified-models'));
+      facts.accessModels = await cdp.eval(texts('.model-select-row'));
+      if (!facts.accessModels.some((row) => /^Mythos/.test(row))) problems.push('the verified plan is not offered Mythos');
+      await cdp.eval(`[...document.querySelectorAll('.model-select-row')].find((row) => /^Mythos/.test(row.textContent))?.click(); true`);
+      await sleep(200);
+      facts.accessPicked = await cdp.eval(texts('.model-select-val'));
+      if (other) {
+        await pickPlan(other.label);
+        await sleep(400);
+        facts.accessLeft = await cdp.eval(`({ model: document.querySelector('.model-select-val')?.textContent, note: Boolean(document.querySelector('.config-account + .cap-note')) })`);
+        shots.push(await cdp.shot('4e-another-plan'));
+        if (/Mythos/.test(facts.accessLeft.model) || facts.accessLeft.note) problems.push(`after picking ${other.label}: ${JSON.stringify(facts.accessLeft)}`);
+      }
+    }
     await cdp.eval(escape);
     await sleep(300);
     if (await cdp.eval('Boolean(document.querySelector(".new-session-popover"))')) {
@@ -554,12 +597,20 @@ async function main() {
       }
     }
 
+    for (const [name, marks] of Object.entries({ pickerShields: facts.pickerShields, configShields: facts.configShields || [], meterShields: facts.meterShields })) {
+      if (marks.some((mark) => Math.abs(mark.off) > 1 || mark.gap < 3 || mark.gap > 12)) problems.push(`${name} do not stand level with the name: ${JSON.stringify(marks)}`);
+    }
+
     // 6. The island's Plans card: every plan, grouped by provider.
     await cdp.eval("document.querySelector('.menu-backdrop')?.click(); true");
     await cdp.eval(click('[data-card=Plans]'));
     await waitFor(cdp, 'document.querySelectorAll(".plan-usage-row").length > 0', 'the Plan usage menu rows', 60_000);
     facts.planUsage = await cdp.eval(texts('.plan-usage-row .plan-usage-identity strong'));
     shots.push(await cdp.shot('5-plan-usage-menu'));
+    for (const p of verified) {
+      const line = await cdp.eval(`[...document.querySelectorAll('.plan-usage-row')].find((row) => row.querySelector('strong')?.textContent === ${JSON.stringify(p.label)})?.querySelector('.plan-usage-account')?.textContent || ''`);
+      if (!line.endsWith(p.own.access)) problems.push(`the Plans card says "${line}" for ${p.label}`);
+    }
     for (const p of claudeProfiles) if (!facts.planUsage.includes(p.label)) problems.push(`Plan usage menu lacks ${p.label}`);
     ws.close();
     failure = problems.join('; ');

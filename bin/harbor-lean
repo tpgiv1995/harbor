@@ -11,12 +11,14 @@
 //   node bin/harbor-lean                         the setting, seats and routing
 //   node bin/harbor-lean --task image [--large] [--complex] [--model <id>]  where ONE task goes (kinds:
 //                                                image, mechanical, build,
-//                                                connected, review, general)
+//                                                connected, review, security, general)
 //   node bin/harbor-lean --task build [--project <folder>]   a test-backed build: Cursor
 //                                                only in a project whose override
 //                                                (the plans menu) sends builds
 //                                                there; the folder defaults to
 //                                                the current one
+//   node bin/harbor-lean --task security         also names the Claude plan that is verified for
+//                                                security work, its models, and what it does not cover
 //   add --json to either for the same facts as JSON
 //
 // Reads the setting (~/.harbor/provider-lean.json, or HARBOR_PROVIDER_LEAN_FILE),
@@ -36,6 +38,7 @@ const { TASK_KINDS, GPT_MAX_PCT, leanMode, leanRoute, leanVerdict, cursorFromPla
 const { resolveLeanFile, readLean } = require(path.join(app, 'main', 'providers', 'provider-lean.js'));
 const { createPlanUsageProvider } = require(path.join(app, 'main', 'providers', 'plan-usage.js'));
 const { defaultConfigFile } = require(path.join(app, 'shared', 'tasks-file.cjs'));
+const { read: readPlanModels } = require(path.join(app, 'main', 'providers', 'plan-models.js'));
 
 function configuredProfiles() {
   try {
@@ -119,6 +122,24 @@ function routeText(route) {
   return `GPT seat ${route.seat.label}${route.seat.home ? `, CODEX_HOME ${route.seat.home}` : ''}${why}`;
 }
 
+// The Claude plans verified for security work, from the list Claude Code keeps in each plan's folder.
+async function securityPlans() {
+  const claude = configuredProfiles().filter((profile) => (profile.provider || 'claude') === 'claude' && profile.configHome);
+  const read = await Promise.all(claude.map(async ({ id, label, configHome }) => ({ id, label: label || id, home: configHome, ...await readPlanModels(configHome) })));
+  return read.filter((plan) => plan.access).map(({ id, label, home, access, badges }) => ({ id, label, home, access, models: Object.keys(badges) }));
+}
+
+function securityText(plans) {
+  if (!plans.length) return 'No Claude plan here is verified for security work, so any plan will do and some of it may be stopped.';
+  const { label, home, access, models } = plans[0];
+  return [
+    `Plan: ${label} (${home}), ${access}. For systems of that plan's own organization only; any other work stays on an ordinary plan.`,
+    `Models: ${models.join(', ')}. Any other model there is blocked as usual.`,
+    'It lifts security blocks only. Blocks on biology, cryptanalysis or a request to show reasoning are the same on every plan.',
+    'Name the scope in the prompt, work read-only or on a test copy, and have a person watch the run.',
+  ].join('\n');
+}
+
 // The folder a task is for (--project, else the current folder), and the
 // project override it belongs to, matched by the path as given and by the
 // file system's own spelling (8.3 names, junctions).
@@ -152,12 +173,14 @@ const projectFacts = (project) => (project ? { id: project.id, label: project.la
     // models), and a job can only go where its own pool has room (OO 695, 2026-11-24).
     const model = argValue('--model') || null;
     const route = leanRoute(setting.mode, task, list, { large, cursor, complex, project, model });
+    const security = task === 'security' ? await securityPlans() : undefined;
     if (json) {
       console.log(JSON.stringify({ mode: setting.mode, task, large, complex, folder, project: projectFacts(project), model, cursorPool: cursorModelPool(model),
-        cursor: { pools: cursor.pools || cursor.lastGood?.pools || null, resetsAt: cursor.resetsAt || cursor.lastGood?.resetsAt || null, text: cursorPoolsText(cursor) }, route }, null, 2));
+        cursor: { pools: cursor.pools || cursor.lastGood?.pools || null, resetsAt: cursor.resetsAt || cursor.lastGood?.resetsAt || null, text: cursorPoolsText(cursor) }, route, security }, null, 2));
       return;
     }
     console.log(`${task}${large ? ' (large)' : ''}${complex ? ' (complex)' : ''}: ${routeText(route)}`);
+    if (security) console.log(securityText(security));
     // Optional local helpers are named only on a machine that has them; anywhere
     // else the hint names the plain CLI.
     const imageHelper = 'C:/tools/gpt-image/gpt-image.mjs';

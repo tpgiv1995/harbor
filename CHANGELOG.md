@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.1 (2026-12-29)
+
+- **Harbor knows which of your Claude plans is verified for security work.** If Anthropic approved a plan's organization for its Cyber Verification Program, a small shield stands beside that plan wherever you pick one, and the models it covers carry Anthropic's own label. Mythos is offered on that plan, on the desktop and the phone, and on no other. Harbor reads this from Claude Code, so there is nothing to set up, and it goes away if the access does.
+- **A message that Claude's security filter stopped says which plan would help.** The line appears only for that kind of block and only if one of your plans has the access.
+- **`harbor-lean --task security`** tells an agent which plan to use for security work, on which models, and what the access does not cover.
+
 ## 0.5.0 (2026-12-29)
 
 - **Harbor says when a newer version of itself is out.** The title bar names it. A click shows what changed since the version you have and opens the download page. Nothing installs on its own, a version can be skipped, and `HARBOR_NO_UPDATE_CHECK=1` turns the question off.

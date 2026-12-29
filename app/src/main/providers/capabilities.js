@@ -12,7 +12,8 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { aliasTargetsFrom, createModelCatalog, pickerIdsFrom } = require('./model-catalog.js');
+const { aliasTargetsFrom, createModelCatalog, labelForId, pickerIdsFrom } = require('./model-catalog.js');
+const planModels = require('./plan-models.js');
 const { legacyConfig } = require('../config/migrate.js');
 const { compareVersions } = require('./cli-updates.js');
 const { codexHomes, readCodexCache } = require('./codex-model-catalog.js');
@@ -192,6 +193,23 @@ const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const EFFORT_NOTE = 'Higher effort levels are restricted by your organization';
 const FAST_MODE_UNAVAILABLE = 'Fast mode: unavailable on subscription auth';
 
+// What a plan has beyond the others (plan-models.js): its verified-only models, and the badge its models carry.
+const planRows = (plan) => plan.mythos.map((id) => ({ id, label: labelForId(id), family: 'mythos', switchable: true }));
+// A row can be an alias, so the model it starts is found by the name it shows.
+const badged = (rows, versions, plan) => rows.map((row) => {
+  const hint = plan.badges[versions.find((version) => version.label === row.label)?.id];
+  return hint ? { ...row, hint } : row;
+});
+function claudeForPlan(claude, plan) {
+  const own = planRows(plan);
+  const modelVersions = [...claude.modelVersions, ...own];
+  return {
+    ...claude,
+    models: badged([...claude.models, ...own.slice(0, 1).map(({ id, label }) => ({ value: id, label }))], modelVersions, plan),
+    modelVersions,
+  };
+}
+
 function newSessionOptions(rawConfig, deps = {}) {
   // Forensics for the profile-order incident (2026-08-13): the fallback below
   // silently substitutes DISCOVERY-ordered profiles (alphabetical, palette
@@ -265,6 +283,11 @@ function newSessionOptions(rawConfig, deps = {}) {
         efforts: [],
       },
     };
+  registry.claude.catalogsByProfile = Object.fromEntries((config.profiles || [])
+    .filter((profile) => (profile.provider || 'claude') === 'claude')
+    .map((profile) => [profile.id, planModels.of(profile.configHome)])
+    .filter(([, plan]) => plan.mythos.length || plan.access)
+    .map(([id, plan]) => [id, claudeForPlan(registry.claude, plan)]));
   // GEMINI IS OFFERED ONLY WHERE ITS CLI IS (2026-11-23): the other three have a bare name a PATH lookup can still
   // fail on, but a Gemini row for a machine with no agy would be a launch button that dies. The ONE resolver
   // (gemini-config.js) decides, the same one bin/ai launches with and the plans dropdown reads; a user who turned the
@@ -289,6 +312,7 @@ function newSessionOptions(rawConfig, deps = {}) {
   }) => ({
     id, label, letter, color, ...(textColor ? { textColor } : {}),
     provider: provider || 'claude', configHome: configHome || null, isDefault,
+    ...(planModels.of(configHome).access ? { access: planModels.of(configHome).access } : {}),
   }));
   const profilesByProvider = {};
   const defaultProfiles = {};
@@ -473,6 +497,12 @@ function createCapabilitiesProvider(deps = {}) {
     // CLI are offered too (2026-12-22: Sonnet 5.6 missing from the picker).
     result.models.versions = modelCatalog.versions(pickerIdsFrom(settings));
     if (!home) return result;
+
+    const plan = await planModels.read(home);
+    const own = planRows(plan);
+    result.models.versions.push(...own);
+    result.models.families = badged([...result.models.families, ...own.slice(0, 1).map(({ id, label, family }) => ({ alias: id, label, family }))],
+      result.models.versions, plan);
 
     const claudeJson = await readJson(path.join(home, '.claude.json'));
 

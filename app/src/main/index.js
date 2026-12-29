@@ -65,6 +65,7 @@ const {
   configureModelCatalog, createCapabilitiesProvider, newSessionOptions, modelCatalog, MODEL_VERSION_SEED,
 } = require('./providers/capabilities.js');
 const { compareVersionsDesc, resolveClaudeBinary } = require('./providers/model-catalog.js');
+const planModels = require('./providers/plan-models.js');
 const { createMcpConnections } = require('./providers/mcp-connections.js');
 const { createCliUpdateChecker } = require('./providers/cli-updates.js');
 const { createHarborRelease } = require('./providers/harbor-release.js');
@@ -1332,7 +1333,10 @@ function registerIpc() {
     await launchNewSession(launch);
     return { ok: true, command: launch.command, cwd: launch.cwd };
   });
-  ipcMain.handle('new-session:options', () => newSessionOptions(harborConfig));
+  ipcMain.handle('new-session:options', async () => {
+    await planModels.refresh(harborConfig?.profiles);
+    return newSessionOptions(harborConfig);
+  });
   ipcMain.handle('new-session:recent', () => {
     const { isSubSession } = require('../shared/sub-sessions.cjs');
     const { recentProjects } = require('../shared/recent-projects.cjs');

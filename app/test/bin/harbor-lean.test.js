@@ -112,7 +112,7 @@ test('--task routes one task and names the tag the guard expects', (t) => {
   assert.deepEqual([general.task, general.large, general.route.side, general.route.reason], ['general', true, 'claude', 'Heavy lifting leans Claude.']);
   const bad = run(root, { HARBOR_PROVIDER_LEAN_FILE: file }, ['--task', 'everything']);
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /unknown task kind "everything"\. Kinds: image, mechanical, build, connected, review, general/);
+  assert.match(bad.stderr, /unknown task kind "everything"\. Kinds: image, mechanical, build, connected, review, security, general/);
   // The kinds dropped as merely good are no longer accepted.
   for (const gone of ['visual', 'writing', 'judgement']) assert.equal(run(root, { HARBOR_PROVIDER_LEAN_FILE: file }, ['--task', gone]).status, 2, gone);
 });
@@ -268,4 +268,26 @@ test('--task mechanical: an unreadable read with a stored key and a low last rea
   assert.match(noKey.stdout, /^mechanical: Claude \(Cursor's usage could not be read and no sign-in key is stored/);
   const high = run(root, { HARBOR_PROVIDER_LEAN_FILE: file, HARBOR_PLAN_USAGE_FIXTURE: lostCursorFixture(root, 'high', { keyPresent: true, lastGood: { monthlyPct: 95, at } }) }, ['--task', 'mechanical']);
   assert.match(high.stdout, /^mechanical: Claude \(Cursor's usage could not be read, and its last good reading was 95%/);
+});
+
+test('--task security names the plan verified for it, its models and its limits, and says so when there is none (2026-12-29)', (t) => {
+  const root = home(t, {});
+  const plan = (id) => ({ id, label: id === 'studio' ? 'Studio' : 'Plain', provider: 'claude', configHome: path.join(root, id) });
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ profiles: [plan('plain'), plan('studio')] }));
+  const list = path.join(root, 'studio', 'cache', 'model-catalog');
+  fs.mkdirSync(list, { recursive: true });
+  const none = run(root, {}, ['--task', 'security']);
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /^security: Claude /);
+  assert.match(none.stdout, /No Claude plan here is verified/);
+
+  const file = path.join(list, '11111111-2222-4333-8444-555555555555-abc-cc');
+  const models = (rows) => JSON.stringify({ catalog: { config: { models: rows } } });
+  fs.writeFileSync(`${file}.json`, models([{ id: 'claude-opus-5-6' }, { id: 'claude-mythos-5-2' }]));
+  fs.writeFileSync(`${file}.badges.json`, models([{ id: 'claude-fable-5-2' }, { id: 'claude-opus-5-6', program_badge: { message: 'CVP: Defense Access' } }]));
+  const named = run(root, {}, ['--task', 'security']);
+  assert.match(named.stdout, /Plan: Studio \(.*studio\), CVP: Defense Access\. .*own organization only/);
+  assert.match(named.stdout, /Models: claude-opus-5-6\./);
+  assert.deepEqual(JSON.parse(run(root, {}, ['--task', 'security', '--json']).stdout).security.map((p) => [p.id, p.models]), [['studio', ['claude-opus-5-6']]]);
+  assert.equal(JSON.parse(run(root, {}, ['--task', 'review', '--json']).stdout).security, undefined);
 });

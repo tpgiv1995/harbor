@@ -37,6 +37,7 @@ const { createCodexUsage } = require('../main/providers/codex-usage.js');
 const { createSystemMemoryProvider } = require('../main/providers/system-memory.js');
 const { createAccountsProvider, readAccountEmails } = require('../main/providers/accounts.js');
 const { createCapabilitiesProvider, newSessionOptions } = require('../main/providers/capabilities.js');
+const planModels = require('../main/providers/plan-models.js');
 const { createWorkflowRuns } = require('../main/providers/workflow-runs.js');
 const { createArtifactsProvider } = require('../main/providers/artifacts.js');
 const { createArtifactThumbs } = require('../main/providers/artifact-thumbs.js');
@@ -462,7 +463,10 @@ async function composeServer(options = {}) {
       if (sidebar.isDelegatedPane?.(payload?.pane?.paneId)) return null;
       try { return await sessionSend.getWorkMeter?.(payload) ?? null; } catch { return null; }
     },
-    'new-session:options': () => newSessionOptions(config),
+    'new-session:options': async () => {
+      await planModels.refresh(config.profiles);
+      return newSessionOptions(config);
+    },
     'new-session:folder': (payload = {}) => candidateProjectFolders(sidebar, payload),
     'new-session': async (payload = {}) => {
       const folder = path.normalize(String(payload.folder || ''));

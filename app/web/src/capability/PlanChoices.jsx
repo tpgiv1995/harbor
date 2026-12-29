@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccessMark } from '../../../src/renderer/Marks.jsx';
 import './plan-choices.css';
 
 // A plan with a textColor (a dark plan colour, e.g. the black X plan) shows a
@@ -26,6 +27,7 @@ export function PlanChoices({ plans, value, onChange, disabled = false }) {
       disabled={disabled} onClick={() => onChange(plan.id)} style={planStyle(plan)}>
       <span className="plan-letter" aria-hidden="true">{plan.letter || plan.label?.slice(0, 1) || plan.id.slice(0, 1)}</span>
       <span>{plan.label || plan.id}</span>
+      <AccessMark plan={plan} />
     </button>)}
   </div>;
 }

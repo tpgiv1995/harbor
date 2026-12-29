@@ -1,4 +1,4 @@
-import { CloseMark } from '../../../src/renderer/Marks.jsx';
+import { AccessMark, CloseMark } from '../../../src/renderer/Marks.jsx';
 import React from 'react';
 import resetFormat from '../../../src/renderer/sidebar/usage-reset.cjs';
 import { planName } from '../../../src/shared/plan-options.cjs';
@@ -41,7 +41,7 @@ export function PlanSheet({ open, onClose, client, session, profiles }) {
         {ids.length ? <div className="plan-columns" aria-hidden="true"><span>5 hours</span><span>Week</span></div> : null}
         <div className="plan-list">{ids.map((id) => { const data = usage[id] || {}; const active = current === id; const notice = loginNotice(data.login); return <article className={`plan-card${active ? ' active' : ''}`} key={id}>
           <PlanLetter plan={profiles?.find((plan) => plan.id === id)} name={planName(profiles, id)} />
-          <header><strong>{planName(profiles, id)}</strong><small>{active ? 'This session' : data.email || emails[id] || ''}</small></header>
+          <header><strong>{planName(profiles, id)}<AccessMark plan={profiles?.find((plan) => plan.id === id)} /></strong><small>{active ? 'This session' : data.email || emails[id] || ''}</small></header>
           {/* A plan's login end (usage-reset.cjs loginNotice, 2026-12-19): an
               ended plan's old numbers mean nothing, so only the notice shows. */}
           {notice?.state === 'ended' ? null : <>

@@ -19,6 +19,7 @@ const { hideTrials } = require('../app/src/daemon/codex-input-state.js');
 const { DEFAULT_CODEX_PERMISSION, isCodexPermission, codexPermissionArgs } = require('../app/src/shared/codex-permission.cjs');
 const { lastPermissionMode, resumeModeArgs } = require('../app/src/main/providers/claude-resume-mode.js');
 const { recordedModelAndEffort, homeModelVariant, modelEffortArgs } = require('../app/src/main/providers/claude-resume-model.js');
+const { modelForPlan } = require('../app/src/main/providers/plan-models.js');
 const { normalizePreferences, claudePermissionArgs, codexDefaultPermission } = require('../app/src/shared/preferences.cjs');
 const { withLock } = require('../app/src/shared/os-lock.cjs');
 
@@ -1277,7 +1278,7 @@ async function claudeSessions(args) {
     // claude.cmd, which sessiond's CreateProcess cannot start. A full path (what
     // the wizard saves) passes through untouched.
     const recorded = recordedModelAndEffort(meta.path);
-    recorded.model = homeModelVariant(selected.configHome, recorded.model);
+    recorded.model = await modelForPlan(selected.configHome, homeModelVariant(selected.configHome, recorded.model));
     const leftInMode = preferences.resumeKeepsMode ? await lastPermissionMode(meta.path) : null;
     const argv = resolveWindowsLaunch(resumeArgv(resumeId, prompt, preferences, leftInMode, recorded), { env: resumeEnv });
     if (here) {

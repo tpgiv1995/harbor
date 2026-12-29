@@ -1,4 +1,5 @@
 'use strict';
+const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 
 function optionsForPlan(options, provider, account) {
   const base = options?.providers?.[provider];
@@ -21,9 +22,19 @@ function effortLabel(value) {
 // elsewhere (capabilities.js, aliasTargetsFrom), so their family label wins.
 function sessionModelOptions({ provider, providerOptions, caps, model, showVersions, liveSwitch = false }) {
   const aliasLabel = (row) => caps?.models?.families?.find((f) => f.alias === row.liveValue)?.label || row.liveLabel;
+  // A launch is offered what the CHOSEN plan has, a running session what its own plan has.
+  const own = (liveSwitch && caps?.models?.families) || null;
   const rows = (providerOptions?.models || [])
-    .map((row) => (liveSwitch && row.liveValue ? { value: row.liveValue, label: aliasLabel(row) } : row));
-  const versions = caps?.models?.versions || providerOptions?.modelVersions || [];
+    .filter((row) => !own || !isPlanOnlyModel(row.value))
+    .map((row) => (liveSwitch && row.liveValue ? { value: row.liveValue, label: aliasLabel(row) } : row))
+    .map((row) => {
+      if (!own) return row;
+      const { hint: _chosenPlan, ...rest } = row;
+      const hint = own.find((family) => family.label === row.label)?.hint;
+      return hint ? { ...rest, hint } : rest;
+    });
+  for (const { alias, label, hint } of own || []) if (isPlanOnlyModel(alias)) rows.push({ value: alias, label, ...(hint ? { hint } : {}) });
+  const versions = (liveSwitch && caps?.models?.versions) || providerOptions?.modelVersions || caps?.models?.versions || [];
   if (provider === 'claude' && showVersions) {
     for (const item of versions) {
       if (liveSwitch && item.switchable === false) continue;

@@ -2,6 +2,13 @@
 const { subSessionReadOnly } = require('./sub-sessions.cjs');
 const { runStateCue } = require('./session-run-state.cjs');
 
+// A model only some plans may start (main/providers/plan-models.js says which).
+const isPlanOnlyModel = (id) => /^claude-mythos-\d{1,2}(-\d{1,2})?$/.test(String(id || ''));
+
+// What a plan's badge means, under a plan picker. The limit is the program's own: the organization's systems, nobody else's.
+const accessNote = (plan) => (plan?.access
+  ? `${plan.access}. Models with this mark block security work less, for this organization's own systems only.` : '');
+
 function providerPlans(options, provider) {
   return (options?.profilesByProvider?.[provider] || options?.profiles || [])
     .filter(profile => (profile.provider || 'claude') === provider);
@@ -43,4 +50,4 @@ function planMoveReason(session, header) {
   if (cue?.kind !== 'ready' || header?.working !== false || session.background?.outstanding?.length) return 'Wait until this session is idle before changing its plan.';
   return '';
 }
-module.exports = { providerPlans, selectedPlan, showPlanChoice, planName, planMoveReason };
+module.exports = { isPlanOnlyModel, accessNote, providerPlans, selectedPlan, showPlanChoice, planName, planMoveReason };

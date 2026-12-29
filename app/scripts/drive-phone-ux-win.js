@@ -54,6 +54,7 @@ const VISIBLE_WITH_KEYBOARD = 552;
 // How far Safari scrolled the visual viewport down in Pat's 2026-11-09 screenshot.
 const PANNED_OFFSET = 338;
 const SAFE = { top: 47, bottom: 34 };
+const ACCESS = 'CVP: Defense Access';
 const LIVE_ID = '11111111-1111-4111-8111-111111111111';
 const ASK_ID = '22222222-2222-4222-8222-222222222222';
 const IDLE_ID = '33333333-3333-4333-8333-333333333333';
@@ -197,10 +198,21 @@ async function makeFixture(root) {
     HARBOR_WEB_DIST: DIST,
   });
   const { composeServer } = require('../src/server/compose.js');
+  const capabilities = require('../src/main/providers/capabilities.js').createCapabilitiesProvider({
+    accounts: { resolveSession: async (id) => ({ account: 'gordon', home: path.join(home, 'claude-gordon'), meta: { id, cwd: null } }) },
+  });
   const profiles = [
     { id: 'personal', label: 'Personal', provider: 'claude', isDefault: true, email: null, configHome: path.join(home, 'claude-personal'), letter: 'P', color: '#437FFE' },
     { id: 'gordon', label: 'Gordon', provider: 'claude', isDefault: false, email: null, configHome: path.join(home, 'claude-gordon'), letter: 'G', color: '#2E8B57' },
   ];
+  // The second plan is one its maker verified for security work (plan-models.js): its own list has Mythos and the badge.
+  const list = path.join(home, 'claude-gordon', 'cache', 'model-catalog');
+  await fs.mkdir(list, { recursive: true });
+  const badge = { program_badge: { message: ACCESS } };
+  const models = [{ id: 'claude-opus-5-6', ...badge }, { id: 'claude-opus-5-5', ...badge }, { id: 'claude-sonnet-5-5', ...badge }, { id: 'claude-fable-5-2' }, { id: 'claude-mythos-5-2', ...badge }];
+  for (const file of ['cc.json', 'cc.badges.json']) {
+    await fs.writeFile(path.join(list, `11111111-2222-4333-8444-555555555555-abc-${file}`), JSON.stringify({ catalog: { config: { models } } }));
+  }
   await fs.writeFile(process.env.HARBOR_CONFIG_FILE, JSON.stringify({
     setup: { completed: true }, profiles,
     providers: { claude: { enabled: true } },
@@ -282,7 +294,8 @@ async function makeFixture(root) {
       // Slow on purpose, so a draft can be typed while a send is in flight.
       async send(payload) { sends.push(payload); await new Promise((resolve) => setTimeout(resolve, 1200)); return { ok: true }; },
     },
-    capabilities: { async get() { return { models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], commands: [{ name: '/compact', description: 'Compact the conversation' }, { name: '/effort', description: 'Set reasoning effort' }], plugins: [] }; } },
+    // The real provider on the fixture's own plan: until 2026-12-29 a made-up answer here left the sheet without its models.
+    capabilities: { async get(id) { return { ...await capabilities.get(id), commands: [{ name: '/compact', description: 'Compact the conversation' }, { name: '/effort', description: 'Set reasoning effort' }], plugins: [] }; } },
     usage: { async getUsage(id) { return { ok: true, fiveHour: { pct: id === 'gordon' ? 58 : 12 }, weekly: { pct: id === 'gordon' ? 19 : 66 } }; } },
     accounts: { readEmails: async () => ({}) },
   });
@@ -952,12 +965,29 @@ const STATES = {
     await expect(page.locator('.newsession-sheet')).toBeVisible();
     await page.waitForTimeout(400);
     await shot(page, '10-new-session');
+    const sheet = page.locator('.newsession-sheet');
+    const model = sheet.locator('.newsession-select');
+    assert.equal(await sheet.locator('.plan-access').count(), 1, 'one plan carries the shield');
+    assert.equal(await model.locator('option', { hasText: 'Mythos' }).count(), 0, 'the ordinary plan offers no Mythos');
+    await sheet.getByRole('button', { name: /Gordon/ }).click();
+    await expect(sheet.locator('.plan-note')).toContainText(ACCESS);
+    await model.selectOption('claude-mythos-5-2');
+    await page.waitForTimeout(200);
+    await shot(page, '10b-new-session-verified-plan');
+    await sheet.getByRole('button', { name: /Personal/ }).click();
+    await expect(sheet.locator('.plan-note')).toHaveCount(0);
+    assert.doesNotMatch(await model.inputValue(), /mythos/, 'Mythos does not follow to a plan without it');
   },
   async sheets(page) {
     await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
     await page.locator('.hdr-model-chip').click();
     await page.waitForTimeout(600);
     await shot(page, '11-capability-sheet');
+    const mythos = page.locator('.cap-choice-list button', { hasText: 'Mythos 5.2' }).first();
+    await expect(mythos).toContainText(ACCESS);
+    await expect(page.locator('.cap-choice-list button', { hasText: 'Opus 5.5' }).first()).toContainText(ACCESS);
+    await mythos.scrollIntoViewIfNeeded();
+    await shot(page, '11b-capability-sheet-mythos');
     await page.keyboard.press('Escape');
     await page.mouse.click(PHONE.width / 2, 120);
     await page.waitForTimeout(300);

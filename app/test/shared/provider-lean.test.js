@@ -28,7 +28,7 @@ test('four settings in slider order, Balanced by default', () => {
 
 test('a kind sits on a side only where that side is better, and says why (Pat, 2026-10-05)', () => {
   assert.deepEqual(TASK_KINDS.map((k) => [k.id, k.side]), [
-    ['image', 'gpt'], ['mechanical', 'cursor'], ['build', null], ['connected', 'claude'], ['review', 'claude'], ['general', null],
+    ['image', 'gpt'], ['mechanical', 'cursor'], ['build', null], ['connected', 'claude'], ['review', 'claude'], ['security', 'claude'], ['general', null],
   ]);
   for (const kind of TASK_KINDS) {
     if (kind.side) assert.ok(typeof kind.why === 'string' && kind.why.length > 10 && !DASHES.test(kind.why), kind.id);

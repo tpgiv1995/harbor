@@ -5,7 +5,7 @@ import { CloseMark } from '../../../src/renderer/Marks.jsx';
 import { CONNECTION } from '../rpc/client.js';
 import { sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
 import './newsession.css';
-import { providerPlans, selectedPlan, showPlanChoice } from '../../../src/shared/plan-options.cjs';
+import { accessNote, providerPlans, selectedPlan, showPlanChoice } from '../../../src/shared/plan-options.cjs';
 import { folderLabel, groupFolderCandidates } from '../../../src/shared/project-root.cjs';
 import { isOrchestrationCwd } from '../../../src/shared/sidebar-model.js';
 import { PlanChoices } from '../capability/PlanChoices.jsx';
@@ -451,7 +451,7 @@ export function NewSessionSheet({
             </div>
           </fieldset>
 
-          {showPlanChoice(provider, profileOptions) ? <fieldset className="newsession-field"><legend>Plan</legend><PlanChoices plans={profileOptions} value={plan?.id} onChange={setAccount} disabled={starting} /></fieldset> : null}
+          {showPlanChoice(provider, profileOptions) ? <fieldset className="newsession-field"><legend>Plan</legend><PlanChoices plans={profileOptions} value={plan?.id} onChange={setAccount} disabled={starting} />{accessNote(plan) ? <p className="plan-note">{accessNote(plan)}</p> : null}</fieldset> : null}
 
           <fieldset className="newsession-field">
             <legend>Model</legend>
@@ -462,7 +462,7 @@ export function NewSessionSheet({
               aria-label="Model"
             >
               {modelOptions.map((row) => (
-                <option key={row.value} value={row.value}>{row.label || row.value}</option>
+                <option key={row.value} value={row.value}>{row.label || row.value}{row.hint ? ` (${row.hint})` : ''}</option>
               ))}
               {versionOptions.length ? (
                 <optgroup label="Pinned versions">

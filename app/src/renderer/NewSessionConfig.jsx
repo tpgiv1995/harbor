@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CloseMark } from './Marks.jsx';
+import { AccessMark, CloseMark } from './Marks.jsx';
 import { createPortal } from 'react-dom';
 import { providerIdentity, useProfiles, profileStyle, ProfileBadge } from './providers.js';
 import { sessionModelOptions, sessionEffortOptions, optionsForPlan, effortLabel } from './session-model-options.cjs';
-import { showPlanChoice } from '../shared/plan-options.cjs';
+import { accessNote, isPlanOnlyModel, showPlanChoice } from '../shared/plan-options.cjs';
 import { watchProviderOptions, SESSION_PROVIDER_KEYS } from './provider-options.cjs';
 import first from './stage/first-command.cjs';
 import folderSummary from './folder-summary.cjs';
@@ -203,6 +203,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
   const providerOptions = optionsForPlan(options, provider, account);
   const providerProfiles = options?.profilesByProvider?.[provider]
     || profiles.filter((profile) => (profile.provider || 'claude') === provider);
+  const plan = providerProfiles.find((profile) => profile.id === account);
   const { levels: effortLevels, effort: selectedEffort } = sessionEffortOptions({ providerOptions, model, effort });
   const shownEffort = effortLevels.includes(selectedEffort) ? selectedEffort : effortLevels[0];
   // Reconfiguring THIS session (switch its model/effort) vs launching a new
@@ -233,6 +234,11 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
     if (reconfiguring || (request.session && request.pane) || provider !== 'codex' || !providerOptions || providerOptions.models.some(row => row.value === model)) return;
     setModel('default');
   }, [reconfiguring, request.session, request.pane, provider, providerOptions, model]);
+  // Another plan was picked, and it does not have Mythos.
+  useEffect(() => {
+    if (reconfiguring || !providerOptions || !isPlanOnlyModel(model) || providerOptions.modelVersions?.some((v) => v.id === model)) return;
+    setModel([options?.defaults?.model, 'opus'].find((value) => value && !isPlanOnlyModel(value)));
+  }, [reconfiguring, providerOptions, model, options]);
   // Family aliases always; the pinned dated ids only when asked for. The alias
   // is what a launch should carry (it resolves to the current flagship), so it
   // leads the list. Reconfiguring types /model into the session, so a version
@@ -395,9 +401,11 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
                 >
                   <ProfileBadge profileId={profile.id} profiles={providerProfiles} className="sr-b" />
                   <span>{profile.label}</span>
+                  <AccessMark plan={profile} />
                 </button>
               ))}
             </div>
+            {accessNote(plan) ? <div className="cap-note">{accessNote(plan)}</div> : null}
           </section> : null}
 
           <section className="cap-sec">

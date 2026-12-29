@@ -79,10 +79,11 @@ function oneLine(text, max = TITLE_MAX) {
 // The persisted facts are only as good as the code that read them, so their
 // format IS that code: a hash of every module extractRowFacts runs. What another
 // release read is shown, and read again in the background, a few heads at a time.
+const READER = ['./provider-history.js', './transcript.js', './session-title.cjs', './rollout-reader.js', './provider-session-link.js', './gemini-store.js', '../../shared/claude-turn-state.cjs'];
 const FACTS_FORMAT = (() => {
   const hash = require('node:crypto').createHash('sha1');
-  for (const file of [__filename, './transcript.js', './session-title.cjs', './rollout-reader.js', './provider-session-link.js', './gemini-store.js', '../../shared/claude-turn-state.cjs']) {
-    try { hash.update(fs.readFileSync(file === __filename ? file : require.resolve(file))); } catch { hash.update(file); }
+  for (const file of READER) {
+    try { hash.update(fs.readFileSync(path.join(__dirname, file))); } catch { hash.update(file); }
   }
   const digest = hash.digest('hex').slice(0, 16);
   return require('./provider-fact-formats.js')[digest] || digest;
@@ -1157,4 +1158,4 @@ function mergeProviderKeeperRows(historyRows, livePanes) {
   });
 }
 
-module.exports = { FACTS_FORMAT, createProviderHistory, formatLocal, mungeCwd, mergeProviderKeeperRows };
+module.exports = { FACTS_FORMAT, READER, createProviderHistory, formatLocal, mungeCwd, mergeProviderKeeperRows };

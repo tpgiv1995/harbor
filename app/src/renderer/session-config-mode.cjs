@@ -1,4 +1,5 @@
 'use strict';
+const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 
 // Does the config popover CHANGE this session, or START a new one?
 //
@@ -56,6 +57,8 @@ function isReconfigure({ provider, runningProvider, sessionId, paneId, drivable 
 // session launched on sonnet showed opus, and picking sonnet then counted as
 // "no change" and sent nothing at all.
 function currentModel(header, launched, fallback = 'opus') {
+  // Mythos wears Fable's color, but it is no Fable.
+  if (isPlanOnlyModel(header?.model?.id)) return header.model.id;
   const tone = header?.model?.tone;
   return (tone !== 'other' && tone) || header?.model?.id || launched || fallback;
 }

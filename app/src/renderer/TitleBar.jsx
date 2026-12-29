@@ -168,7 +168,7 @@ function Plans({ selected, header, profiles, onNewSession, close }) {
                 else if (plan.stale) freshness.push('Stale');
                 if (plan.updatedAt) freshness.push(`as of ${ago(plan.updatedAt, nowMs)}`);
                 else if (!plan.unavailable) freshness.push('time unknown');
-                const account = [plan.email, plan.planType].filter(Boolean).join(' · ');
+                const account = [plan.email, plan.planType, profiles.find((p) => p.id === plan.id)?.access].filter(Boolean).join(' · ');
                 let resetsTitle = plan.resetsReason || 'Available reset credits reported by the provider';
                 if (!plan.resetsReason && plan.resets?.nextExpiresAt) {
                   resetsTitle = new Date(plan.resets.nextExpiresAt * 1000).toLocaleString();

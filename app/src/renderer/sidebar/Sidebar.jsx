@@ -1,5 +1,5 @@
 import { subSessionReadOnly, listedByDefault } from '../../shared/sub-sessions.js';
-import { Caret, CheckMark, CloseMark } from '../Marks.jsx';
+import { AccessMark, Caret, CheckMark, CloseMark } from '../Marks.jsx';
 import { useSidebarState } from './store.js';
 import { runStateCue } from '../../shared/session-run-state.cjs';
 import React, {
@@ -350,7 +350,7 @@ function RailMeters({ profiles, usage = {}, planId }) {
             style={profileStyle(profile)}
           >
             <ProfileBadge profileId={account} profiles={profiles} className="rm-b" title={profile.label} />
-            <span className="rm-name">{profile.label}</span>
+            <span className="rm-name">{profile.label}<AccessMark plan={profile} /></span>
             {notice?.state === 'ended' ? <span className="rm-login" title={notice.text}>{notice.short}</span> : <>
             <MeterBar
               pct={data?.fiveHourPct}
@@ -1411,7 +1411,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
               >
                 <span className="rail-menu-mark" aria-hidden="true">{current ? <CheckMark /> : ''}</span>
                 <span className="profile-badge plan-pick-badge" aria-hidden="true">{profile.letter}</span>
-                <span className="rail-menu-label">{profile.label}</span>
+                <span className="rail-menu-label">{profile.label}<AccessMark plan={profile} /></span>
                 {/* A dot, not the time: in a 256px menu the time squeezed the plan
                     names to "Te…" and "Ap…". The time is in the row's tooltip and
                     on the rail meters below. */}
