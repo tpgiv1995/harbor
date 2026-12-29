@@ -23,6 +23,8 @@ import { ResizeGrips } from './ResizeGrips.jsx';
 import { OrchPanel } from './orchestration/OrchPanel.jsx';
 import { OrchProjectPicker } from './orchestration/OrchProjectPicker.jsx';
 import { backgroundBusy, runStateCue } from '../shared/session-run-state.cjs';
+import { quietSince, railStatus } from './sidebar/rail-status.cjs';
+import { restPulse } from './pulse.js';
 import { applyTranscriptUpdate } from '../shared/transcript-blocks.cjs';
 import { OrchLiveRuns } from './orchestration/OrchLiveRuns.jsx';
 import { ArtifactsView } from './artifacts/ArtifactsView.jsx';
@@ -1005,10 +1007,11 @@ function App() {
   // and from the daemon's agent status otherwise: agent detection lags 60-150s,
   // and this feature is about promptness (same reason the voice settle-watcher
   // reads the transcript).
-  const { attention, attentionDescriptors, workingIds } = useMemo(() => {
+  const { attention, attentionDescriptors, workingIds, turnKey } = useMemo(() => {
     const map = new Map();
     const descriptors = [];
     const workingIds = [];
+    const turns = [];
     // The taskbar badge only speaks for sessions OPEN AS WINDOWS (badgeCounts
     // skips descriptors without open); the rail pips keep the wider per-row
     // semantics. Tiles persist in localStorage, so this survives a relaunch.
@@ -1036,11 +1039,12 @@ function App() {
           || isOrchestrationCwd({ cwd: session.cwd, label: session.project }),
       };
       descriptors.push(descriptor);
+      if (descriptor.open && descriptor.working) turns.push(id);
       if (descriptor.open && !descriptor.blocked && !descriptor.blockedOutside && (descriptor.working || descriptor.background)) workingIds.push(id);
       const state = attentionFor(descriptor, seenStore);
       if (state) map.set(id, state);
     }
-    return { attention: map, attentionDescriptors: descriptors, workingIds };
+    return { attention: map, attentionDescriptors: descriptors, workingIds, turnKey: turns.join('\n') };
   }, [sessionsWithSynthetic, railIds, transcripts, selectedId, seenStore, tiles, asksBySession, terminalDialogs]);
 
   // Every session waiting on you right now, from the same evidence as the
@@ -1075,6 +1079,12 @@ function App() {
   useEffect(() => {
     updateTaskbarBadge(planTaskbarBadge(badgeCounts(attentionDescriptors, seenStore)));
   }, [attentionDescriptors, seenStore]);
+
+  // An open window reads its own conversation and knows at once that a turn began; the list hears of it a minute or two
+  // later. So the window tells the list, and the two lights are one.
+  const turnIds = useMemo(() => new Set(turnKey.split('\n').filter(Boolean)), [turnKey]);
+
+  useEffect(() => window.harbor.win?.onMaximizeChange?.((state) => restPulse(state === null)), []); // null: minimized
 
   // Diagnostic, same posture as __harborSidebarStats: a marker that silently
   // fails to appear is indistinguishable from "nothing is waiting", so the
@@ -1871,15 +1881,18 @@ function App() {
     try { archived = new Set(JSON.parse(localStorage.getItem('harbor-archived') || '[]')); } catch { archived = new Set(); }
     return { archived, groups: jumpModel.railLabels(sidebarModel.projects || [], dates.projects) };
   }, [jumpOpen, sidebarModel]);
-  const stateFor = session => needsYou.has(session.id) ? 'Needs you'
-    : runStateCue(session, null, transcripts.get(session.id)?.header)?.kind === 'running' ? 'Working'
-      : attention.get(session.id) === 'finished' ? 'Finished' : session.isLive ? 'Ready' : 'Idle';
+  const lightFor = (session) => railStatus({ runState: runStateCue(session, null, transcripts.get(session.id)?.header),
+    attention: needsYou.has(session.id) ? 'blocked' : attention.get(session.id), dormant: session.dormant, sinceMs: quietSince(session) });
+  const stateFor = (session) => {
+    const { kind, unseen } = lightFor(session);
+    return { blocked: 'Needs you', running: 'Working', ready: unseen ? 'Finished' : 'Ready', asleep: 'Idle' }[kind];
+  };
   const jumpSessions = useMemo(() => (!jumpOpen || concealed ? [] : [...sessionsWithSynthetic.values()].filter((session) => !session.isWindowsEra).map((session) => ({
     hasJobs: session.background?.outstanding?.some((job) => job.blocking !== false),
     railLabels: jumpLabels.groups.get(session.id),
     id: session.id, project: session.project, title: session.title || session.childTitle, firstPrompt: session.firstPrompt, provider: session.provider,
     isLive: session.isLive, isArchived: session.isArchived || jumpLabels.archived.has(session.id), lastActiveMs: session.lastActiveMs,
-    state: needsYou.has(session.id) ? 'needs' : runStateCue(session, null, transcripts.get(session.id)?.header)?.kind === 'running' ? 'working' : attention.get(session.id) === 'finished' ? 'done' : 'idle',
+    state: { blocked: 'needs', running: 'working', ready: 'done', asleep: 'idle' }[lightFor(session).kind],
   }))), [jumpOpen, concealed, jumpLabels, sessionsWithSynthetic, needsYou, transcripts, attention]);
   const jumpCommands = useMemo(() => jumpModel.commandsFor({ selected: selectedId, orchEnabled, profiles, canReopen: Boolean(stage.justClosed) }), [selectedId, orchEnabled, profiles, stage.justClosed]);
   const [showMyDay, setShowMyDay] = useState(false);
@@ -2003,6 +2016,7 @@ function App() {
           selectedSessionId={selectedId}
           attention={attention}
           needsYou={needsYou}
+          turnIds={turnIds}
           searchRef={searchRef}
           onNewSession={openNewSession}
           view={view}

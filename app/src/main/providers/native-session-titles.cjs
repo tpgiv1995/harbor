@@ -7,7 +7,7 @@ async function readCodexTitles(configHome) {
   const titles = new Map();
   let text;
   try { text = await fs.promises.readFile(path.join(configHome, 'session_index.jsonl'), 'utf8'); }
-  catch { return titles; }
+  catch (error) { if (error?.code === 'ENOENT') return titles; throw error; } // held for a moment is not empty
   for (const line of text.split('\n')) {
     let record;
     try { record = JSON.parse(line); } catch { continue; }

@@ -13,7 +13,7 @@ const os = require('node:os');
 const loginPath = require('./login-path.js').applyLoginPath();
 console.log(`PATH: ${loginPath.source}`);
 console.log(`SSH_AUTH_SOCK: ${loginPath.sshAuthSock}`);
-const { createSidebarBridge } = require('./sidebar-bridge.js');
+const { STILL_READING, createSidebarBridge } = require('./sidebar-bridge.js');
 const { projectLabelForCwd: sharedProjectLabelForCwd } = require('../shared/project-label.cjs');
 const {
   ARTIFACT_SCHEME,
@@ -67,6 +67,7 @@ const {
 const { compareVersionsDesc, resolveClaudeBinary } = require('./providers/model-catalog.js');
 const { createMcpConnections } = require('./providers/mcp-connections.js');
 const { createCliUpdateChecker } = require('./providers/cli-updates.js');
+const { createHarborRelease } = require('./providers/harbor-release.js');
 const { createDelegateProvider, deriveRun, findQueueForWorkspace, isCodexRun, queuePath, sameWorkspace } = require('./providers/delegate.js');
 const { createTranscriptProvider, waitForHandoffPath, findProviderTranscript, readTranscriptTailSignal } = require('./providers/transcript.js');
 const { createAskTranscriptResolver } = require('./ask-transcript-path.js');
@@ -403,6 +404,14 @@ function setAppBadgeCount(count) {
   }
 }
 
+async function workflowRefusal({ sessionId, pane }) {
+  if (!await sidebarBridge.sure({ sessionId, pane })) return STILL_READING;
+  if (sidebarBridge.isDelegated(sessionId) || (pane && sidebarBridge.isDelegatedPane(pane.paneId))) {
+    return 'Delegated agents are read-only.';
+  }
+  return null;
+}
+
 // One launch path for every new-session entry point (rail +P/+T, stage slot,
 // app menu, Copilot-key chord). Claude Code does NOT write the session JSONL
 // until the first message (live-caught 2026-07-18). Claude now receives a
@@ -464,6 +473,8 @@ async function launchNewSession({
       let commandError = null;
       if (command) {
         try {
+          const reason = await workflowRefusal({ sessionId, pane: fresh });
+          if (reason) throw new Error(reason);
           const ready = await sessionSend.waitForClaudeReady(fresh.paneId);
           if (!ready) throw new Error(`${provider} did not become ready`);
           const sent = await sessionSend.send({ sessionId, text: command, pane: fresh, provider, strictTarget: background });
@@ -1162,7 +1173,15 @@ function registerIpc() {
     return terminalBridge.requestFocusPane({ paneId, workspaceId });
   });
 
-  ipcMain.handle('resume-session', async (_event, { id, detectedHome, overrides = null, movePlan }) => sessionOperationGate.run(id, async () => {
+  // Before anything is written to a session, what kind it is, from its file as it is now
+  // (sidebar-bridge.js, `sure`). Once everything was looked at this costs nothing.
+  const handleSurely = (channel, handler) => ipcMain.handle(channel, async (event, payload) => {
+    if (await sidebarBridge.sure(payload)) return handler(event, payload);
+    if (channel === 'session:menu-state') return null;
+    if (['resume-session', 'session:takeover'].includes(channel)) throw new Error(STILL_READING);
+    return { ok: false, texts: [], answer: '', partial: false, reason: STILL_READING };
+  });
+  handleSurely('resume-session', async (_event, { id, detectedHome, overrides = null, movePlan }) => sessionOperationGate.run(id, async () => {
     if (sidebarBridge.isDelegated(id)) throw new Error('Delegated agents are read-only. Send instructions to their parent session.');
     if (movePlan) {
       const change = require('./actions/change-plan.js').createPlanChange({
@@ -1177,6 +1196,7 @@ function registerIpc() {
       sessionSend.paneIdSet(),
       sidebarBridge.getSessionMeta(id).catch(() => null),
     ]);
+    if (sidebarBridge.isDelegated(id)) throw new Error('Delegated agents are read-only. Send instructions to their parent session.'); // since
     // Codex/cursor resume rides bin/ai; claude rides bin/claude-sessions.
     if (meta?.provider && meta.provider !== 'claude') {
       const result = await launchActions.resumeProviderSession({
@@ -1245,7 +1265,7 @@ function registerIpc() {
     return result;
   }, { changes: Boolean(overrides || movePlan) }));
 
-  ipcMain.handle('session:takeover', async (_event, { sessionId }) => {
+  handleSurely('session:takeover', async (_event, { sessionId }) => {
     if (sidebarBridge.isDelegated(sessionId)) throw new Error('Delegated agents are read-only. Send instructions to their parent session.');
     return takeoverHandler({ sessionId });
   });
@@ -1291,6 +1311,8 @@ function registerIpc() {
     }
 
     if (id === 'handoff') {
+      const reason = await workflowRefusal(current);
+      if (reason) return { ok: false, reason };
       const meta = await sidebarBridge.getSessionMeta(current.sessionId).catch(() => null);
       if (!meta?.path) return { ok: false, reason: 'selected session transcript path is unknown' };
       const before = await fs.stat(meta.path).then((stat) => stat.size).catch(() => 0);
@@ -1338,7 +1360,7 @@ function registerIpc() {
   ipcMain.handle('transcript:close', (_event, { sessionId }) => transcriptProvider.close(sessionId));
 
   ipcMain.handle('session:later', (_event, args) => sendLater.change(args));
-  ipcMain.handle('session:send', async (_event, payload) => {
+  handleSurely('session:send', async (_event, payload) => {
     // E2E only: report the send as delivered after a delay, touching no pane, so
     // a drive can reproduce what the renderer does while a real send is still in
     // flight (scripts/drive-draft-clear-win.js). Inert outside HARBOR_E2E.
@@ -1366,7 +1388,7 @@ function registerIpc() {
   // Interactive select menus: the command bar polls menu-state for the selected
   // pane and answers it in place, so a session parked on a menu is never a
   // dead-end that forces the raw terminal.
-  ipcMain.handle('session:menu-state', async (_event, payload) => {
+  handleSurely('session:menu-state', async (_event, payload) => {
     try {
       // The question's own text and options come from the session's transcript,
       // where Claude recorded the AskUserQuestion in full. The pane can only
@@ -1381,6 +1403,8 @@ function registerIpc() {
       // size+mtime keeps this poll at a stat. See providers/pending-ask.js.
       // Only Claude writes one there.
       const ask = !payload?.provider || payload.provider === 'claude' ? (await liveAskFor(payload?.sessionId))?.questions || null : null;
+      // A poll can resize the pane, dismiss a notice or walk a question batch.
+      if (sidebarBridge.isDelegated(payload?.sessionId) || sidebarBridge.isDelegatedPane(payload?.pane?.paneId)) return null;
       const menu = await sessionSend.getMenu({ ...payload, ask });
       if (ASKING_PROVIDERS.has(payload?.provider)) codexWindowStatus(payload.sessionId, { paneId: payload.pane?.paneId, asks: Boolean(menu) });
       return menu;
@@ -1408,7 +1432,7 @@ function registerIpc() {
   ipcMain.handle('session:work-meter', async (_event, payload) => {
     try { return await sessionSend.getWorkMeter(payload); } catch { return null; }
   });
-  ipcMain.handle('session:menu-answer', async (_event, payload) => {
+  handleSurely('session:menu-answer', async (_event, payload) => {
     try {
       if (sidebarBridge.isDelegated(payload?.sessionId)) throw new Error('Delegated agents are read-only.');
       // A sheet delivery navigates the batch by matching what the pane shows
@@ -1436,30 +1460,31 @@ function registerIpc() {
   ipcMain.handle('session:move-send', (_event, { sessionId, sendId, by } = {}) => (
     sessionSend.moveQueued(sessionId, sendId, by)
   ));
-  ipcMain.handle('session:take-back', (_event, { sessionId, paneId, workspaceId } = {}) => {
+  handleSurely('session:take-back', (_event, { sessionId, paneId, workspaceId } = {}) => {
     if (sidebarBridge.isDelegatedPane(paneId) || (sessionId && sidebarBridge.isDelegated(sessionId))) {
       return { ok: false, texts: [], reason: 'Delegated agents are read-only.' };
     }
     return sessionSend.takeBack({ sessionId, pane: { paneId, workspaceId } });
   });
   // A question beside the conversation (Claude's /btw, main/side-question.js).
-  ipcMain.handle('session:side-question', (_event, { sessionId, paneId, text, cancel } = {}) => {
+  handleSurely('session:side-question', (_event, { sessionId, paneId, text, cancel } = {}) => {
     if (sidebarBridge.isDelegatedPane(paneId) || (sessionId && sidebarBridge.isDelegated(sessionId))) {
       return { ok: false, answer: '', partial: false, reason: 'Delegated agents are read-only.' };
     }
     return cancel ? sideQuestion.cancel({ sessionId }) : sideQuestion.ask({ sessionId, paneId, text });
   });
-  ipcMain.handle('session:interrupt', async (_event, { paneId }) => {
+  handleSurely('session:interrupt', async (_event, { paneId }) => {
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     if (!paneId) return { ok: false, reason: 'no live pane to interrupt' };
     // In a side chat with the keyboard Escape would stop the chat's answer, not the turn.
     const stuck = await sessionSend.giveBackKeyboard(paneId).then(() => null, (error) => error);
     if (stuck) return { ok: false, reason: stuck.message };
+    if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     return terminalBridge.sendInput(paneId, '\x1b');
   });
   // Hand the messages waiting in Claude's own queue to the running turn (the
   // CLI's ctrl+x ctrl+s chord; see sessionSend.sendNow).
-  ipcMain.handle('session:send-now', (_event, { sessionId, paneId, workspaceId } = {}) => {
+  handleSurely('session:send-now', (_event, { sessionId, paneId, workspaceId } = {}) => {
     if (sidebarBridge.isDelegatedPane(paneId) || (sessionId && sidebarBridge.isDelegated(sessionId))) {
       return { ok: false, reason: 'Delegated agents are read-only.' };
     }
@@ -1526,7 +1551,7 @@ function registerIpc() {
       return { mode: null, reason: error.message };
     }
   });
-  ipcMain.handle('capabilities:cycle-permission-mode', async (_event, { paneId, workspaceId }) => {
+  handleSurely('capabilities:cycle-permission-mode', async (_event, { paneId, workspaceId }) => {
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     if (!paneId) return { ok: false, reason: 'no pane to cycle' };
     try {
@@ -1640,8 +1665,11 @@ function registerIpc() {
   ipcMain.handle('terminal:set-visible-panes', (_event, panes) => terminalBridge.setVisiblePanes(panes));
   ipcMain.handle('terminal:focus-pane', (_event, payload) => terminalBridge.focusPane(payload));
   ipcMain.handle('terminal:blur-pane', (_event, payload) => terminalBridge.blurPane(payload.paneId));
-  ipcMain.handle('terminal:send-input', (_event, payload) => sidebarBridge.isDelegatedPane(payload.paneId)
-    ? { ok: false, reason: 'Delegated agents are read-only.' } : terminalBridge.sendInput(payload.paneId, payload.text));
+  const keysInTurn = require('./in-turn.js').createInTurn();
+  ipcMain.handle('terminal:send-input', (_event, payload) => keysInTurn(payload.paneId, async () => {
+    if (!await sidebarBridge.sure(payload)) return { ok: false, reason: STILL_READING };
+    return sidebarBridge.isDelegatedPane(payload.paneId) ? { ok: false, reason: 'Delegated agents are read-only.' } : terminalBridge.sendInput(payload.paneId, payload.text);
+  }));
   ipcMain.handle('terminal:resize-pane', (_event, payload) => terminalBridge.resizePane(payload.paneId, payload));
   ipcMain.handle('terminal:focus-workspace', (_event, payload) => terminalBridge.focusWorkspace(payload.workspaceId));
   ipcMain.handle('terminal:create-workspace', (_event, payload) => terminalBridge.createWorkspace(payload));
@@ -1833,11 +1861,8 @@ function registerIpc() {
   ipcMain.handle('orchestration:watch-summaries', async (_event, { workspaces = [] } = {}) => {
     stopOrchSummaryWatchers();
     const unique = [...new Set(workspaces.filter(Boolean))];
-    // One watcher per workspace below, each with its own poll and debounce, so
-    // without this the same broadcast fired once per open workspace and the
-    // builds overlapped: each one fans out a history-worker `meta` per
-    // candidate session, and the overlap is what drowned the worker
-    // (2026-09-09). Calls during a build coalesce into one trailing build.
+    // Reuse this callback across all queue watches so they share one clock.
+    // A change during a build still gets one trailing build.
     const broadcast = createSingleFlight(() => buildOrchSummaries(unique).then((summaries) => {
       sendToRenderer('orchestration:summaries', summaries);
       clearTimeout(orchSummaryExpiryTimer);
@@ -2063,7 +2088,8 @@ let titleIndex = null;
 let titlerFoundNoneAt = -Infinity;
 let titlerAskedAgain = false; // while a pass was running
 function scheduleTitler() {
-  if (titlerQueued || !titleIndex) return;
+  // Who is somebody's helper is known only once all of them were looked at; no helper gets a paid name.
+  if (titlerQueued || !titleIndex || !sidebarBridge?.settled()) return;
   titlerQueued = true;
   const provider = createTitlesProvider({
     index: titleIndex.index,
@@ -2298,10 +2324,11 @@ function createWindow() {
   // Keep the renderer's maximize/restore control glyph in sync with real state.
   const sendMaxState = () => {
     if (window.isDestroyed()) return;
-    sendToRenderer('window:maximize-changed', windowPresentation.isMaximized(window));
+    // null is neither: out of sight. The page cannot tell by itself (backgroundThrottling is off above), and the
+    // pulse of the working dots rests then (renderer/pulse.js).
+    sendToRenderer('window:maximize-changed', window.isMinimized() || !window.isVisible() ? null : windowPresentation.isMaximized(window));
   };
-  window.on('maximize', sendMaxState);
-  window.on('unmaximize', sendMaxState);
+  for (const event of ['maximize', 'unmaximize', 'minimize', 'restore', 'hide', 'show']) window.on(event, sendMaxState);
   // A harness copy keeps its badge to itself. Windows groups every window of one
   // AppUserModelID under one taskbar button and shows the newest overlay any of
   // them set, so a copy's sample questions stood on the real Harbor's button and
@@ -2769,7 +2796,11 @@ app.whenReady().then(async () => {
     configuredBin: (id) => harborConfig?.providers?.[id]?.bin ?? null,
     configuredHomes: (id) => (harborConfig?.profiles || []).filter((p) => p.provider === id).map((p) => p.configHome),
   });
-  cliUpdates.subscribe((state) => sendToRenderer('cli-updates:changed', state));
+  // Harbor's own newest version stands in the same notice, as `harbor` beside the providers.
+  const harborRelease = createHarborRelease({ appDir: path.join(__dirname, '../..'), packaged: app.isPackaged, running: app.getVersion(), log: (message) => console.warn(message) });
+  const withHarbor = async (state) => ({ ...state, harbor: await harborRelease.state() });
+  const tellUpdates = async (state) => sendToRenderer('cli-updates:changed', await withHarbor(state || await cliUpdates.state()));
+  cliUpdates.subscribe((state) => { tellUpdates(state).catch(console.warn); });
   cliUpdates.onInstalledChanged((change) => { refreshProviderModels(change).catch(console.warn); });
   if ((!e2eMode || updatesFixture) && process.env.HARBOR_NO_UPDATE_CHECK !== '1') {
     const delayMs = Number(process.env.HARBOR_UPDATE_CHECK_DELAY_MS)
@@ -2778,6 +2809,7 @@ app.whenReady().then(async () => {
       cliUpdates.check().catch((error) => {
         console.warn(`cli-updates: check failed: ${error.message}`);
       });
+      harborRelease.check().then(() => tellUpdates()).catch(console.warn);
     };
     const firstCheck = setTimeout(runCheck, delayMs);
     firstCheck.unref?.();
@@ -2803,7 +2835,11 @@ app.whenReady().then(async () => {
         log: normalizePreferences(harborConfig.preferences).usageDebugLog,
       },
   );
-  planUsageProvider = createPlanUsageProvider({ usageProvider, profiles: harborConfig.profiles });
+  planUsageProvider = createPlanUsageProvider({
+    usageProvider, profiles: harborConfig.profiles,
+    codexLogs: () => sidebarBridge?.codexLogs() ?? null,
+    livePanes: () => sidebarBridge?.getLivePanes() ?? [],
+  });
   codexUsage = createCodexUsage({ profiles: harborConfig.profiles, getPlans: () => planUsageProvider.getCodexPlans(), onChange: broadcastUsageUpdate });
   // One decision, made once, for every path that can touch state belonging to
   // processes this app did not start (see main/isolation.js): where the
@@ -2929,6 +2965,7 @@ app.whenReady().then(async () => {
     scanForSessionOwner: (sessionId) => platform.findSessionOwner(sessionId),
   });
   launchActions = createLaunchActions({
+    isReadOnly: id => sidebarBridge.isDelegated(id),
     execFile: injectableExecFile,
     profiles: harborConfig.profiles,
     // Anything short of proof leaves the guard standing; resumeSession treats
@@ -2969,6 +3006,11 @@ app.whenReady().then(async () => {
     cacheDir: harborConfig.paths.cacheDir,
     profiles: harborConfig.profiles,
     titlesFile,
+    providers: {
+      metadataFile: path.join(harborConfig.paths.cacheDir, 'provider-session-metadata.json'),
+      // What the version before the catalog had saved, taken over once.
+      factsFile: path.join(harborConfig.paths.cacheDir, 'provider-row-facts.json'),
+    },
   });
   titleIndex = { index: historyProvider.titleIndex, titlesFile };
   liveSessions = createLiveSessions({
@@ -2985,10 +3027,8 @@ app.whenReady().then(async () => {
     projectLabelForCwd,
     history: historyProvider,
     profiles: harborConfig.profiles,
-    providerMetadataFile: path.join(harborConfig.paths.cacheDir, 'provider-session-metadata.json'),
-    // Both scans the window waits on resume from disk instead of starting
-    // cold on every launch (2026-10-09). A harness (E2E) never persists them.
-    providerFactsCacheFile: e2eMode ? null : path.join(harborConfig.paths.cacheDir, 'provider-row-facts.json'),
+    // The scan of the background resumes from disk instead of starting cold on every
+    // launch (2026-10-09). A harness (E2E) never persists it.
     delegationScanCacheFile: e2eMode ? null : path.join(harborConfig.paths.cacheDir, 'background-fold-2.json'),
     delegationLinksFile: process.env.HARBOR_DELEGATIONS_FILE || path.join(harborConfig.paths.cacheDir, 'delegation-links.json'),
     // A person's own session names live beside config.json: state, not a cache.
@@ -2997,6 +3037,7 @@ app.whenReady().then(async () => {
     railPromotionsFile: process.env.HARBOR_RAIL_PROMOTIONS_FILE || path.join(path.dirname(resolveConfigFile({ app })), 'rail-promotions.json'),
   });
   terminalBridge = createTerminalBridge({
+    sidebar: sidebarBridge,
     env: process.env,
     sessionStorePolicy,
     // Sibling of the takeover kill: closePaneTab escalates SIGTERM/SIGKILL onto
@@ -3082,6 +3123,7 @@ app.whenReady().then(async () => {
     terminalBridge,
     launchActions: gateLaunchActions(launchActions, sessionOperationGate),
     getSessionMeta: (id) => sidebarBridge.getSessionMeta(id),
+    isReadOnly: (id, paneId) => sidebarBridge.isDelegated(id) || Boolean(paneId && sidebarBridge.isDelegatedPane(paneId)),
     resolveTranscriptPath: (id) => askTranscript.resolve(id),
     recheckProviderTitle: paneId => sidebarBridge.recheckProviderTitle(paneId),
     links: paneLinks,
@@ -3098,11 +3140,12 @@ app.whenReady().then(async () => {
     newSessionOptions: () => (harborConfig ? newSessionOptions(harborConfig) : null),
     launchNewSession,
     listPanes: async () => { const res = await sendClient.snapshot(); return (res?.snapshot || res || {}).panes || []; },
-    isDelegated: (id) => sidebarBridge.isDelegated(id),
+    isDelegated: async (id) => !(await sidebarBridge.sure({ sessionId: id })) || sidebarBridge.isDelegated(id),
     send: (payload) => sessionSend.send(payload),
     log: (message) => lifecycle.note('control-intent', { message }),
   });
   const takeoverOwner = createTakeoverOwner({
+    isReadOnly: id => sidebarBridge.isDelegated(id),
     ownerProbe: sessionOwnerProbe,
     platform: {
       killProcess: (pid, signal) => platform.killProcess(pid, signal),
@@ -3365,6 +3408,8 @@ app.whenReady().then(async () => {
       iconsDir: projectIcons.dir,
       cacheDir: harborConfig.paths.cacheDir,
       listIcons: () => projectIcons.list(),
+      // Claude's sessions, once all of them are known.
+      listSessions: () => (sidebarBridge?.settled() ? sidebarBridge.getHistoryRows().filter((row) => row.meta).map((row) => ({ id: row.id, cwd: row.cwd, start: row.meta.start, last: row.lastActive })) : []),
       bundledSlugs: bundledIconSlugs(),
       resizeToPng: (buffer, px) => nativeImage.createFromBuffer(buffer)
         .resize({ width: px, height: px, quality: 'best' })
@@ -3414,11 +3459,19 @@ app.whenReady().then(async () => {
   ipcMain.handle('artifacts:list', () => artifactsProvider.list());
   // Provider CLI updates. install/restore-config are the only two that change
   // anything on disk, and both are reachable ONLY from a click in the chip.
-  ipcMain.handle('cli-updates:get-state', () => cliUpdates.state());
-  ipcMain.handle('cli-updates:check', () => cliUpdates.check());
+  ipcMain.handle('cli-updates:get-state', async () => withHarbor(await cliUpdates.state()));
+  ipcMain.handle('cli-updates:check', async () => {
+    const [state] = await Promise.all([cliUpdates.check(), harborRelease.check()]);
+    return withHarbor(state);
+  });
   ipcMain.handle('cli-updates:notes', (_event, { provider } = {}) => cliUpdates.releaseNotes(provider));
   ipcMain.handle('cli-updates:install', (_event, { provider, version } = {}) => cliUpdates.install(provider, version));
-  ipcMain.handle('cli-updates:dismiss', (_event, { provider, version } = {}) => cliUpdates.dismiss(provider, version));
+  ipcMain.handle('cli-updates:dismiss', async (_event, { provider, version } = {}) => {
+    if (provider !== 'harbor') return cliUpdates.dismiss(provider, version);
+    const answer = await harborRelease.dismiss(version);
+    await tellUpdates();
+    return answer;
+  });
   ipcMain.handle('cli-updates:config-diff', (_event, { provider, snapshotId } = {}) => cliUpdates.configDiff(provider, snapshotId));
   ipcMain.handle('cli-updates:restore-config', (_event, { provider, snapshotId } = {}) => cliUpdates.restoreConfig(provider, snapshotId));
   ipcMain.handle('artifacts:open-external', async (_event, { path: target } = {}) => {
@@ -3472,7 +3525,7 @@ app.whenReady().then(async () => {
     },
     openExternal: (url) => openExternalLink(url),
     sendCommand: async ({ sessionId, pane, text }) => {
-      if (sidebarBridge.isDelegated(sessionId)) return { ok: false, reason: 'Delegated agents are read-only.' };
+      if (!(await sidebarBridge.sure({ sessionId, pane })) || sidebarBridge.isDelegated(sessionId)) return { ok: false, reason: 'Delegated agents are read-only.' };
       return sessionSend.send({ sessionId, pane, text, provider: 'claude' });
     },
     transcriptPathFor: (sessionId) => askTranscript.resolve(sessionId),
@@ -3578,6 +3631,7 @@ app.whenReady().then(async () => {
   // as the tool's own input. Under E2E, HARBOR_E2E_ASK_OWN_ALL=1 claims every
   // request so a drive can seed one without a daemon.
   askInbox = createAskInbox({
+    sidebar: sidebarBridge,
     env: process.env,
     openExternal: (url) => shell.openExternal(url),
     ownsSession: (sessionId) => {
@@ -3645,6 +3699,7 @@ app.whenReady().then(async () => {
     emit: (value) => sendToRenderer('later:changed', value),
     deliver: async (item) => {
       const { sessionId } = item;
+      if (!(await sidebarBridge.sure({ sessionId }))) throw Error(STILL_READING);
       const row = sidebarBridge.getState().model.projects.flatMap((group) => group.sessions).find((session) => session.id === sessionId);
       if (!row || subSessionReadOnly(row) || sidebarBridge.isDelegated(sessionId) || row.outside?.status === 'working') {
         throw Error('Open the session and check it before sending.');
@@ -3684,7 +3739,6 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => sendLater.resume());
   await sendLater.start();
   createWindow();
-  sidebarBridge.startBackgroundMigration?.();
   lifecycle.note('window-created', {
     daemon: daemonBanner === 'ok' ? 'ok' : (daemonBanner?.error || 'unknown'),
     historyRows: sidebarBridge.getState().historyCount,

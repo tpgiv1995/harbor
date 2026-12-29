@@ -17,7 +17,8 @@
 // answers (sessions that wait: marked, every way to answer in sight, and each one sent through the hook's files),
 // quote (Copy and Quote under a prompt and under a reply; the clipboard is stood in for, never written),
 // since (the way to "New since you looked": watched, missed, another program in front, above, below, and
-// 500 new messages in a real session file).
+// 500 new messages in a real session file), lights (every state a session can be in and the light it must show), pulse (what the
+// pulse of the working dots costs, off and on by turns), update (a newer version of Harbor is out: the title bar, the list, what is new, the page, skip).
 // A scene's assertions are geometry only; the captures are read by a person.
 
 const { spawn, execSync } = require('node:child_process');
@@ -301,11 +302,21 @@ async function main() {
     HARBOR_CLI_UPDATES_FILE: path.join(tmp, 'cli-updates.json'),
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  // Nothing else may work while the pulse is measured: no real Codex, Cursor or Gemini history to read.
+  if (SCENES.includes('pulse')) { const bare = path.join(tmp, 'home'); for (const part of ['Roaming', 'Local']) fs.mkdirSync(path.join(bare, 'AppData', part), { recursive: true }); Object.assign(env, { USERPROFILE: bare, HOME: bare, APPDATA: path.join(bare, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(bare, 'AppData', 'Local'), CODEX_HOME: path.join(bare, '.codex') }); }
+  if (SCENES.includes('update')) {
+    // The real checker answers from this file as if GitHub had: two newer versions of Harbor, and one of a CLI.
+    const page = (version, lines) => ({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: '2026-01-02T03:04:05Z', body: `## Download\n\n| Windows | file |\n\n## What's new\n\n${lines.map((l) => `- ${l}`).join('\n')}\n` });
+    env.HARBOR_CLI_UPDATES_FIXTURE = path.join(tmp, 'updates.json');
+    fs.writeFileSync(env.HARBOR_CLI_UPDATES_FIXTURE, JSON.stringify({ checkedAt: new Date(Date.now() - 240_000).toISOString(),
+      harborReleases: [page('99.5.0', ['**A status light means the same thing everywhere.** Pulsing blue works, green waits for you, gold asks you something, and a grey ring is at rest.', '**Harbor starts in seconds.** The list of your sessions is kept in a small database.']), page('99.4.0', ['Fixed a message that was sent twice.'])],
+      providers: { claude: { id: 'claude', label: 'Claude Code', installed: '2.1.1', latest: '2.1.1', dismissed: [], history: [], flags: [] } } }));
+  }
   const askDir = path.join(tmp, 'asks');
   if (SCENES.includes('answers')) Object.assign(env, { HARBOR_ASK_DIR: askDir, HARBOR_E2E_ASK_OWN_ALL: '1' });
   const renderer = arg('renderer', null);
   if (renderer) env.VITE_DEV_SERVER_URL = require('node:url').pathToFileURL(path.resolve(renderer)).href;
-  const antiThrottle = SCENES.includes('gpu') ? ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] : [];
+  const antiThrottle = SCENES.includes('gpu') || SCENES.includes('pulse') ? ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] : [];
   const child = spawn(ELECTRON, [APP_DIR, `--remote-debugging-port=${PORT}`, '--no-focus-steal', ...antiThrottle], {
     env, windowsHide: true, stdio: ['ignore', fs.openSync(path.join(OUT, 'electron.log'), 'w'), fs.openSync(path.join(OUT, 'electron.err.log'), 'w')],
   });
@@ -416,6 +427,30 @@ async function main() {
         await sleep(200);
       }
     }
+    if (SCENES.includes('update')) {
+      const text = (sel) => cdp.eval(`document.querySelector(${JSON.stringify(sel)})?.textContent.trim() || ''`);
+      const press = (sel) => cdp.eval(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].at(-1); if (!e) return false; e.click(); return true; })()`);
+      for (const sizeName of ['pat', 'mock']) {
+        await show(6, SIZE_TABLE[sizeName]);
+        await waitFor(cdp, `/^Harbor 99\\.5\\.0 is out$/.test(document.querySelector('.updates-chip')?.textContent.trim() || '')`, 'the title bar names the new version', 20_000);
+        await cdp.shot(`update-${sizeName}-bar`);
+        await press('.updates-chip'); await sleep(400);
+        await cdp.shot(`update-${sizeName}-menu`);
+        await press('.upd-harbor .upd-notes-toggle'); await sleep(300);
+        await cdp.shot(`update-${sizeName}-notes`);
+        const seen = await cdp.eval(`(() => { const row = document.querySelector('.upd-harbor'), menu = document.querySelector('.updates-menu').getBoundingClientRect(), a = row.querySelector('a.upd-btn'), b = row.querySelector('button.upd-btn'); return { first: document.querySelector('.upd-row') === row, link: a.href, target: a.target, same: Math.abs(a.getBoundingClientRect().height - b.getBoundingClientRect().height), versions: [...row.querySelectorAll('.upd-section-title')].map((e) => e.textContent), lines: row.querySelectorAll('.upd-line').length, stars: /\\*\\*/.test(row.textContent), inside: menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight }; })()`);
+        step(`update ${sizeName}: ${JSON.stringify(seen)}`);
+        if (!seen.first || !/^https:\/\/github\.com\/[\w.-]+\/harbor\/releases\/tag\/v99\.5\.0$/.test(seen.link) || seen.target !== '_blank' || seen.same > 0.5 || seen.versions.join() !== '99.5.0,99.4.0' || seen.lines !== 3 || seen.stars || !seen.inside) problems.push(`update ${sizeName}: ${JSON.stringify(seen)}`);
+        await press('.menu-backdrop'); await sleep(200);
+      }
+      await press('.updates-chip'); await sleep(300);
+      await cdp.eval(`[...document.querySelectorAll('.upd-harbor button')].find((e) => /Skip/.test(e.textContent)).click()`);
+      await waitFor(cdp, `!document.querySelector('.updates-chip')`, 'a skipped version leaves the title bar', 5000);
+      const kept = JSON.parse(fs.readFileSync(path.join(tmp, 'harbor-release.json'), 'utf8'));
+      if (kept.skipped.join() !== '99.5.0') problems.push(`skip was not kept: ${JSON.stringify(kept.skipped)}`);
+      if (await cdp.eval(`document.querySelectorAll('.updates-menu').length`)) problems.push('the menu stayed open after the skip');
+      step(`update: skipped, title bar says "${await text('.updates-chip')}"`);
+    }
     if (SCENES.includes('states')) {
       const size = SIZE_TABLE.mock;
       await show(6, size, { header: { 0: { working: true, workingText: 'Running npm test' }, 1: { blocked: true }, 3: { processAlive: false, working: false, lastWriteMs: Date.now() - 3600000 } } });
@@ -435,6 +470,60 @@ async function main() {
       await cdp.hover('.sr');
       await cdp.shot('states-hover-row');
       await cdp.unhover();
+    }
+    if (SCENES.includes('lights')) {
+      // Every state a session can be in, and the one of the four lights it must show, in the list and in its window alike.
+      const HOUR = 3600_000, job = (kind, more = {}) => ({ outstanding: [{ id: 'j', kind, description: 'Job', startedMs: Date.now() - 300_000, blocking: true, status: 'running', ...more }] });
+      const CASES = [
+        ['running', 'its turn runs', {}, { working: true, workingText: 'Running npm test' }], ['blocked', 'a question', {}, { blocked: true }],
+        ['running', 'waits for two helpers', { background: { outstanding: [...job('agent').outstanding, { ...job('agent').outstanding[0], id: 'k' }] } }], ['asleep', 'put to sleep', {}],
+        ['ready', 'finished a while ago', {}], ['ready', 'only a server is left on', { background: job('command', { standing: true }) }],
+        ['asleep', 'seen, quiet for three hours', { lastActiveMs: Date.now() - 3 * HOUR }, {}], ['ready unseen', 'finished, not looked at', { lastActiveMs: Date.now() }],
+        ['asleep unseen', 'finished, then slept', { lastActiveMs: Date.now() }], ['running', 'waits for a test run', { background: job('command') }],
+        ['ready', 'a call nobody hears of', { background: job('mcp', { startedMs: Date.now() - 6 * HOUR }) }], ['asleep', 'closed', { isLive: false, paneId: null, workspaceId: null }],
+      ];
+      const COLOR = { running: 'rgb(67, 127, 254)', blocked: 'rgb(255, 201, 60)', ready: 'rgb(36, 178, 124)', asleep: 'rgb(111, 115, 122)' };
+      for (const sizeName of SIZES) {
+        await cdp.eval('window.__look.close()'); await cdp.size(SIZE_TABLE[sizeName]);
+        await cdp.eval(`(() => { const L = window.__look, more = ${JSON.stringify(CASES.map(([, , row], i) => ({ project: 'harbor', cwd: `C:/work/${i}`, ...row })))}, head = ${JSON.stringify(CASES.map(([want, , , header]) => header || (want.startsWith('asleep') ? { processAlive: false } : {})))}; L.push(L.model(12, more)); L.feed(12, { header: head }); L.open(12); return 1; })()`);
+        await waitFor(cdp, `document.querySelectorAll('.win2:not(.slot)').length === 12`, '12 windows', 20_000);
+        await cdp.eval(`document.querySelector('.win2[data-session-id="look-05"]').click(); if (/^Expand/.test(document.querySelector('.rail-collapse-all')?.title || '')) document.querySelector('.rail-collapse-all').click(); 1`);
+        await sleep(700);
+        const got = await cdp.eval(`(() => { const of = (el) => { if (!el) return null; const c = getComputedStyle(el); return c.backgroundColor === 'rgba(0, 0, 0, 0)' ? (/rgb\\([^)]*\\)/.exec(c.boxShadow) || [''])[0] + ' ring' : c.backgroundColor; };
+          return Array.from({ length: 12 }, (_, i) => { const id = window.__look.sid(i), row = document.querySelector('.sr[data-session-id="' + id + '"]'); return { list: of(row?.querySelector('.sr-d')), window: of(document.querySelector('.win2[data-session-id="' + id + '"] .runstate-dot')), unseen: row?.classList.contains('unseen'), says: row?.querySelector('.sr-d')?.title }; }); })()`);
+        CASES.forEach(([want, name], i) => {
+          const [kind, unseen] = want.split(' '), color = COLOR[kind] + (kind === 'asleep' ? ' ring' : '');
+          if (got[i].list !== color || got[i].unseen !== Boolean(unseen)) problems.push(`lights/${sizeName}: ${name}: the list shows ${JSON.stringify(got[i])}`);
+          if (got[i].window !== color) problems.push(`lights/${sizeName}: ${name}: the window shows ${got[i].window}, not ${color}`);
+          step(`${kind.padEnd(8)}${name.padEnd(30)}${got[i].says}`);
+        });
+        await cdp.shot(`lights-${sizeName}`);
+      }
+    }
+    if (SCENES.includes('pulse')) {
+      // What the pulse of the working dots costs, in the whole app: off and on by turns, 16 s each.
+      const cpu = () => { const out = execSync(`powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process -Filter 'ParentProcessId=${child.pid} or ProcessId=${child.pid}' | ForEach-Object { $_.ProcessId.ToString() + ' ' + ($_.KernelModeTime + $_.UserModeTime) + ' ' + ([regex]::Match($_.CommandLine, 'type=([a-z-]+)').Groups[1].Value) }"`, { windowsHide: true, encoding: 'utf8' }); return { at: Date.now(), of: Object.fromEntries(out.trim().split(/\r?\n/).map((l) => l.split(' ')).map(([, t, kind]) => [kind || 'main', Number(t) / 1e4]).filter(([kind]) => /^(main|renderer|gpu-process)$/.test(kind))) }; };
+      // Test mode alone runs a frame loop for its lag report (startLagMonitor), which wakes the window at every refresh: 17 to 30% of a thread.
+      await cdp.eval(`(() => { const ask = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (fn) => (/-\\s*16\\)/.test(String(fn)) ? 0 : ask(fn)); return 1; })()`);
+      await cdp.size(SIZE_TABLE.pat);
+      await cdp.eval(`(() => { const L = window.__look, more = Array.from({ length: 12 }, (_, i) => ({ project: 'harbor', cwd: 'C:/work/' + i, lastActiveMs: Date.now() - i * 1000 })); L.push(L.model(12, more)); L.feed(12, { header: Array.from({ length: 12 }, (_, i) => (i < 6 ? { working: true, workingText: 'Working' } : {})) }); L.open(12); return 1; })()`);
+      await waitFor(cdp, `document.querySelectorAll('.win2:not(.slot)').length === 12`, '12 windows', 20_000); await sleep(8000);
+      const rest = (hidden) => cdp.eval(`(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event('visibilitychange')); return [...document.querySelectorAll('.sr-d.running, .runstate-running .runstate-dot, .needs-dot.working')].length; })()`);
+      const seen = () => cdp.eval(`(async () => { const dots = [...document.querySelectorAll('.runstate-running .runstate-dot')], got = new Set(); let frames = 0, go = true; const f = () => { frames += 1; if (go) requestAnimationFrame(f); }; for (let i = 0; i < 90; i += 1) { got.add(dots.map((d) => d.style.opacity || '1').join()); await new Promise((r) => setTimeout(r, 40)); } go = false; return { values: got.size, inStep: [...got].every((v) => new Set(v.split(',')).size === 1), animations: document.getAnimations().length }; })()`);
+      const runs = { off: [], on: [] };
+      for (const mode of Array.from({ length: 12 }, (_, i) => (i % 4 === 0 || i % 4 === 3 ? 'off' : 'on'))) {
+        const dots = await rest(mode === 'off'); await sleep(1500);
+        const a = cpu(); await sleep(16_000); const b = cpu(); const sec = b.at - a.at;
+        const share = Object.fromEntries(Object.keys(b.of).map((k) => [k, 100 * (b.of[k] - (a.of[k] ?? b.of[k])) / sec]));
+        const all = Object.values(share).reduce((x, y) => x + y, 0); runs[mode].push([all, share.renderer + share['gpu-process']]);
+        step(`pulse ${mode.padEnd(3)} ${dots} dots  all ${all.toFixed(1)}% of a thread (${Object.entries(share).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ')})`);
+      }
+      await rest(false); await sleep(300);
+      const what = await seen(), middle = (mode, n) => { const s = runs[mode].map((r) => r[n]).sort((x, y) => x - y); return (s[2] + s[3]) / 2; };
+      step(`pulse: ${JSON.stringify(what)}; costs ${(middle('on', 1) - middle('off', 1)).toFixed(1)}% of a thread in window and graphics (${middle('off', 1).toFixed(1)} to ${middle('on', 1).toFixed(1)}), ${(middle('on', 0) - middle('off', 0)).toFixed(1)}% with main; middle values`);
+      if (what.values < 5 || !what.inStep || what.animations) problems.push(`the pulse does not run as it should: ${JSON.stringify(what)}`);
+      await rest(true); await sleep(200);
+      if (await cdp.eval(`[...document.querySelectorAll('.runstate-dot, .sr-d')].some((d) => d.style.opacity)`)) problems.push('a resting dot is not a full one');
     }
     const pointer = (type, box, more = {}) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, ...more });
     const boxOf = (selector) => cdp.eval(`(() => { const r = ${selector}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, bottom: r.bottom }; })()`);

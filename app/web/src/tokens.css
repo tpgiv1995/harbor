@@ -77,8 +77,7 @@
   --err-text: #ffb3b3;
   --err-rgb: 217 138 138;
   --finished: #a98bff;
-  --dormant: #8d96b5;
-  --background-work: #79a6ff;
+  --dormant: #6f737a;
   /* Who wrote a message: the desktop's own values (test/web/message-bubbles.test.js keeps the two alike). */
   --mine: rgb(255 255 255 / 6%);
   --mine-ln: transparent;

@@ -4,7 +4,6 @@ const { EventEmitter } = require('node:events');
 const fsp = require('node:fs/promises');
 const { createControlClient } = require('./session-daemon/factory.js');
 const { createHistoryProvider } = require('./providers/history.js');
-const { createProviderHistory } = require('./providers/provider-history.js');
 const { buildProviderPreview } = require('./providers/provider-preview.js');
 const { acquireStoreLock, saveUnderLock, withFreshDocument, textOf } = require('./store-lock.js');
 const { createProviderSessionLinker, codexTitleIndex } = require('./providers/provider-session-link.js');
@@ -14,6 +13,7 @@ const { watchPath: watchSessionNames } = require('./watch-path.js');
 const { basename: fileBasename, dirname: fileDirname } = require('node:path');
 const { parseLocalDateTime } = require('../shared/date-roll.cjs');
 const { freshWorking } = require('../shared/claude-turn-state.cjs');
+const { awaitsWork, neverEnds } = require('../shared/session-run-state.cjs');
 const { createDelegationIndex, buildDelegationGroups, ageDelegationGroups, delegationSummaries, readDelegationLinks, mergeDelegationLinks } = require('./providers/delegations.js');
 const { createSingleFlight } = require('./single-flight.js');
 const { createSidebarPublisher } = require('../shared/sidebar-sync.cjs');
@@ -163,17 +163,16 @@ function createSidebarBridge(options = {}) {
   const history = options.history || createHistoryProvider();
   // Codex/cursor sessions ride their own transcript stores; without these
   // rows the rail was Claude-only and non-Claude windows had no identity.
-  const providerHistory = options.providerHistory === null
-    ? null
-    : options.providerHistory || createProviderHistory({
-      projectLabelForCwd: options.projectLabelForCwd,
-      profiles: options.profiles,
-      metadataFile: options.providerMetadataFile,
-      factsCacheFile: options.providerFactsCacheFile,
-    });
+  const providerHistory = options.providerHistory === undefined ? history.providerHistory || null : options.providerHistory;
+  // Every file of every provider was asked for once (CATALOG.md, contract 1).
+  const listComplete = () => history.isComplete?.() !== false && providerHistory?.isComplete?.() !== false;
   const makeClient = options.createControlClient || createControlClient;
   const emitter = new EventEmitter();
   const publisher = createSidebarPublisher();
+  // Only the phone server holds refreshes. Watches and daemon events still
+  // update their inputs. One merge on release replaces every skipped patch.
+  let refreshesHeld = false;
+  let releasing = false;
   let paneRows = new Map();
   let liveState = { workspaces: [], panes: [] };
   let historySessions = [];
@@ -252,8 +251,17 @@ function createSidebarBridge(options = {}) {
     railPromotionChange = change.catch(() => {});
     return change;
   };
-  const reloadRailPromotions = async () => {
-    const next = await readRailPromotions();
+  // One that would not be read is read again: a pin that was taken off elsewhere is what
+  // makes a worker read-only.
+  const reloadRailPromotions = async (tries = 0) => {
+    let next;
+    try { next = await readRailPromotions(); } catch {
+      if (closed) return;
+      clearTimeout(railPromotionsTimer);
+      railPromotionsTimer = setTimeout(() => reloadRailPromotions(tries + 1), Math.min(30_000, 250 * 2 ** tries));
+      railPromotionsTimer.unref?.();
+      return;
+    }
     const before = [...railPromotions.keys()].sort().join('\n');
     railPromotions = next;
     if (before !== [...next.keys()].sort().join('\n')) { stampRailPromotions(); publish(); }
@@ -264,7 +272,7 @@ function createSidebarBridge(options = {}) {
       railPromotionsWatcher = watchPath(path.dirname(railPromotionsFile), {}, (_event, filename) => {
         if (filename && String(filename) !== path.basename(railPromotionsFile)) return;
         clearTimeout(railPromotionsTimer);
-        railPromotionsTimer = setTimeout(() => { reloadRailPromotions().catch(() => {}); }, 150);
+        railPromotionsTimer = setTimeout(() => reloadRailPromotions(), 150);
       });
     } catch { railPromotionsWatcher = null; }
   };
@@ -272,7 +280,49 @@ function createSidebarBridge(options = {}) {
   let delegationGroups = [];
   // Identity outlives the 48h evidence window. Keep only child -> parent ids,
   // never commands or prompts, in the relocated cache selected by composition.
-  let delegationLinks = null; let delegationLinksRead = false;
+  let delegationLinks = null; let linksStamp = null;
+  let linksUnread = Boolean(options.delegationLinksFile); // whose helper a session is, is not known
+  let linksTimer = null; let linksTries = 0;
+  // The other Harbor program writes that file too: read again when it is another one.
+  const readLinks = async () => {
+    if (!options.delegationLinksFile) { delegationLinks ??= {}; return; }
+    try {
+      const stat = await fsp.stat(options.delegationLinksFile).catch((error) => { if (error?.code === 'ENOENT') return null; throw error; });
+      const stamp = stat ? `${stat.size}:${stat.mtimeMs}:${stat.ino}` : '-';
+      if (stamp !== linksStamp) {
+        delegationLinks = await readDelegationLinks(options.delegationLinksFile);
+        linksStamp = stamp;
+        const updates = {};
+        for (const row of historySessions) {
+          const parent = parentOf(row);
+          if (seededHistory === historySessions && parent !== row.delegatedBy) updates[row.id] = parent;
+          row.delegatedBy = parent;
+        }
+        seededHistory = historySessions;
+        if (Object.keys(updates).length) delegationIndex?.updateLinks?.(updates);
+      }
+      linksUnread = false;
+      clearTimeout(linksTimer);
+      linksTimer = null;
+    } catch (error) {
+      // They may have changed. Read again on a clock of their own: a pass that goes well
+      // would set back one it shared.
+      linksUnread = true;
+      if (!closed && !linksTimer) {
+        linksTimer = setTimeout(() => {
+          linksTimer = null;
+          readLinks().then(() => refreshDelegations()).catch(() => {});
+        }, Math.min(60_000, 1000 * 2 ** linksTries));
+        linksTimer.unref?.();
+        linksTries += 1;
+      }
+      throw error;
+    }
+    linksTries = 0;
+  };
+  // What a session's own files say comes before what Harbor saw. Gemini writes it in its
+  // database, Codex in the transcript.
+  const parentOf = (row) => row.lineage?.parentThreadId || row.nativeParent || delegationLinks?.[row.id] || null;
   let seededHistory = null; let previousEvidenceIds = new Set(); let summaryIds = new Set();
   const sessionId = (p) => typeof p?.agent_session === 'string' ? p.agent_session : p?.agent_session?.value;
   const interactivePanes = new Map();
@@ -286,35 +336,196 @@ function createSidebarBridge(options = {}) {
     return plan ? { ...pane, profile_id: plan } : pane;
   };
   const resolvedPanes = () => (providerLinker ? providerLinker.apply(liveState.panes) : liveState.panes)
-    .map((pane) => ({ ...pane, isLiveInteractive: interactivePanes.get(pane.pane_id)?.interactive === true }));
+    .map((pane) => { const seen = interactivePanes.get(pane.pane_id); return { ...pane, isLiveInteractive: seen?.interactive === true && seen.session === sessionId(pane) }; });
   const liveSessionIds = () => resolvedPanes().map(sessionId).filter(Boolean);
   // The next look at the background when no event asks for one first (delegations-worker.js).
   let delegationTimer = null;
   const lookAgain = (ms) => {
     clearTimeout(delegationTimer);
-    if (closed || !(ms > 0)) return;
+    if (closed || refreshesHeld || !(ms > 0)) return;
     delegationTimer = setTimeout(() => refreshDelegations().catch((error) => emitter.emit('error', error)), ms);
     delegationTimer.unref?.();
   };
-  const refreshDelegations = createSingleFlight(async () => {
-    if (!delegationIndex || closed) return;
-    // Links that cannot be read are unknown, not none, and must not hold up the rail: this
-    // pass goes without them and the next one reads them again.
-    if (delegationLinks === null || !delegationLinksRead) {
-      delegationLinks ??= {};
-      try {
-        if (options.delegationLinksFile) delegationLinks = await readDelegationLinks(options.delegationLinksFile);
-        delegationLinksRead = true;
-      } catch (error) { emitter.emit('error', error); }
+  // MAY ANYTHING BE WRITTEN TO THIS SESSION? Harbor opens on what it knew, and a session
+  // can have become some agent's while it was closed. So the first action on each session
+  // asks its own file (`sure`, a few milliseconds); from then on the watch over the files
+  // says when one changes. What stands against a session stands against that one alone: a
+  // file that does not answer, a list that is late. Then the program in its pane decides,
+  // because one that a person sits at is a person's; and without that nothing is written.
+  const bornMs = Date.now();
+  let settled = false; // every file was asked for, and the first links are drawn
+  let listedOnce = false; // that was so before; what was known then holds until it is asked again
+  const checks = new Map(); // session id -> what its file last answered: 'known' | 'absent' | 'unknown'
+  const vouched = new Map(); // session id -> the pane whose program a person sits at
+  const real = (id) => Boolean(id) && !/^(pane|live):/.test(id);
+  const vouchedFor = (id, pane) => Boolean(pane) && vouched.get(id) === pane.pane_id;
+  const begunHere = (id, pane) => launchedHomes.has(id) || Date.parse(pane?.created_at || '') > bornMs;
+  const unsure = (id, pane) => {
+    if (!real(id) || vouchedFor(id, pane)) return false;
+    const row = historyById.get(id);
+    if (linksUnread || (row ? row.unread : checks.get(id) === 'unknown')) return true;
+    // A whole list knows the sessions that are in it. One that is not may have begun since.
+    return Boolean(history.look) && !(listedOnce && row) && !checks.has(id) && !begunHere(id, pane);
+  };
+  // Its file was not asked yet, also when there may be none.
+  const unasked = (id, pane) => Boolean(history.look) && !checks.has(id) && !vouchedFor(id, pane);
+  const OWN_FIELDS = new Set(['home', 'delegatedBy', 'railPromoted', 'background', 'ownerEvidence', 'delegationSummary']);
+  // What a look found stands at once; the next refresh puts it in its place.
+  const takeLooked = (answer) => {
+    let fresh = false;
+    for (const [id, { state, row }] of Object.entries(answer)) {
+      checks.set(id, state);
+      let held = historyById.get(id);
+      if (!row) { if (held && state === 'unknown') held.unread = true; continue; }
+      if (state === 'unknown') row.unread = true;
+      const [named] = applySessionNames([row], sessionNames);
+      if (held) {
+        delegationIndex?.replacing?.(held, { ...named, delegatedBy: parentOf(named) });
+        for (const key of Object.keys(held)) if (!OWN_FIELDS.has(key) && !Object.hasOwn(named, key)) delete held[key];
+        Object.assign(held, named);
+      } else {
+        held = { ...named, home: homes[id] ?? null };
+        historyById.set(id, held);
+        historySessions = [...historySessions, held];
+      }
+      held.delegatedBy = parentOf(held);
+      held.railPromoted = railPromotions.has(id);
+      fresh = true;
     }
+    if (fresh && !closed) publish();
+  };
+  // Which program a session runs, where that is known: only that one's files are asked.
+  const programsOf = (ids) => {
+    const panes = new Map(resolvedPanes().map((pane) => [sessionId(pane), pane]));
+    const programs = {};
+    for (const id of ids) {
+      const [pane, row] = [panes.get(id), historyById.get(id)];
+      const program = (pane?.provider || pane?.agent) ? paneProvider(pane) : row && (row.provider || 'claude');
+      if (program) programs[id] = program;
+    }
+    return programs;
+  };
+  const looking = new Map(); // what was asked -> its answer on the way
+  // True: every one of them was answered for. False: the lists did not answer.
+  const lookAt = (ids, how) => {
+    const key = `${ids.join()} ${Boolean(how)}`;
+    if (looking.has(key)) return looking.get(key);
+    const cwds = Object.fromEntries(resolvedPanes().filter((pane) => ids.includes(sessionId(pane))).map((pane) => [sessionId(pane), pane.cwd || null]));
+    const programs = programsOf(ids);
+    const asked = Promise.resolve().then(() => history.look(ids, cwds, { ...how, programs })).then((answer) => { takeLooked(answer); return true; }).catch((error) => {
+      if (!closed) emitter.emit('error', error);
+      return false;
+    }).finally(() => looking.delete(key));
+    looking.set(key, asked);
+    return asked;
+  };
+  const atMost = (promise, ms) => {
+    let timer = null;
+    return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+  };
+  // Those that run now are looked at before the others, and before the window opens.
+  const lookAtLive = async () => {
+    if (settled || !history.look) return;
+    const ids = [...new Set([...liveSessionIds(), ...Object.keys(dormantSessions || {}), ...railPromotions.keys()])];
+    const programs = programsOf(ids);
+    // Each program's by themselves: a slow store holds up only its own.
+    const groups = [...new Set(ids.map((id) => programs[id]))].map((program) => ids.filter((id) => programs[id] === program));
+    await atMost(Promise.all(groups.map((group) => lookAt(group, { far: false }))), 1500);
+  };
+  // A pane that has another conversation since (a /clear), which no list has yet: asked once
+  // by itself, so that its questions show before somebody writes to it.
+  const lookedNew = new Set();
+  const lookAtNew = () => {
+    if (!settled || !history.look) return;
+    const ids = resolvedPanes().filter((pane) => real(sessionId(pane)) && !historyById.has(sessionId(pane)) && !checks.has(sessionId(pane)) && !begunHere(sessionId(pane), pane))
+      .map(sessionId).filter((id) => !lookedNew.has(id));
+    for (const id of ids) { lookedNew.add(id); lookAt([id], { far: false }); }
+  };
+  // The program in the pane, by its own command line. Unknown is no.
+  const somebodySitsAt = async (id, pane) => {
+    if (!pane) return false;
+    const provider = pane.agent || historyById.get(id)?.provider || 'claude';
+    const result = daemonClient?.processInfo ? await atMost(daemonClient.processInfo(pane.pane_id), 1500).catch(() => null) : null;
+    const lines = ((result?.process_info || result || {}).foreground_processes || []).map((proc) => proc.argv);
+    // What the pane was opened with, when nobody says what runs in it now.
+    return [...lines, ...(result ? [] : [pane.argv])].map((argv) => interactiveAgentArgv(provider, argv)).find((value) => value !== null) === true;
+  };
+  // Before an action, with whatever names the session or its pane. False: it could not be
+  // found out in five seconds. Who comes while another waits for the same answer waits with
+  // it, so that two messages are not swapped.
+  const waitingFor = new Map();
+  const sure = (target) => {
+    const [asked, paneId] = [target?.sessionId || target?.id || '', target?.paneId || target?.pane?.paneId || ''];
+    const key = paneId || resolvedPanes().filter((pane) => sessionId(pane) === asked).at(-1)?.pane_id || asked;
+    if (waitingFor.has(key)) return waitingFor.get(key);
+    const answer = findOut(target).finally(() => waitingFor.delete(key));
+    waitingFor.set(key, answer);
+    return answer;
+  };
+  const findOut = async (target) => {
+    const paneId = target?.paneId || target?.pane?.paneId || null;
+    const asked = target?.sessionId || target?.id || null;
+    const named = () => {
+      const panes = resolvedPanes();
+      const found = new Map([[asked, panes.filter((pane) => sessionId(pane) === asked).at(-1)]]);
+      const pane = paneId && panes.find((item) => item.pane_id === paneId);
+      if (pane) found.set(sessionId(pane), pane);
+      return [...found].filter(([id]) => real(id));
+    };
+    const open = (now) => now.filter(([id, pane]) => unsure(id, pane) || unasked(id, pane)).map(([id]) => id);
+    let now = named();
+    // The pane spoke for it so far; its file is asked again without making anybody wait.
+    const spoken = now.filter(([id, pane]) => vouchedFor(id, pane) && !['known', 'absent'].includes(checks.get(id))).map(([id]) => id);
+    if (spoken.length && history.look) lookAt(spoken);
+    let ids = open(now);
+    if (!ids.length) return !closed;
+    const end = Date.now() + (options.sureMs ?? 5000);
+    for (let failed = 0; ids.length; now = named(), ids = open(now)) {
+      const left = end - Date.now();
+      if (closed) return false;
+      if (left <= 0) break;
+      if (linksUnread) await atMost(readLinks().catch(() => {}), left);
+      const answered = history.look ? await atMost(lookAt(ids), left) : true;
+      if (answered === false) failed += 1;
+      now = named();
+      // What no file says, the program in the pane does, and at once.
+      for (const [id, pane] of now) if (unsure(id, pane) && await somebodySitsAt(id, pane)) vouched.set(id, pane.pane_id);
+      if (answered === undefined || failed > 1) break; // it takes too long, or the lists are down
+      if (open(now).length) await new Promise((resolve) => { setTimeout(resolve, Math.min(250, Math.max(0, end - Date.now()))); });
+    }
+    for (const [id, pane] of named()) {
+      if (unsure(id, pane)) return false;
+      if (!checks.has(id) && settled && historyById.has(id)) checks.set(id, 'known'); // by the list, which is whole
+    }
+    return true;
+  };
+  const refreshDelegations = createSingleFlight(async () => {
+    if (closed || refreshesHeld) return;
+    // Another thread, or another file under it, has begun its look at everything: what was
+    // found out before may have changed while nobody watched.
+    // The next action asks each session again. A message already waiting for its turn goes
+    // by what was known when it was sent, and those that run are asked now.
+    if (settled && !listComplete()) { settled = false; checks.clear(); lookAtLive(); }
+    if (!delegationIndex) { settled = listComplete(); listedOnce ||= settled; return; }
+    // Links that cannot be read are unknown, not none, and must not hold up the rail: this
+    // pass goes with what is known, and they are read again soon and before any action.
+    try { await readLinks(); } catch (error) {
+      if (releasing) throw error;
+      emitter.emit('error', error);
+    }
+    if (refreshesHeld) return;
+    delegationLinks ??= {};
     const liveIds = liveSessionIds();
     // Durable exact links must reach the evidence scan on its first pass too.
     if (seededHistory !== historySessions) {
-      for (const row of historySessions) row.delegatedBy = row.lineage?.parentThreadId || delegationLinks[row.id] || null;
+      for (const row of historySessions) row.delegatedBy = parentOf(row);
       seededHistory = historySessions;
     }
-    const result = await delegationIndex.scan(historySessions, liveIds);
-    if (closed) return;
+    // Links by folder and time are drawn from ALL sessions. One drawn while some are still
+    // missing can name the wrong parent, and it is saved for good (CATALOG.md, contract 1).
+    if (!listComplete()) return;
+    const result = await delegationIndex.scan(historySessions, liveIds).catch((error) => { settled = true; listedOnce = true; throw error; });
+    if (closed || refreshesHeld) return;
     lookAgain(result.nextMs);
     const built = result.built || buildDelegationGroups(result.parents, result.providers);
     const updates = Object.fromEntries(Object.entries(built.delegatedBy).filter(([id, parent]) => delegationLinks[id] !== parent));
@@ -329,6 +540,8 @@ function createSidebarBridge(options = {}) {
     const dispatched = new Set(built.dispatches.map((d) => `${d.parentId}:${d.id}`));
     for (const parent of result.parents) for (const task of parent.background.tasks) task.delegated = dispatched.has(`${parent.id}:${task.id}`);
     delegationGroups = built.groups;
+    settled = true;
+    listedOnce = true;
     const parents = new Map(result.parents.map((p) => [p.id, p]));
     const summaries = delegationSummaries(delegationGroups, Date.now(), liveSessionIds());
     const changedIds = new Set([...previousEvidenceIds, ...parents.keys(), ...Object.keys(updates), ...summaryIds, ...summaries.keys()]);
@@ -340,14 +553,15 @@ function createSidebarBridge(options = {}) {
       const wasSubSession = isSubSession(row);
       const background = parents.get(row.id)?.background;
       row.ownerEvidence = parents.get(row.id)?.ownerEvidence;
-      if (background) row.background = { ...background, tasks: undefined, outstanding: (background.outstanding || []).map(({ command, prompt, rounds, ...task }) => task) };
-      row.delegatedBy = row.lineage?.parentThreadId || delegationLinks[row.id] || null;
+      if (background) row.background = { ...background, tasks: undefined, outstanding: (background.outstanding || []).map(({ command, prompt, rounds, ...task }) => (neverEnds({ ...task, command }) ? { ...task, standing: true } : task)) };
+      row.delegatedBy = parentOf(row);
       membershipChanged ||= wasSubSession !== isSubSession(row);
       patches.set(id, { background: row.background || null, ownerEvidence: row.ownerEvidence || null,
         delegatedBy: row.delegatedBy || null, isSubSession: isSubSession(row), delegationSummary: summaries.get(id) || null });
     }
     // Evidence refreshes may follow an idle event. Reuse the resident rail
     // rows here, rather than rebuilding and diffing the whole history again.
+    if (refreshesHeld || releasing) return;
     if (membershipChanged) { publish(); return; }
     const delta = publisher.patchRows(patches);
     if (delta) emitter.emit('update', { ...publisher.getState(), delta });
@@ -429,14 +643,16 @@ function createSidebarBridge(options = {}) {
 
   let paneSet = '';
   const refreshInteractivePanes = async () => {
-    const client = daemonClient; if (!client?.processInfo || closed) return;
+    const client = daemonClient; if (!client?.processInfo || closed || refreshesHeld) return;
     let changed = false;
     const panes = resolvedPanes();
     for (const pane of panes) {
       if (!isSubSession(historyById.get(sessionId(pane)))) continue;
       const old = interactivePanes.get(pane.pane_id);
-      if (old && (old.pending || Date.now() - old.at < 15_000)) continue;
-      const entry = { ...old, at: Date.now(), pending: true }; interactivePanes.set(pane.pane_id, entry);
+      const session = sessionId(pane);
+      const same = old?.session === session; // another conversation in the pane is another process
+      if (same && (old.pending || Date.now() - old.at < 15_000)) continue;
+      const entry = { ...(same ? old : null), session, at: Date.now(), pending: true }; interactivePanes.set(pane.pane_id, entry);
       try {
         const result = await client.processInfo(pane.pane_id);
         if (closed || client !== daemonClient || interactivePanes.get(pane.pane_id) !== entry) continue;
@@ -472,18 +688,20 @@ function createSidebarBridge(options = {}) {
     return entry?.entrypoint === 'cli' && entry.status === 'blocked' && Boolean(paneOfLive(entry));
   };
   const outsideChanged = (ids) => {
-    if (closed) return;
+    if (closed || refreshesHeld || releasing) return;
     const live = new Set(liveSessionIds());
     const delta = publisher.patchRows(new Map(ids.filter((id) => historyById.has(id)).map((id) => [id, live.has(id) ? { waits: waitsHere(id) } : { outside: outsideStatus(id) }])));
     if (delta) emitter.emit('update', { ...publisher.getState(), delta });
   };
   const publish = () => {
-    if (closed) return;
+    if (closed || refreshesHeld || releasing) return;
     const ids = new Set(liveState.panes.map((p) => p.pane_id));
     for (const id of interactivePanes.keys()) if (!ids.has(id)) interactivePanes.delete(id);
+    for (const [id, paneId] of vouched) if (!ids.has(paneId)) vouched.delete(id);
     const nextPaneSet = JSON.stringify([...ids].sort());
     if (nextPaneSet !== paneSet) { paneSet = nextPaneSet; emitter.emit('panes-changed'); }
     refreshInteractivePanes();
+    lookAtNew();
     // The header agents chip is aged on every publish, the overview's rule:
     // shown while a group is active or recently done, gone after.
     const summaries = delegationSummaries(delegationGroups, Date.now(), liveSessionIds());
@@ -525,6 +743,7 @@ function createSidebarBridge(options = {}) {
   const pendingStatuses = new Map();
   let statusNeedsMerge = false;
   const scheduleStatusPublish = (event) => {
+    if (refreshesHeld || releasing) return;
     const { pane_id: paneId, agent_status: status } = event.data;
     if (status === 'unknown' || !paneRows.has(paneId)) statusNeedsMerge = true;
     else pendingStatuses.set(paneRows.get(paneId), { agentStatus: status });
@@ -555,44 +774,54 @@ function createSidebarBridge(options = {}) {
   // Where the last refresh spent its time, for the lifecycle log's
   // window-created line (the launch waits on the first refresh).
   let refreshTimings = null;
+  let providerRows = [];
   const refreshHistory = createSingleFlight(async () => {
+    const periodic = refreshesHeld;
+    const count = periodic ? await history.flush?.(false, liveSessionIds()) : 0;
     const refreshStarted = Date.now();
     const [sessions, homeMap] = await Promise.all([
       history.listSessions(),
-      history.sessionHomes(),
+      history.sessionHomes(periodic || releasing),
     ]);
-    const claudeRows = sessions.map((row) => ({
-      ...row,
-      home: homeMap[row.id] ?? null,
-    }));
     const claudeDone = Date.now();
-    let providerRows = [];
+    // A list that would not answer is what it was: a worker missing from it would take
+    // messages. It is asked again soon.
+    let providersFailed = false;
     if (providerHistory) {
-      // Cursor never records its cwd; reverse the munge from cwds Harbor
-      // already knows (claude history + live workspaces).
-      const knownCwds = new Set(claudeRows.map((row) => row.cwd).filter(Boolean));
-      for (const workspace of liveState.workspaces || []) {
-        if (workspace?.cwd) knownCwds.add(workspace.cwd);
-      }
+      // Cursor never records its cwd. The folders of the sessions are in the catalog; the
+      // ones only a live pane tells of come from here.
+      const knownCwds = new Set((liveState.workspaces || []).map((workspace) => workspace?.cwd).filter(Boolean));
       try {
-        providerRows = await providerHistory.listSessions({ knownCwds: [...knownCwds] });
+        providerRows = await providerHistory.listSessions({ knownCwds: [...knownCwds], force: periodic || releasing });
       } catch (error) {
+        if (periodic || releasing) throw error;
+        providersFailed = true;
         emitter.emit('error', error);
       }
     }
+    // As both have them at this moment: a look at one session may have come in while the
+    // other list was waited for, and is newer than the answer that began before it.
+    const claudeRows = (history.currentRows?.() || sessions).map((row) => ({ ...row, home: homeMap[row.id] ?? null }));
+    if (providerHistory?.currentRows) providerRows = providerHistory.currentRows();
     historySessions = applySessionNames([...claudeRows, ...providerRows], sessionNames);
-    lookupCodexTitle = codexTitleIndex(providerRows);
+    // A title that begins with an id names a session only when all of them are known.
+    lookupCodexTitle = providerHistory?.isComplete?.() === false ? () => null : codexTitleIndex(providerRows);
     historyById = new Map(historySessions.map((row) => [row.id, row]));
     stampRailPromotions();
     claudeHistoryCount = claudeRows.length;
     homes = homeMap;
-    historyFailures = 0;
     if (historyRetryTimer) { clearTimeout(historyRetryTimer); historyRetryTimer = null; }
+    if (providersFailed) scheduleHistoryRetry(); else historyFailures = 0;
     // Hand each session back to the index the moment it can answer for itself,
     // so the overlay stays the size of the launches still waiting on a first
     // message rather than growing for the life of the process.
     for (const id of launchedHomes.keys()) {
       if (Object.hasOwn(homeMap, id)) launchedHomes.delete(id);
+    }
+    if (periodic || refreshesHeld) return count;
+    if (releasing) {
+      if (!listComplete()) throw new Error('The catalog is still rebuilding');
+      await providerLinker?.resolveTitlesNow?.();
     }
     const providersDone = Date.now();
     await refreshDelegations();
@@ -603,7 +832,7 @@ function createSidebarBridge(options = {}) {
     };
     publish();
     emitter.emit('history-refreshed');
-    providerLinker?.resolveTitlesNow?.();
+    if (!releasing) providerLinker?.resolveTitlesNow?.();
   });
 
   // A refresh that failed is retried on the bridge's own clock. The fs watcher
@@ -616,7 +845,7 @@ function createSidebarBridge(options = {}) {
   let historyRetryTimer = null;
   let historyFailures = 0;
   const scheduleHistoryRetry = () => {
-    if (closed || historyRetryTimer) return;
+    if (closed || refreshesHeld || historyRetryTimer) return;
     const delay = historyRetryMs[Math.min(historyFailures, historyRetryMs.length - 1)];
     historyFailures += 1;
     historyRetryTimer = setTimeout(() => {
@@ -630,6 +859,7 @@ function createSidebarBridge(options = {}) {
   };
 
   const scheduleRefresh = () => {
+    if (refreshesHeld || closed) return;
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshHistory().catch((error) => {
@@ -700,10 +930,12 @@ function createSidebarBridge(options = {}) {
             liveState = applyPaneEvent(liveState, event);
             const pane = liveState.panes.find((item) => item.pane_id === event.data?.pane_id);
             const known = pane?.agent_session?.value;
-            if (pane && !(known && historySessions.some((row) => row.id === known))) publish();
+            if (!refreshesHeld && pane && !(known && historySessions.some((row) => row.id === known))) publish();
           } else {
             if (event?.event === 'pane.agent_detected' || (event?.event === 'pane.updated' && Object.hasOwn(event.data?.pane || {}, 'agent'))) {
-              interactivePanes.delete(event.data?.pane_id || event.data?.pane?.pane_id);
+              const changedPane = event.data?.pane_id || event.data?.pane?.pane_id;
+              interactivePanes.delete(changedPane);
+              for (const [id, paneId] of vouched) if (paneId === changedPane) vouched.delete(id); // another program may be in it
             }
             liveState = applyPaneEvent(liveState, event);
             if (event?.event === 'pane.created' || event?.event === 'pane.updated') providerLinker?.resolveTitlesNow?.();
@@ -764,9 +996,11 @@ function createSidebarBridge(options = {}) {
   const start = async () => {
     // Pins are a preference: a damaged file costs them, never the start. It is
     // left as it is, and read again when it changes.
-    try { railPromotions = await readRailPromotions(); } catch (error) { emitter.emit('error', error); }
+    try { railPromotions = await readRailPromotions(); } catch (error) { emitter.emit('error', error); reloadRailPromotions(1); }
     watchRailPromotions();
     history.on('history-changed', scheduleRefresh);
+    // A new conversation has its file now, and with it what it is.
+    history.on('named', (id) => { if (checks.get(id) === 'absent') checks.delete(id); });
     watchNames();
     if (providerHistory) {
       providerHistory.emitter.on('changed', scheduleRefresh);
@@ -790,15 +1024,15 @@ function createSidebarBridge(options = {}) {
     // with no window: the daemon was fine, every session was alive, and the
     // rail simply never got the chance to say so. History now costs its rows
     // until the retry lands; the daemon connect is never gated on it.
-    try {
-      await refreshHistory();
-    } catch (error) {
+    // Nor is the window: a disk that takes its time costs the rows until they are there.
+    await atMost(refreshHistory().catch((error) => {
       emitter.emit('error', error);
       scheduleHistoryRetry();
-    }
+    }), options.openWithinMs ?? 8000);
     const daemonStarted = Date.now();
     try {
       await connectDaemon();
+      await lookAtLive();
     } catch {
       // Degraded boot (daemon absent): history works; reconnect keeps trying.
       scheduleReconnect();
@@ -825,6 +1059,7 @@ function createSidebarBridge(options = {}) {
     railPromotionsWatcher = null;
     clearTimeout(refreshTimer);
     clearTimeout(delegationTimer);
+    clearTimeout(linksTimer);
     clearTimeout(statusPublishTimer);
     clearTimeout(reconnectTimer);
     clearTimeout(historyRetryTimer);
@@ -832,6 +1067,7 @@ function createSidebarBridge(options = {}) {
     clearInterval(dormantTimer);
     dormantTimer = null;
     history.removeAllListeners('history-changed');
+    history.removeAllListeners('named');
     clearTimeout(namesTimer);
     const saves = [renames, railPromotionChange, history.close?.()];
     providerHistory?.emitter.removeAllListeners('changed');
@@ -850,12 +1086,37 @@ function createSidebarBridge(options = {}) {
     emitter,
     start,
     refreshHistory,
+    holdRefreshes() {
+      refreshesHeld = true;
+      clearTimeout(refreshTimer);
+      clearTimeout(historyRetryTimer);
+      historyRetryTimer = null;
+      clearTimeout(delegationTimer);
+      clearTimeout(statusPublishTimer);
+      statusPublishTimer = null;
+      statusNeedsMerge = false;
+      pendingStatuses.clear();
+      history.hold?.();
+    },
+    async releaseRefreshes() {
+      const count = await history.flush?.(true, liveSessionIds());
+      if (closed) return;
+      refreshesHeld = false;
+      releasing = true;
+      // An earlier negative lookup or foreground check cannot authorize
+      // the first action after a gap in reporting.
+      checks.clear();
+      vouched.clear();
+      interactivePanes.clear();
+      try {
+        await refreshHistory();
+        await refreshInteractivePanes();
+      } finally { releasing = false; }
+      publish();
+      return count;
+    },
     startTimings: () => ({ ...refreshTimings, daemonConnectMs }),
     refreshDelegations,
-    startBackgroundMigration: () => {
-      history.startBackgroundMigration?.();
-      providerHistory?.startBackgroundMigration?.();
-    },
     listDelegations: () => ageDelegationGroups(delegationGroups, Date.now(), liveSessionIds()),
     listSubSessions: (request) => {
       const live = new Map();
@@ -895,14 +1156,18 @@ function createSidebarBridge(options = {}) {
       const row = historyById.get(id);
       return row ? { title: row.title, project: row.project } : null;
     },
+    // Asked before every action on a session (index.js, server/compose.js), and `settled`
+    // by whoever needs to know of all of them who is somebody's helper.
+    sure,
+    settled: () => settled,
     isDelegatedPane: (paneId) => {
       const pane = resolvedPanes().find((p) => p.pane_id === paneId);
       const id = typeof pane?.agent_session === 'string' ? pane.agent_session : pane?.agent_session?.value;
-      return subSessionReadOnly({ ...historyById.get(id), isLive: Boolean(pane), isLiveInteractive: pane?.isLiveInteractive });
+      return unsure(id, pane) || subSessionReadOnly({ ...historyById.get(id), isLive: Boolean(pane), isLiveInteractive: pane?.isLiveInteractive });
     },
     isDelegated: (id) => {
       const panes = resolvedPanes().filter((p) => sessionId(p) === id);
-      return subSessionReadOnly({ ...historyById.get(id), isLive: panes.length > 0, isLiveInteractive: panes.at(-1)?.isLiveInteractive });
+      return unsure(id, panes.at(-1)) || subSessionReadOnly({ ...historyById.get(id), isLive: panes.length > 0, isLiveInteractive: panes.at(-1)?.isLiveInteractive });
     },
     notificationState: (paneId) => {
       const pane = resolvedPanes().find((p) => p.pane_id === paneId);
@@ -911,7 +1176,7 @@ function createSidebarBridge(options = {}) {
       const row = historyById.get(id);
       const readOnly = subSessionReadOnly({ ...row, isLive: true, isLiveInteractive: pane.isLiveInteractive });
       return { alive: true, sessionId: id || null, title: row?.title || null, delegatedBy: readOnly ? (row?.delegatedBy || 'sub-session') : null, working: pane.agent_status === 'working' || freshWorking(row?.background),
-        background: Boolean(row?.background?.outstanding?.length || row?.background?.awaitingFinal) };
+        background: awaitsWork(row?.background) };
     },
     // Called by the launch flow with the profile it actually passed to the CLI
     // as `--home`. Publishing immediately is the point: the rail row for the new
@@ -989,7 +1254,11 @@ function createSidebarBridge(options = {}) {
   };
 }
 
+// For a session whose file would not say what it is.
+const STILL_READING = 'Harbor could not read this session just now, so nothing was sent. Try again in a moment';
+
 module.exports = {
+  STILL_READING,
   createSidebarBridge,
   withLaunchedHomes,
   extractLiveState,

@@ -131,7 +131,7 @@ test('an unreported log stays unseen until a nameless event forces a full walk',
   assert.deepStrictEqual(after, await fullListing(f));
 });
 
-test('a new day folder forces a full walk', async (t) => {
+test('a new day folder brings in its sessions', async (t) => {
   const f = await fixture();
   const w = fakeWatchers();
   const history = createProviderHistory(options(f, w.factory));
@@ -286,4 +286,102 @@ test('a cursor chat of a folder ending in punctuation gets its folder back', asy
   t.after(() => history.close());
   const rows = await history.listSessions({ knownCwds: [...KNOWN, cwd] });
   assert.equal(rows.find((row) => row.id === IDS.cursor2).cwd, cwd);
+});
+
+test('a day change with 200 logs checks the new file and its next line, not the whole store', async t => {
+  const f = await fixture();
+  await manyRollouts(f, 199);
+  const w = presentWatchers();
+  const history = createProviderHistory(options(f, w.factory));
+  history.start();
+  t.after(async () => { await history.close(); await fs.rm(f.dir, { recursive: true, force: true }); });
+  const list = () => history.listSessions({ knownCwds: KNOWN });
+  await list();
+  const report = (file, type) => w.listeners.get(f.codexRoot)(type, path.relative(f.codexRoot, file));
+  const stat = t.mock.method(fs, 'stat');
+  const file = f.rollout(IDS.b);
+  await fs.writeFile(file, rolloutText(IDS.b, 'New'));
+  report(f.day, 'change'); // the only notice
+  const added = await list();
+  const createChecks = logStats(stat).length;
+  stat.mock.resetCalls();
+  await fs.appendFile(file, '\n{}');
+  await fs.utimes(file, new Date(), new Date(Date.now() + 3000));
+  report(file, 'change');
+  report(f.day, 'rename');
+  const appended = await list();
+  const appendChecks = logStats(stat).length;
+  assert.equal(added.length, 202);
+  assert.deepStrictEqual(appended, await fullListing(f));
+  assert.deepStrictEqual([createChecks, appendChecks], [1, 1]);
+});
+
+test('folder-only changes agree with a full walk through moves, a restore, a refusal and a missed append', async t => {
+  const f = await fixture();
+  const w = presentWatchers();
+  const history = createProviderHistory(options(f, w.factory));
+  history.start();
+  t.after(async () => { await history.close(); await fs.rm(f.dir, { recursive: true, force: true }); });
+  const list = () => history.listSessions({ knownCwds: KNOWN });
+  const check = async (dir, root = f.codexRoot) => {
+    w.listeners.get(root)('change', path.relative(root, dir));
+    assert.deepStrictEqual(await list(), await fullListing(f));
+  };
+  await list();
+  const staging = path.join(f.dir, 'incoming');
+  const year = path.join(f.codexRoot, '2025');
+  const day = path.join(year, '11', '01');
+  await fs.mkdir(staging);
+  const name = path.basename(f.rollout(IDS.c));
+  await fs.writeFile(path.join(staging, name), rolloutText(IDS.c, 'Old'));
+  await fs.mkdir(path.dirname(day), { recursive: true });
+  await fs.rename(staging, day);
+  await check(year);
+  await fs.rename(day, staging);
+  await check(path.dirname(day));
+  await fs.rename(staging, day);
+  await check(path.dirname(day));
+  await fs.appendFile(f.rollout(IDS.a), '\n{}');
+  await fs.utimes(f.rollout(IDS.a), new Date(), new Date(Date.now() + 5000));
+  await check(f.day);
+  await fs.rm(f.rollout(IDS.a));
+  await check(f.day);
+  const project = path.join(f.cursorRoot, f.project);
+  await fs.mkdir(path.dirname(f.cursorFile(IDS.cursor2)));
+  await fs.writeFile(f.cursorFile(IDS.cursor2), cursorText('Added'));
+  await check(project, f.cursorRoot);
+  await fs.rm(project, { recursive: true });
+  await check(project, f.cursorRoot);
+  const readdir = fs.readdir;
+  const blocked = t.mock.method(fs, 'readdir', (dir, ...args) => dir === day
+    ? Promise.reject(Object.assign(new Error('busy'), { code: 'EACCES' })) : readdir(dir, ...args));
+  w.report(f.codexRoot, path.relative(f.codexRoot, day));
+  assert.equal((await list()).length, 1);
+  assert.ok(blocked.mock.calls.some(c => c.arguments[0] === f.codexRoot), 'refusal forces a full walk');
+  blocked.mock.restore();
+  await fs.rm(year, { recursive: true });
+  await check(year);
+});
+
+test('a replacement sessions root is discovered from the home event alone', async t => {
+  const f = await fixture();
+  const w = presentWatchers();
+  const history = createProviderHistory(options(f, w.factory));
+  history.start();
+  t.after(async () => { await history.close(); await fs.rm(f.dir, { recursive: true, force: true }); });
+  const list = () => history.listSessions({ knownCwds: KNOWN });
+  await list();
+  const old = w.listeners.get(f.codexRoot);
+  await fs.rename(f.codexRoot, path.join(f.dir, 'gone'));
+  await fs.mkdir(f.day, { recursive: true });
+  await fs.writeFile(f.rollout(IDS.b), rolloutText(IDS.b, 'Replacement'));
+  w.report(path.dirname(f.codexRoot), 'sessions');
+  assert.deepStrictEqual((await list()).map(r => r.id).sort(), [IDS.b, IDS.cursor1].sort());
+  assert.notEqual(w.listeners.get(f.codexRoot), old);
+  const oldCursor = w.listeners.get(f.cursorRoot);
+  await fs.rename(f.cursorRoot, path.join(f.dir, 'old-projects'));
+  await fs.mkdir(f.cursorRoot);
+  w.report(path.dirname(f.cursorRoot), path.basename(f.cursorRoot));
+  assert.deepStrictEqual((await list()).map(r => r.id), [IDS.b]);
+  assert.notEqual(w.listeners.get(f.cursorRoot), oldCursor);
 });

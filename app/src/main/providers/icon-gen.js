@@ -109,17 +109,11 @@ function loadKey(env, keyFiles) {
  * Group the history index into projects the rail would show.
  * One entry per label: how many sessions, and the span they cover.
  */
-function projectsFromIndex(index, { home, platform }) {
-  const files = index && typeof index.files === 'object' ? index.files : {};
+// `sessions`: the rail's own rows, each session once: { id, cwd, start, last }.
+function projectsFromSessions(sessions, { home, platform }) {
   const byLabel = new Map();
-  const seen = new Set();
-  for (const entry of Object.values(files)) {
+  for (const entry of sessions || []) {
     if (!entry || !entry.cwd || !entry.id) continue;
-    // One row per SESSION: the index is keyed by file, and a session resumed in
-    // another config home appears once per home, which would treble its count.
-    const key = `${entry.id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const label = projectLabelForCwd(entry.cwd, home, platform);
     if (!label) continue;
     // An orchestration worktree is not a project, by the SAME rule the rail
@@ -143,7 +137,6 @@ function createIconGenerator(options = {}) {
   const home = options.home || os.homedir();
   const platform = options.platform || process.platform;
   const cacheDir = options.cacheDir || path.join(home, '.cache', 'harbor');
-  const indexFile = options.indexFile || path.join(cacheDir, 'index.json');
   const stateFile = options.stateFile || path.join(cacheDir, 'icon-gen.json');
   const iconsDir = options.iconsDir;
   const keyFiles = options.keyFiles || [
@@ -163,6 +156,7 @@ function createIconGenerator(options = {}) {
   // Injected so a test can plan against a directory listing without the whole
   // provider; in the app this is the live project-icon provider's own list().
   const listIcons = options.listIcons;
+  const listSessions = options.listSessions || (() => []);
 
   function readState() {
     const value = loadJson(stateFile);
@@ -210,12 +204,12 @@ function createIconGenerator(options = {}) {
 
   /** Projects that want an icon, newest activity first. Pure: generates nothing. */
   async function plan() {
-    const index = loadJson(indexFile);
-    if (!index) return [];
+    const sessions = listSessions();
+    if (!sessions?.length) return [];
     const taken = await existingSlugs();
     const state = readState();
     const candidates = [];
-    for (const project of projectsFromIndex(index, { home, platform })) {
+    for (const project of projectsFromSessions(sessions, { home, platform })) {
       const { label } = project;
       if (ERA_LABEL.test(label) || DRIVE_ROOT_LABEL.test(label)) continue;
       const slugs = iconSlugCandidates(label);
@@ -306,7 +300,7 @@ function createIconGenerator(options = {}) {
     return { generated, candidates: candidates.length, failures };
   }
 
-  return { plan, run, paths: { iconsDir, indexFile, stateFile, keyFiles } };
+  return { plan, run, paths: { iconsDir, stateFile, keyFiles } };
 }
 
 // Same posture as scheduleTitler: a delayed first pass so a launch is never
@@ -342,7 +336,7 @@ function scheduleIconGen(options = {}) {
 module.exports = {
   ICON_PX,
   createIconGenerator,
-  projectsFromIndex,
+  projectsFromSessions,
   promptFor,
   scheduleIconGen,
 };

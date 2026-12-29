@@ -11,6 +11,9 @@ const { resolveGeminiConfig, AGY_NO_UPDATE_ENV } = require('./gemini-config.js')
 const { loginNotice } = require('../../renderer/sidebar/usage-reset.cjs');
 
 const STALE_MS = 180_000;
+const ROLLOUT_LIMIT = 8;
+const MIDNIGHT_GRACE_MINUTES = 10;
+const FALLBACK_WALK_MS = 15 * 60_000;
 const COOLDOWN_MS = 60_000;
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 const CODEX_RESETS_URL = 'https://chatgpt.com/backend-api/wham/rate-limit-reset-credits';
@@ -104,9 +107,50 @@ async function discoverCodexHomes({ io, home, env, profiles, platform }) {
   return homes;
 }
 
-// Date directories only, no general recursive scan or transcript heads.
-// Include resumed old rollouts by sorting their modification times.
-async function newestRollouts(home, io) {
+// Group once across all homes. Packed logs and archives cannot displace an
+// ordinary rollout. Rail times select hints only, never the final reading.
+function railCandidates(logs, live, key) {
+  const groups = new Map();
+  for (const log of logs) {
+    const dated = /[\\/]\d{4}[\\/]\d{2}[\\/]\d{2}[\\/]rollout-[^\\/]*\.jsonl$/.exec(log.file);
+    if (!dated) continue;
+    const root = key(log.file.slice(0, dated.index));
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(log);
+  }
+  const candidates = new Map();
+  for (const [root, group] of groups) {
+    group.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    candidates.set(root, group.filter((log, index) => index < ROLLOUT_LIMIT || live.has(log.sessionId)));
+  }
+  return candidates;
+}
+
+function candidatePaths(root, time, logs) {
+  const days = new Set();
+  const pad = n => String(n).padStart(2, '0');
+  const date = new Date(time);
+  const nearMidnight = date.getHours() === 0 && date.getMinutes() < MIDNIGHT_GRACE_MINUTES;
+  for (let i = 0; i < (nearMidnight ? 3 : 2); i++) {
+    days.add(path.join(root, String(date.getFullYear()), pad(date.getMonth() + 1), pad(date.getDate())));
+    date.setDate(date.getDate() - 1);
+  }
+  const files = new Set(logs.map(({ file }) => path.join(root, path.relative(root, file))));
+  const dirs = new Set();
+  for (const day of [...days, ...Array.from(files, file => path.dirname(file))]) {
+    dirs.add(day);
+    dirs.add(path.dirname(day));
+    dirs.add(path.dirname(path.dirname(day)));
+  }
+  return { dirs, includes: file => files.has(file) || days.has(path.dirname(file)) };
+}
+
+// Use exact file IDs and times. On Windows size can change while mtime stands still.
+function tailStamp(stat) {
+  return [stat.dev, stat.ino, stat.birthtimeNs, stat.mtimeNs ?? stat.mtimeMs, stat.size].join(':');
+}
+
+async function newestRollouts(home, io, candidates) {
   const files = [];
   async function visit(dir, depth) {
     let entries;
@@ -118,53 +162,79 @@ async function newestRollouts(home, io) {
     for (const entry of entries) {
       const file = path.join(dir, entry.name);
       if (depth < 3 && entry.isDirectory() && (depth === 0 ? /^\d{4}$/ : /^\d{2}$/).test(entry.name)) {
-        await visit(file, depth + 1);
+        if (!candidates || candidates.dirs.has(file)) await visit(file, depth + 1);
       } else if (depth === 3 && entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) {
+        if (candidates && !candidates.includes(file)) continue;
         try {
-          files.push({ file, mtime: (await io.stat(file)).mtimeMs });
+          const stat = await io.stat(file, { bigint: true });
+          files.push({ file, mtime: stat.mtimeNs ?? stat.mtimeMs, stamp: tailStamp(stat) });
         } catch { /* disappeared */ }
       }
     }
   }
   await visit(path.join(home, 'sessions'), 0);
-  return files.sort((a, b) => b.mtime - a.mtime).slice(0, 8);
+  return files.sort((a, b) => Number(b.mtime - a.mtime));
 }
 
-async function readRolloutSample(home, io, nowMs) {
+async function readRolloutTail(file, io, nowMs) {
   let newest = null;
-  for (const { file } of await newestRollouts(home, io)) {
-    let handle;
-    try {
-      handle = await io.open(file, 'r');
-      const { size } = await handle.stat();
-      const start = Math.max(0, size - TAIL_BYTES);
-      const bytes = Buffer.alloc(Math.min(size, TAIL_BYTES));
-      const { bytesRead } = await handle.read(bytes, 0, bytes.length, start);
-      let tail = bytes.subarray(0, bytesRead).toString('utf8');
-      if (start) tail = tail.slice(tail.indexOf('\n') + 1);
-      for (const line of tail.split('\n')) {
-        if (!line.includes('"token_count"') || !line.includes('"rate_limits"')) continue;
-        try {
-          const e = JSON.parse(line);
-          const limits = e.payload?.rate_limits;
-          if (e.type !== 'event_msg' || e.payload?.type !== 'token_count' || !limits
-            || (limits.limit_id && limits.limit_id !== 'codex')) continue;
-          const windows = windowsFromLimits(limits, nowMs);
-          if (!windows.length || !stamp(e.timestamp) || (newest && stamp(newest.updatedAt) >= stamp(e.timestamp))) continue;
-          newest = {
-            windows,
-            planType: typeof limits.plan_type === 'string' ? limits.plan_type : null,
-            source: 'rollout',
-            updatedAt: e.timestamp,
-          };
-        } catch { /* truncated or malformed event */ }
-      }
-    } catch { /* a live rollout can disappear between list and read */ }
-    finally {
+  let handle;
+  try {
+    handle = await io.open(file, 'r');
+    const stat = await handle.stat({ bigint: true });
+    const size = Number(stat.size);
+    const start = Math.max(0, size - TAIL_BYTES);
+    const bytes = Buffer.alloc(Math.min(size, TAIL_BYTES));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, start);
+    if (bytesRead !== bytes.length) return undefined;
+    let tail = bytes.subarray(0, bytesRead).toString('utf8');
+    if (start) tail = tail.slice(tail.indexOf('\n') + 1);
+    for (const line of tail.split('\n')) {
+      if (!line.includes('"token_count"') || !line.includes('"rate_limits"')) continue;
       try {
-        await handle?.close();
-      } catch { /* a close failure must not hide the other plans */ }
+        const e = JSON.parse(line);
+        const limits = e.payload?.rate_limits;
+        if (e.type !== 'event_msg' || e.payload?.type !== 'token_count' || !limits
+          || (limits.limit_id && limits.limit_id !== 'codex')) continue;
+        const windows = windowsFromLimits(limits, nowMs);
+        if (!windows.length || !stamp(e.timestamp) || (newest && stamp(newest.updatedAt) >= stamp(e.timestamp))) continue;
+        newest = {
+          windows,
+          planType: typeof limits.plan_type === 'string' ? limits.plan_type : null,
+          source: 'rollout',
+          updatedAt: e.timestamp,
+        };
+      } catch { /* truncated or malformed event */ }
     }
+    // The file may have been replaced between discovery and open. Only the
+    // handle identifies the bytes just read. A successful empty tail counts.
+    return { stamp: tailStamp(stat), sample: newest };
+  } catch { return undefined; /* a failed read can be tried again on fallback */ }
+  finally {
+    try {
+      await handle?.close();
+    } catch { /* a close failure must not hide the other plans */ }
+  }
+}
+
+async function readRolloutSample(home, io, nowMs, { candidates, tails = new Map(), full = false } = {}) {
+  const files = await newestRollouts(home, io, full ? null : candidates);
+  if (!full && tails.size) {
+    // A tail can leave the newest eight and return without changing.
+    const current = new Map(files.map(item => [item.file, item.stamp]));
+    for (const [file, held] of tails) if (current.get(file) !== held.stamp) tails.delete(file);
+  }
+  let newest = null;
+  for (const { file, stamp: version } of files.slice(0, ROLLOUT_LIMIT)) {
+    let held = tails.get(file);
+    if (held?.stamp !== version) {
+      tails.delete(file);
+      held = await readRolloutTail(file, io, nowMs);
+      // A fallback may retry a failed candidate, or find a log outside the set.
+      if (held && candidates?.includes(file)) tails.set(file, held);
+    }
+    const sample = held?.sample;
+    if (sample && (!newest || stamp(sample.updatedAt) > stamp(newest.updatedAt))) newest = sample;
   }
   return newest;
 }
@@ -261,6 +331,8 @@ function createPlanUsageProvider({
   usageProvider,
   profiles = [],
   io = fs.promises,
+  codexLogs = () => null,
+  livePanes = () => [],
   home = os.homedir(),
   env = process.env,
   platform = process.platform,
@@ -422,7 +494,10 @@ function createPlanUsageProvider({
     };
   }
 
-  async function codexPlan(dir, time, sharedStore = false) {
+  // Remember a fallback's own event time, never the time we looked for it.
+  // A failed endpoint still gets its ordinary retry on every eligible call.
+  const readings = new Map();
+  async function codexPlan(dir, time, store, logs) {
     const auth = await readJson(path.join(dir, 'auth.json'));
     const claims = jwtClaims(auth?.tokens?.id_token);
     const token = auth?.tokens?.access_token;
@@ -432,13 +507,31 @@ function createPlanUsageProvider({
     // logins, and a rollout's rate_limits name no account. Sampling it would show
     // whichever account ran last under every plan, so a shared store is never sampled:
     // each plan asks the usage endpoint with its own token instead.
-    let sample = sharedStore ? null : await readRolloutSample(dir, io, time);
+    const identity = hash(JSON.stringify([store, accountId, claims.sub, claims.email, accountId ? null : token]));
+    if (!store || readings.get(dir)?.identity !== identity) readings.delete(dir);
+    const reading = readings.get(dir) || { identity, tails: new Map(), fallback: null };
+    if (store) readings.set(dir, reading);
+    const candidates = store && candidatePaths(path.join(dir, 'sessions'), time, logs);
+    const local = { candidates, tails: reading.tails };
+    let sample = store ? await readRolloutSample(dir, io, time, local) : null;
     const needsUsage = !sample || time - stamp(sample.updatedAt) > STALE_MS;
     const [usage, credits] = await Promise.all([
       needsUsage ? remote(`${dir}:usage`, CODEX_USAGE_URL, token, accountId, endpointSample) : null,
       remote(`${dir}:resets`, CODEX_RESETS_URL, token, accountId, resetCredits),
     ]);
     if (usage?.value && (!sample || stamp(usage.value.updatedAt) >= stamp(sample.updatedAt))) sample = usage.value;
+    if (store && needsUsage && !usage?.value) {
+      let held = reading.fallback;
+      if (!held || time < held.at || time - held.at >= FALLBACK_WALK_MS) {
+        const found = await readRolloutSample(dir, io, time, { ...local, full: true });
+        held = { at: time, sample: found };
+        reading.fallback = held;
+      }
+      if (held.sample && (!sample || stamp(held.sample.updatedAt) > stamp(sample.updatedAt))) sample = held.sample;
+    }
+    // Do not regress to an older fallback when a log leaves the candidates.
+    const held = reading.fallback;
+    if (held && sample?.source === 'rollout' && stamp(sample.updatedAt) > stamp(held.sample?.updatedAt)) held.sample = sample;
     let resets = credits.value;
     let resetsReason = credits.reason;
     // The cached count is authoritative only until its first known expiry.
@@ -453,9 +546,9 @@ function createPlanUsageProvider({
       if (finite(window.resetsAt) && window.resetsAt < now() / 1000) {
         return { ...window, usedPct: 0, resetsAt: null, rolled: true };
       }
-      return window;
+      return { ...window };
     });
-    let reason = usage?.reason || null;
+    let reason = sample && !stale ? null : usage?.reason || null;
     if (!sample && !reason) reason = 'No readable Codex usage sample.';
     if (stale && !reason) reason = 'Usage sample is older than three minutes.';
     return {
@@ -694,7 +787,15 @@ function createPlanUsageProvider({
     return { generatedAt: new Date(now()).toISOString(), plans: [...claudePlans, ...codexPlans, cursor, ...(gemini ? [gemini] : [])] };
   }
 
+  // The rail, Team and the plans menu can all arrive together. Share the
+  // discovery and sample, projecting private home paths only for local callers.
+  let codexFlight;
   async function allCodexPlans(time, withHome = false) {
+    codexFlight ??= readCodexPlans(time).finally(() => { codexFlight = null; });
+    const plans = await codexFlight;
+    return withHome ? plans : plans.map(({ home, ...plan }) => plan);
+  }
+  async function readCodexPlans(time) {
     const homes = await discoverCodexHomes({ io, home, env, profiles, platform });
     const stores = await Promise.all(homes.map(async (dir) => {
       try {
@@ -704,14 +805,22 @@ function createPlanUsageProvider({
         return null;
       }
     }));
+    for (const dir of readings.keys()) if (!homes.includes(dir)) readings.delete(dir);
+    // An open writer may resume a much older log without a watch event.
+    // Another fresh sample would mask it and prevent an endpoint lookup.
+    const live = new Set((livePanes() || []).map(pane => typeof pane.agent_session === 'string'
+      ? pane.agent_session : pane.agent_session?.value).filter(Boolean));
+    const key = root => platform === 'win32' ? root.toLowerCase() : root;
+    const byRoot = railCandidates(codexLogs() || [], live, key);
     const shared = (store) => !!store && stores.filter((other) => other === store).length > 1;
     return Promise.all(homes.map(async (dir, index) => {
-      const plan = await codexPlan(dir, time, shared(stores[index]));
+      const logs = byRoot.get(key(path.join(dir, 'sessions'))) || [];
+      const plan = await codexPlan(dir, time, shared(stores[index]) ? null : stores[index], logs);
       // The usage id identifies a meter. Only a configured profile id can launch.
       const same = (a, b) => platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
       const profile = profiles.find(p => p.provider === 'codex' && p.configHome && same(path.resolve(p.configHome), dir));
       if (profile) plan.account = profile.id;
-      return withHome ? { ...plan, home: dir } : plan;
+      return { ...plan, home: dir };
     }));
   }
   return {

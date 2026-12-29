@@ -1232,7 +1232,7 @@ async function claudeSessions(args) {
       emit.push(arg === '-p' ? '--project' : arg === '-s' ? '--since' : arg, requireValue(args, i));
       i += 1; flat = true;
     } else if (arg === '--today') { emit.push('--since', 'today'); flat = true; }
-    else if (arg === '--all' || arg === '--rebuild') emit.push(arg);
+    else if (arg === '--all') emit.push(arg);
     else if (arg === '--flat') flat = true;
     else if (arg === '--tsv') tsv = true;
     else if (arg === '--resume-id') { resumeId = requireValue(args, i); i += 1; }
@@ -1244,7 +1244,7 @@ async function claudeSessions(args) {
       prompt = args[i + 1]; i += 1;
     }
     else if (arg === '-h' || arg === '--help') {
-      process.stdout.write('claude-sessions [--flat] [-p PROJECT] [-s SINCE] [--today] [--all] [--rebuild] [--tsv] [--resume-id ID [--home PROFILE|CONFIG_HOME] [--prompt TEXT] [--here]]\n');
+      process.stdout.write('claude-sessions [--flat] [-p PROJECT] [-s SINCE] [--today] [--all] [--tsv] [--resume-id ID [--home PROFILE|CONFIG_HOME] [--prompt TEXT] [--here]]\n');
       return 0;
     } else throw new Error(`unknown option: ${arg} (see --help)`);
   }

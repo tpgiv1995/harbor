@@ -89,7 +89,7 @@ function createAskInbox(options = {}) {
     const files = proto.filesFor(dir, id, kind);
     const request = proto.readJson(files.request);
     return proto.heartbeatFresh(dir, now(), proto.HEARTBEAT_STALE_MS, kind)
-      && request && ownsSession(request.sessionId) && fs.existsSync(files.claim);
+      && request && fs.existsSync(files.claim) && ownsSession(request.sessionId);
   };
 
   // Desktop and phone can answer the same request concurrently. Exclusive
@@ -151,9 +151,19 @@ function createAskInbox(options = {}) {
       if (!suffix) continue;
       const id = name.slice(0, -suffix[0].length);
       const kind = suffix[1] === 'request' ? 'ask' : suffix[1].split('.')[0];
-      if (observeOnly && !observable(id, kind)) continue;
+      const observed = observeOnly && observable(id, kind);
+      if (observeOnly && !observed) continue;
       seen.add(id);
-      if (pending.has(id)) continue;
+      const previous = pending.get(id);
+      if (previous) {
+        // The observing server can see the same hook after a resume.
+        // Replace the entry so an answer awaiting the old pane fails its guard.
+        if (observed && (observed.paneId !== previous.paneId || (observed.workspaceId || null) !== previous.workspaceId)) {
+          pending.set(id, { ...previous, paneId: observed.paneId, workspaceId: observed.workspaceId || null });
+          changed = true;
+        }
+        continue;
+      }
       const request = proto.readJson(path.join(dir, name));
       if (!request || !request.toolInput) continue;
       if ((request.kind || 'ask') !== kind) continue;
@@ -355,7 +365,30 @@ function createAskInbox(options = {}) {
 
   // `settle()` waits for a background listing to finish (tests).
   const settle = async () => { while (listing) await listing; };
-  return { emitter, dir, start, stop, scan, scanSoon, settle, list, answer, decline, normalizeQuestions };
+  // A wake must include requests created during a previous listing. Keep
+  // the socket responsive and never publish the old cards on a failed read.
+  async function reconcile() {
+    await settle();
+    const names = await fs.promises.readdir(dir);
+    if (!closed) scanNames(names);
+  }
+  // The incoming id names a hook request. Only its pending entry knows which
+  // session will receive the reply. A scan may retire it during the lookup.
+  const guarded = write => !options.sidebar ? write : async (id, payload) => {
+    const entry = pending.get(id);
+    if (!entry) return { ok: false, reason: 'that question is no longer pending' };
+    const { sessionId, paneId } = entry;
+    const { sidebar } = options;
+    if (await sidebar.sure?.({ sessionId, paneId }) === false) {
+      return { ok: false, reason: require('../sidebar-bridge.js').STILL_READING };
+    }
+    if (pending.get(id) !== entry) return { ok: false, reason: 'that question is no longer pending' };
+    if (sidebar.isDelegated?.(sessionId) || (paneId && sidebar.isDelegatedPane?.(paneId))) {
+      return { ok: false, reason: 'Delegated agents are read-only.' };
+    }
+    return write(id, payload);
+  };
+  return { emitter, dir, start, stop, scan, scanSoon, settle, reconcile, list, answer: guarded(answer), decline: guarded(decline), normalizeQuestions };
 }
 
 module.exports = { createAskInbox, normalizeQuestions };

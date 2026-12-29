@@ -12,6 +12,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { realTmpDir } = require('../support/real-tmpdir.js');
 const { createProviderHistory } = require('../../src/main/providers/provider-history.js');
+const { savedRows } = require('../support/saved-rows.js');
 const { createDelegationIndex } = require('../../src/main/providers/delegations.js');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,6 +67,7 @@ test('a store whose watch dies is watched again, and what came in between is lis
 
 test('a log that will not answer keeps its row until it does', async (t) => {
   const at = setup(t);
+  at.options.retryMs = 20;
   const history = at.make();
   history.start();
   assert.equal((await history.listSessions()).length, 1);
@@ -74,13 +76,17 @@ test('a log that will not answer keeps its row until it does', async (t) => {
   t.mock.method(fsp, 'stat', (target, ...rest) => (code && String(target) === at.fileOf(1) ? Promise.reject(Object.assign(new Error('held'), { code })) : stat(target, ...rest)));
   const event = at.watches.find((entry) => entry.target === at.sessions).listener;
   event('change', path.relative(at.sessions, at.fileOf(1)));
+  const again = new Promise((resolve) => { history.emitter.once('changed', resolve); });
   assert.equal((await history.listSessions()).length, 1);
+  assert.equal(history.isDue(), false, 'not at every refresh');
   code = 'ENOENT';
+  await again;
   assert.equal((await history.listSessions()).length, 0, 'asked again without another event, and gone');
 });
 
 test('a folder that will not list during a walk keeps its sessions', async (t) => {
   const at = setup(t);
+  at.options.retryMs = 20;
   const history = at.make();
   history.start();
   assert.equal((await history.listSessions()).length, 1);
@@ -89,9 +95,11 @@ test('a folder that will not list during a walk keeps its sessions', async (t) =
   t.mock.method(fsp, 'readdir', (target, ...rest) => (code && String(target) === at.day ? Promise.reject(Object.assign(new Error('held'), { code })) : readdir(target, ...rest)));
   const event = at.watches.find((entry) => entry.target === at.sessions).listener;
   event('rename', null);
+  const again = new Promise((resolve) => { history.emitter.once('changed', resolve); });
   assert.equal((await history.listSessions()).length, 1);
   code = null;
   fs.rmSync(at.fileOf(1));
+  await again;
   assert.equal((await history.listSessions()).length, 0);
 });
 
@@ -133,7 +141,7 @@ test('what the background pass read is on the disk when Harbor has closed', asyn
 // 2026-12-26, the review of the stores above.
 test('a first line that would not be read is never saved as a session without a parent', async (t) => {
   const at = setup(t);
-  at.options.factsCacheFile = path.join(at.dir, 'facts.json');
+  at.options.saved = savedRows(path.join(at.dir, 'catalog.db'));
   fs.writeFileSync(at.fileOf(1), [{ type: 'session_meta', payload: { id: idOf(1), cwd: 'C:/x', source: { subagent: { thread_spawn: { parent_thread_id: idOf(9) } } } } },
     { type: 'event_msg', payload: { type: 'user_message', message: 'Job 1' } }].map((row) => JSON.stringify(row)).join('\n') + '\n');
   const open = fsp.open;

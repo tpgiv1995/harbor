@@ -44,7 +44,7 @@ test('an unchanged badge is sent once, however many updates recompute it', () =>
   const update = scheduler(clock, sent);
   for (let i = 0; i < 20; i++) { update(planTaskbarBadge({ blocked: 0, finished: 2 })); clock.advance(100); }
   clock.advance(1000);
-  assert.deepEqual(sent, ['accent:2']);
+  assert.deepEqual(sent, ['finished:2']);
 });
 
 // 2026-10-04, the blue and yellow alert numbers stopped appearing: the App recomputes the plan on
@@ -72,7 +72,7 @@ test('the badge goes out one delay after the change, not after the updates stop'
   clock.advance(49);
   assert.deepEqual(sent, []);
   clock.advance(1);
-  assert.deepEqual(sent, ['accent:1']);
+  assert.deepEqual(sent, ['finished:1']);
 });
 
 test('every real change is sent, including clearing and coming back', () => {
@@ -83,7 +83,7 @@ test('every real change is sent, including clearing and coming back', () => {
     update(planTaskbarBadge(counts));
     clock.advance(300);
   }
-  assert.deepEqual(sent, ['accent:2', 'accent:3', 'amber:1', 'clear:', 'accent:1']);
+  assert.deepEqual(sent, ['finished:2', 'finished:3', 'amber:1', 'clear:', 'finished:1']);
 });
 
 test('the very first plan is always sent, even a clear one', () => {
@@ -104,12 +104,12 @@ test('a burst coalesces to its last state, and a change undone inside the delay 
   clock.advance(100);
   update(planTaskbarBadge({ finished: 2 }));
   clock.advance(1000);
-  assert.deepEqual(sent, ['accent:2']);
+  assert.deepEqual(sent, ['finished:2']);
   update(planTaskbarBadge({ finished: 3 }));
   clock.advance(100);
   update(planTaskbarBadge({ finished: 4 }));
   clock.advance(1000);
-  assert.deepEqual(sent, ['accent:2', 'accent:4']);
+  assert.deepEqual(sent, ['finished:2', 'finished:4']);
 });
 
 test('blocked sessions produce amber and outrank finished sessions', () => {
@@ -121,9 +121,9 @@ test('blocked sessions produce amber and outrank finished sessions', () => {
   });
 });
 
-test('finished sessions produce accent only when no session is blocked', () => {
+test('finished sessions produce green only when no session is blocked', () => {
   assert.deepEqual(planTaskbarBadge({ blocked: 0, finished: 2 }), {
-    kind: 'accent',
+    kind: 'finished',
     count: 2,
     label: '2',
     description: '0 sessions waiting for your answer; 2 sessions finished',
@@ -163,4 +163,10 @@ test('a session that waits for an answer is gold, on the taskbar as in the app, 
   const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../src/renderer/styles.css'), 'utf8');
   assert.equal(/--wait:\s*(#[0-9a-f]{6});/.exec(css)?.[1], disc);
   assert.equal(/--wait-rgb:\s*([\d ]+);/.exec(css)?.[1], `${r} ${g} ${b}`);
+});
+
+test('finished sessions are the green of their light', () => {
+  const [disc] = TASKBAR_BADGE_COLORS[planTaskbarBadge({ blocked: 0, finished: 3 }).kind];
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../src/renderer/styles.css'), 'utf8');
+  assert.equal(/--live:\s*(#[0-9a-f]{6});/.exec(css)?.[1], disc);
 });

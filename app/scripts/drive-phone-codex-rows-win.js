@@ -204,7 +204,7 @@ async function main() {
     await page.waitForTimeout(600);
     const rows = await page.locator('.session-row').evaluateAll((nodes) => nodes.map((node) => ({
       title: node.querySelector('.session-title')?.textContent || '',
-      live: Boolean(node.querySelector('.session-dot.live')),
+      live: Boolean(node.querySelector('.session-dot:is(.ready, .running, .blocked)')),
       meta: node.querySelector('.session-meta')?.textContent || '',
     })));
     console.log(`rows: ${JSON.stringify(rows)}`);

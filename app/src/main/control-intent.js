@@ -390,7 +390,7 @@ function createControlIntents({
       refuseLate(intent.expiresAt);
       if (!sessionId || !SESSION_ID_RE.test(sessionId)) throw new ControlError('BAD_SESSION', '--session must be a Claude session uuid');
       // The same refusal the renderer's session:send applies.
-      if (deps.isDelegated(sessionId)) {
+      if (await deps.isDelegated(sessionId)) {
         throw new ControlError('DELEGATED', 'Delegated agents are read-only. Send instructions to their parent session.');
       }
       let panes;

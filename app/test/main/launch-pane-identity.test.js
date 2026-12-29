@@ -21,6 +21,31 @@ const sendsFor = (panes) => createSessionSend({
   snapshot: async () => ({ workspaces: panes().map((p) => ({ workspace_id: p.workspace_id })), panes: panes() }),
 });
 
+test('a lost pin during an owner probe stops both takeover and resume', async () => {
+  const { createTakeoverOwner } = require('../../src/main/actions/takeover.js');
+  const effects = [];
+  let readOnly = false;
+  const isReadOnly = id => id === ID_A && readOnly;
+  const launch = createLaunchActions({
+    profiles: [], isReadOnly,
+    isSessionUnowned: async () => { readOnly = true; return true; },
+    execFile: (...args) => { effects.push('resume'); args.at(-1)(null, '', ''); },
+  });
+  const takeover = createTakeoverOwner({
+    isReadOnly, sleep: async () => {},
+    ownerProbe: async () => { readOnly = true; return { pid: 71, ownerGone: false }; },
+    platform: { killProcess: async () => { effects.push('end'); return { died: true }; } },
+  });
+  await assert.rejects(launch.resumeSession({ id: ID_A }), /read-only/);
+  readOnly = false;
+  await assert.rejects(takeover(ID_A), /read-only/);
+  const provider = createLaunchActions({ profiles: [], isReadOnly, execFile: assert.fail });
+  await assert.rejects(provider.resumeProviderSession({ provider: 'codex', id: ID_A, cwd: __dirname }), /read-only/);
+  assert.deepEqual(effects, []);
+  await launch.resumeSession({ id: ID_B, liveOk: true });
+  assert.deepEqual(effects, ['resume']);
+});
+
 test('a launch and a resume name the pane they started', async (t) => {
   const cwd = fs.mkdtempSync(path.join(realTmpDir(), 'harbor-pane-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));

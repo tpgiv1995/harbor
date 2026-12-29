@@ -79,7 +79,7 @@ function listHomeDirs(homedir, readdir, exists = fs.existsSync) {
     // (or is mid-first-write) while sessions worth showing still live under it.
     // Without the second proof, this filter rode the `exists` DEFAULT parameter
     // into transcript beacon scanning (providers/transcript.js) and the history
-    // index (providers/history-index.js) and made that account's entire session
+    // index (providers/home-map.js) and made that account's entire session
     // history vanish from the rail with no signal. A phantom like
     // `.claude-server-commander` has neither file and stays excluded.
     if (name !== PRIMARY_HOME

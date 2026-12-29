@@ -8,6 +8,7 @@
 // Usage: node app/scripts/badge-sample.js
 
 const { createHistoryIndex } = require('../src/main/providers/history-index.js');
+const { createHomeMap } = require('../src/main/providers/home-map.js');
 const SAMPLE_SIZE = 20;
 const indexer = createHistoryIndex();
 
@@ -16,7 +17,7 @@ async function runIndexer(args) {
 }
 
 async function buildHomeMap() {
-  return indexer.buildHomeMap();
+  return createHomeMap({ home: require('node:os').homedir() })();
 }
 
 async function sessionMeta(id) {

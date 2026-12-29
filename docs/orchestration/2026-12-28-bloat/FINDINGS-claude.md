@@ -1,0 +1,28 @@
+> Superseded by `README.md`. Wrong here: the plan meter asks about 9,400 logs, not 16,000; the two memory settings, the held list for the plan meter and ignoring the folder event were dropped; the rest of the phone server is worth about 4 points, not 5 to 7.
+
+# Claude's findings, written before Astra's report was opened
+
+2026-12-28, 21:35 to 22:00. Ways of measuring: process counters once a second for ten minutes; one Windows system trace of 20 seconds (samples and file calls, own named recording); processor profiles of 20 and 45 seconds; trials on copied caches in separate processes. Percent means percent of one of 32 processor threads.
+
+Harbor in all took 45 to 49% of a thread in the two windows where everything was measured together, and holds about 5.2 GB of private memory.
+
+| # | What is spent | How much | Kind | Smallest change | Risk |
+|---|---|---|---|---|---|
+| C1 | The phone server works out the whole session list again every 10 to 20 seconds while no phone is connected (0.6 to 0.95 s each) | about 5 to 7% of a thread | measured (counter log, no connection on its port) | With no client: keep watching and collecting changed names, refresh at most every few minutes; the first client gets a refresh before its answer. Not the old sleep, which threw the index away | A phone must never act on an old list: the refresh comes before the answer. Check first who else asks this server without a socket |
+| C2 | Every run's row is kept twice in the main thread (`row` and `row.meta`) with the prompt at up to 1,200 characters, and a finished line with the same text in the worker. 39,123 of 42,165 Claude rows are machine runs nobody opens | 893 to 640 MB for the two lists; 498 MB with `--optimize-for-size`. Desktop and phone server each | measured in a trial copy | Cut the prompt in the line to the 300 characters shown, drop the second copy, build the details from the row when asked | Whoever needs more than 300 characters asks the index |
+| C3 | `plan-usage.js` `newestRollouts` asks the date of every Codex log ever stored (about 16,000) to find the newest eight per plan | 1.5 to 2.4 s of processor time each, about every five to six minutes, about 1% of a thread, about 50,000 file calls in one or two seconds | measured (trace and counter log) | The rail already holds every Codex log with its date (`codexLogs`); or walk days from the newest and stop | A session resumed from an old day must still count: use the held list |
+| C4 | A day folder reported as "changed" makes `provider-history.js` walk every log. Windows reports it whenever a session file is added | 202 checks where 2 are needed, in a made-up store of 200. With 13,341 real logs one to two seconds, once per new Codex session, in both programs | measured in a trial; how often live: not seen in ten minutes, no Codex session started | Act on the event type: only `rename` means a folder came or went | A folder event that arrives as `change` only: one walk every ten minutes would catch it |
+| C5 | The question card reads each open Claude window's screen every 700 ms through four processes | about 14 to 23 reads a second | derived, cost not measured | Read when the terminal has written something, with a slow fallback | A question shown late |
+| C6 | The session service reads its state files about 84 times a second | session service 2.5% of a thread, two thirds of it in Windows calls | measured (trace) | Answer from memory, checked by a folder watch | The files are written by the keepers: a missed change is a wrong status |
+| C7 | 24 keepers at about 51 MB. 23 MB is the empty runtime, 4 MB modules, 8 MB the screen model | 1,260 MB | measured (weights in a trial) | `--max-semi-space-size=1`: 4 MB less each in the trial, about 100 MB in all | New sessions only |
+| C8 | Desktop: each pass copies and sorts all 55,506 rows for the handful that changed | about 0.4 to 0.6 s a pass for the two lists alone, 2 to 4% of a thread | measured in a trial | Hold the merged list and touch only changed rows; the catalog planned for version 3 ends it | The order and the links must stay the same |
+
+Corrections made on the way: the ten-second sweep of 13,000 Codex logs was first put down to C4; it is C3. Moving the phone server to Electron's runtime saves almost nothing (821 to 798 MB).
+
+## Added after Astra's second brief went out (22:05)
+
+- **C1 was too simple.** The server's log shows short clients all evening, about one every one or two minutes: `harbor-msg` (session to session messages) and the text line use it, beside the phone. The log notes only when a client leaves, so which seconds of the measurement had a phone on it is not known. What stands: over 509 seconds the phone server took 6.0% of a thread, 4.9 of it list refreshes. What changes: "nobody is connected" is the wrong condition. The refresh should run when somebody asks and something changed, and otherwise every few minutes; a message to a session must not wait longer or be judged on an old list.
+- **C3 seen twice more**: 21:56:32 and 21:57:22, the same five to six minute beat, 1.4% of a thread over the 509 seconds.
+- **Helper A** (makers and measurements): the rule "a nameless watcher event walks everything" may fire by itself, because Windows' watch buffer in our versions is 4 KB. Count the nameless events before doing anything. Electron 37 wakes its main thread twice for each timer; fixed from version 42.
+- **Both helpers' sources**: 101 claims, all proven by the checker.
+- **The whole ten-minute log**, 583 seconds: desktop main 11.5% of a thread (plan-meter sweeps 1.3), phone server 6.1% (list refreshes 5.0).

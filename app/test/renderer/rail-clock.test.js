@@ -10,10 +10,10 @@ test('unchanged memoized rail rows age their label, turn signal and owner beacon
   vm.runInNewContext(esbuild.transformSync(rowSource + '\nglobalThis.Row = SessionRailRow;', { loader: 'jsx' }).code, {
     React: { memo: (fn) => fn, createElement: (type, props, ...children) => ({ type, props, children }) },
     set Row(value) { Row = value; },
-    providerIdentity: () => ({}), AccountBadge: () => null,
+    pulse: () => undefined, providerIdentity: () => ({}), AccountBadge: () => null,
     formatRelative: require('../../src/shared/date-roll.cjs').formatRelative,
     runStateCue: require('../../src/shared/session-run-state.cjs').runStateCue,
-    railStatus: require('../../src/renderer/sidebar/rail-status.cjs').railStatus,
+    railStatus: require('../../src/renderer/sidebar/rail-status.cjs').railStatus, quietSince: require('../../src/renderer/sidebar/rail-status.cjs').quietSince,
     subSessionReadOnly: require('../../src/shared/sub-sessions.cjs').subSessionReadOnly,
     // The rename pencil (2026-11-15) lives outside the row's source slice.
     canRenameSession: () => true, RenameField: () => null, PencilIcon: () => null, CloseMark: () => null, CheckMark: () => null, Caret: () => null,
@@ -24,7 +24,7 @@ test('unchanged memoized rail rows age their label, turn signal and owner beacon
   assert.deepEqual(treeFind(render(start), 'sr-tm').children, ['just now']);
   assert.equal(treeFind(render(start), 'sr-d running')?.props['data-status'], 'running');
   assert.equal(treeFind(render(start + 4 * 60000), 'sr-d ready')?.props['data-status'], 'ready');
-  assert.equal(treeFind(render(start + 11 * 60000), 'sr-d stopped')?.props['data-status'], 'stopped');
+  assert.equal(treeFind(render(start + 11 * 60000), 'sr-d asleep')?.props['data-status'], 'asleep');
   assert.deepEqual(treeFind(render(start + 90 * 60000), 'sr-tm').children, ['2h ago']);
   assert.match(source, /setInterval\([^\n]*15_000/);
   assert.match(source, /<SessionRailRow[^>]*clock=\{clock\}/);

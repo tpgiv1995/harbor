@@ -337,3 +337,37 @@ test('a command that only mentions an agent starts none', () => {
   ];
   for (const [command, prompt] of some) assert.equal(dispatchFor({ command }, '/w')?.prompt, prompt, command);
 });
+
+test('a warm scan parses each command and indexes each root once across ownership passes', async t => {
+  const dir = tmp(t);
+  const rows = [PARENT, CHILD].map((id, i) => row(id,
+    write(path.join(dir, id + '.jsonl'), [
+      commandItem(T0 + 5000, 'codex exec resume ' + (i ? SUB : CHILD)),
+    ]), { cwd: '/work/project', lineage: { kind: 'exec', startedMs: T0 }, delegatedBy: null }));
+  const run = () => scanRows(rows, [], T0 + 10000, { homes: [] });
+  const cold = await run();
+  assert.deepEqual(cold.built.delegatedBy, { [CHILD]: PARENT });
+  let parses = 0, roots = 0;
+  // The resident commands and root paths are coerced to strings by the grammar and index.
+  for (const p of cold.providers) {
+    const task = p.signal.commands[0];
+    const text = task.command;
+    task.command = { toString() { parses++; return text; } };
+  }
+  for (const r of rows) r.cwd = { toString() { roots++; return '/work/project'; } };
+  const warm = await run();
+  assert.deepEqual(warm.built.delegatedBy, cold.built.delegatedBy);
+  assert.deepEqual([parses, roots], [2, 2]);
+});
+
+test('an exact claim in one ownership pass cannot survive a conflict in the next', () => {
+  const { createDispatchPass } = require('../../src/main/providers/delegations.js');
+  const providers = [{ id: CHILD, provider: 'codex' }];
+  const parent = id => ({ id, background: { tasks: [{ id, command: 'codex exec resume ' + CHILD }] } });
+  const first = parent(PARENT);
+  const pass = createDispatchPass(providers);
+  const alone = linkDispatches([first], providers, pass);
+  const both = [first, parent(SUB)];
+  assert.deepEqual(linkDispatches(both, providers, pass), linkDispatches(both, providers));
+  assert.equal(alone.dispatches[0].child.id, CHILD);
+});

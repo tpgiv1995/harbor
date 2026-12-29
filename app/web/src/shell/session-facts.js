@@ -1,9 +1,11 @@
 import turnMeta from '../../../src/renderer/stage/turn-meta.cjs';
+import lights from '../../../src/renderer/sidebar/rail-status.cjs';
 
 // The pure half of the phone header's session facts (SessionMeta.jsx renders
 // them). Plain JS so the node tests import it without a JSX transform.
 
 const { formatDuration } = turnMeta;
+const { QUIET_MS } = lights;
 
 export function formatContextTokens(tokens) {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -32,5 +34,5 @@ export function statusFact({ session, header, meter, now = Date.now() }) {
   const last = header?.lastWriteMs || session?.lastActiveMs || null;
   const ago = last ? formatDuration(Math.max(0, now - last)) : null;
   if (!session?.isLive && !session?.paneId) return { kind: 'off', label: ago ? `Not running, last active ${ago} ago` : 'Not running' };
-  return { kind: 'idle', label: ago ? `Idle ${ago}` : 'Idle' };
+  return { kind: last && now - last >= QUIET_MS ? 'quiet' : 'idle', label: ago ? `Idle ${ago}` : 'Idle' };
 }

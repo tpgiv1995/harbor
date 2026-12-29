@@ -1,0 +1,112 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; display: grid; grid-template-columns: 340px 1fr; height: 100vh; background: #0b0e12; color: #c9d3e2; font: 13px/1.5 "Segoe UI", sans-serif; }
+  .rail { padding: 10px; height: 100vh; box-sizing: border-box; overflow: auto; background: #10151c; }
+  .row { display: flex; align-items: center; gap: 10px; height: 29px; }
+  .stage { height: 100vh; box-sizing: border-box; overflow: hidden; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px; }
+  .win { background: #131a23; border-radius: 10px; padding: 10px; overflow: hidden; }
+  .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #24b27c; display: inline-block; }
+  .dot.on { background: #437ffe; }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  @keyframes tint { 0%, 100% { background-color: #437ffe; } 50% { background-color: #1d2f58; } }
+  /* The held-and-stepped pulse T3 Code ships (MIT), for comparison. */
+  @keyframes duty { 0%, 40% { opacity: 1; animation-timing-function: steps(6); } 50%, 90% { opacity: .5; animation-timing-function: steps(6); } 100% { opacity: 1; } }
+
+  .smooth .on { animation: pulse 2s ease-in-out infinite; }
+  .duty .on { animation: duty 2s infinite; }
+  .steps24 .on, .hidden .on, .unsync .on, .aligned .on, .dimmed .on { animation: pulse 2s steps(24) infinite; }
+  .dimmed .win { opacity: .8; }
+  .steps10 .on { animation: pulse 2s steps(10) infinite; }
+  .color .on { animation: tint 2s ease-in-out infinite; }
+  .svg .on, .apng .on { background: none; }
+  .svg svg { display: block; animation: pulse 2s ease-in-out infinite; }
+  .apng img { display: block; width: 8px; height: 8px; }
+</style>
+<div class="rail" id="rail"></div>
+<div class="stage" id="stage"></div>
+<script src="pulse.js"></script>
+<script>
+  const words = 'The session finished the change, ran the checks and is waiting for the next message. '.repeat(6);
+  document.getElementById('rail').innerHTML = Array.from({ length: 50 }, (_, i) => `<div class="row"><i class="dot"></i>Session number ${i + 1}</div>`).join('') + '<div style="height:3000px"></div>';
+  document.getElementById('stage').innerHTML = Array.from({ length: 16 }, (_, i) => `<div class="win"><i class="dot"></i> Window ${i + 1}<p>${words}</p></div>`).join('');
+  // ?heavy: about as many elements as a Harbor with 16 long conversations open.
+  if (location.search.includes('heavy')) document.querySelectorAll('.win').forEach((w) => { w.insertAdjacentHTML('beforeend', Array.from({ length: 400 }, (_, i) => `<p><b>Step ${i}</b> <span>read a file</span> <em>and <code>changed</code> it</em></p>`).join('')); });
+  const dots = [...document.querySelectorAll('.dot')];
+  let beats = [];
+  let timer = 0;
+  let stepped = false;
+  let undo = [];
+
+  // One finite, smooth beat for every dot together, then real rest: nothing is running between beats.
+  function beat() {
+    for (const d of beats) d.animate([{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }], { duration: 900, easing: stepped ? 'steps(22)' : 'ease-in-out' });
+  }
+
+  function show(variant) {
+    const [kind, count = '0'] = variant.split('-');
+    clearInterval(timer);
+    undo.forEach((f) => f()); undo = [];
+    beats = [];
+    // Take the old look off and let it apply, or the next one inherits its cancelled animations.
+    document.body.className = '';
+    dots.forEach((d) => { d.className = 'dot'; d.innerHTML = ''; d.style.opacity = ''; d.style.willChange = ''; d.style.animationDelay = ''; });
+    document.getAnimations().forEach((a) => a.cancel());
+    void getComputedStyle(dots[0]).opacity; void document.body.offsetWidth;
+    document.body.className = kind;
+    document.getElementById('rail').scrollTop = kind.endsWith('hidden') ? 5000 : 0;
+    // Half of the working dots in the list, half in the windows, as in the real app.
+    const n = Number(count);
+    const on = kind.endsWith('hidden') ? dots.slice(0, n) : n >= dots.length ? dots : n === 0 ? [] : [...dots.slice(0, Math.ceil(n / 2)), ...dots.slice(50, 50 + Math.floor(n / 2))];
+    for (const d of on) {
+      d.classList.add('on');
+      if (kind === 'svg') d.innerHTML = '<svg width="8" height="8"><circle cx="4" cy="4" r="4" fill="#437ffe"/></svg>';
+      if (kind === 'apng') d.innerHTML = '<img src="pulse.png">';
+    }
+    // As in the app: each session starts working at its own moment.
+    if (kind === 'unsync') on.forEach((d, i) => { d.style.animationDelay = `${-137 * i}ms`; });
+    // The cure: whatever moment each one started, they all count from the page's own zero.
+    if (kind === 'aligned') on.forEach((d, i) => { d.style.animationDelay = `${-137 * i}ms`; void getComputedStyle(d).opacity; for (const a of d.getAnimations()) { d.style.animationDelay = ''; a.startTime = 0; } });
+    // The recipe Harbor gets: Web Animations (no event each round), 24 steps each way, one shared zero.
+    if (kind === 'recipe') on.forEach((d) => { const a = d.animate([{ opacity: 1, easing: 'steps(24)' }, { opacity: 0.5, easing: 'steps(24)' }, { opacity: 1 }], { duration: 2000, iterations: Infinity }); a.startTime = 0; });
+    // Budget versions: nothing runs between changes. A soft fade of `n` changes, then a hold, down and up again, every 2 seconds.
+    const soft = { soft4: 4, soft6: 6, soft8: 8, plain6: 6, soft1: 1 }[kind];
+    if (soft) {
+      if (kind !== 'plain6') on.forEach((d) => { d.style.willChange = 'opacity'; });
+      let i = 0; const gap = 40;
+      const next = () => {
+        const k = i % (2 * soft), down = k < soft, at = (k % soft) + 1;
+        const o = down ? 1 - 0.5 * (at / soft) : 0.5 + 0.5 * (at / soft);
+        for (const d of on) d.style.opacity = o;
+        i += 1; timer = setTimeout(next, at === soft ? 1000 - gap * (soft - 1) : gap);
+      };
+      next();
+    }
+    // The same fade as a short animation that ends, started once a second.
+    if (kind === 'ramp6') {
+      let down = true; const go = () => { for (const d of on) { const a = d.animate(down ? [{ opacity: 1 }, { opacity: 0.5 }] : [{ opacity: 0.5 }, { opacity: 1 }], { duration: 240, easing: 'steps(6)', fill: 'none' }); d.style.opacity = down ? 0.5 : 1; void a; } down = !down; };
+      go(); timer = setInterval(go, 1000);
+    }
+    // The playbook's own code, dots started one after another.
+    if (kind.includes('kit')) on.forEach((d, i) => setTimeout(() => undo.push(window.pulse(d)), i * 5));
+    // Words arriving in three windows, eight times a second, as when sessions work.
+    if (kind.startsWith('busy')) { const at = [...document.querySelectorAll('.win p')].filter((x, i, all) => x.parentElement.querySelector('p') === x).slice(0, 3); let n = 0; const t = setInterval(() => { n += 1; for (const x of at) x.textContent = words.slice(0, 60 + (n * 7) % 400); }, 125); undo.push(() => clearInterval(t)); }
+    if (kind === 'beat') { beats = on; beat(); timer = setInterval(beat, 2000); }
+    if (kind === 'beatsteps') { beats = on; stepped = true; beat(); timer = setInterval(beat, 2000); } else stepped = false;
+    const hz = { tick12: 12, tick24: 24 }[kind];
+    if (hz) {
+      on.forEach((d) => { d.style.willChange = 'opacity'; });
+      let i = 0; const per = hz * 2;
+      timer = setInterval(() => { i = (i + 1) % per; const o = (0.675 + 0.325 * Math.cos((2 * Math.PI * i) / per)).toFixed(3); for (const d of on) d.style.opacity = o; }, 1000 / hz);
+    }
+    return document.getAnimations().filter((a) => a.playState === 'running').length;
+  }
+
+  // How often this window is asked for a frame.
+  const rate = () => new Promise((done) => {
+    let n = 0; const t0 = performance.now();
+    const tick = (t) => { n += 1; if (t - t0 > 1000) done(Math.round((n * 1000) / (t - t0))); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+</script>

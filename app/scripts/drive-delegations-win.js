@@ -186,10 +186,10 @@ async function drive() {
     await cdp.eval(`localStorage.setItem('harbor-slate-stage', ${JSON.stringify(JSON.stringify({ tiles: [{ sessionId: PARENT, slot: 0 }], selectedId: PARENT }))}); localStorage.setItem('harbor-view','agents'); location.reload()`);
     await waitFor(cdp, 'Boolean(document.querySelector(".win2 .runstate-background"))');
     assert.match(await cdp.eval('document.querySelector(".win2 .runstate-background").textContent'), /waiting on 2 agents/);
-    assert.equal(await cdp.eval('getComputedStyle(document.querySelector(".win2 .runstate-background .runstate-dot")).backgroundColor'), 'rgb(117, 185, 232)');
+    assert.equal(await cdp.eval('getComputedStyle(document.querySelector(".win2 .runstate .runstate-dot")).backgroundColor'), 'rgb(67, 127, 254)');
     const cue = await cdp.eval('(() => {const r=document.querySelector(".win2 .runstate-background").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()');
     await cdp.send('Input.dispatchMouseEvent', {type:'mouseMoved', ...cue});
-    await cdp.eval('document.querySelector(".win2 .runstate-background").focus()');
+    await cdp.eval('document.querySelector(".win2 .runstate").focus()');
     await waitFor(cdp, 'Boolean(document.querySelector("[role=tooltip]"))');
     assert.match(await cdp.eval('document.querySelector("[role=tooltip]").textContent'), /<1m/);
     await sleep(150); // Let the hidden window submit the tooltip's paint.
@@ -241,7 +241,7 @@ async function drive() {
     const tiles = Array.from({ length: 9 }, (_, i) => ({ sessionId: `10000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, slot: i }));
     await cdp.eval(`localStorage.setItem('harbor-slate-stage', ${JSON.stringify(JSON.stringify({ tiles, selectedId: PARENT }))}); localStorage.setItem('harbor-view','agents'); location.reload()`);
     await waitFor(cdp, 'document.querySelectorAll(".win2").length === 9');
-    await cdp.eval('document.querySelector(".win2 .runstate-background").focus()');
+    await cdp.eval('document.querySelector(".win2 .runstate").focus()');
     await cdp.shot('06-background-grid-3x3');
     const geometry = await cdp.eval(`[...document.querySelectorAll('.win2')].map((tile) => { const t=tile.getBoundingClientRect();const c=tile.querySelector('.tile-close').getBoundingClientRect();const title=tile.querySelector('.ti').getBoundingClientRect();return { width:t.width, closeInside:c.right<=t.right, titleWidth:title.width }; })`);
     assert.equal(geometry.every((r) => r.closeInside && r.titleWidth > 100), true);

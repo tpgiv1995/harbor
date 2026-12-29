@@ -107,8 +107,8 @@ test('the rail says what a session outside Harbor is doing, and a pane here spea
     return { session, light: railStatus({ runState: runStateCue(session, undefined, undefined, NOW) }) };
   };
   assert.equal(lightOf(null).light.label, 'Not running');
-  assert.deepEqual(lightOf({ status: 'working', waitingFor: null }).light, { kind: 'running', label: 'Working in a window outside Harbor', detail: null });
-  assert.deepEqual(lightOf({ status: 'blocked', waitingFor: 'permission prompt' }).light, { kind: 'blocked', label: 'Waiting on your answer in a window outside Harbor', detail: null });
+  assert.deepEqual(lightOf({ status: 'working', waitingFor: null }).light, { kind: 'running', label: 'Working in a window outside Harbor', detail: null, unseen: false });
+  assert.deepEqual(lightOf({ status: 'blocked', waitingFor: 'permission prompt' }).light, { kind: 'blocked', label: 'Waiting on your answer in a window outside Harbor', detail: null, unseen: false });
   assert.equal(lightOf({ status: 'idle', waitingFor: null }).light.label, 'Ready in a window outside Harbor');
   const pane = { pane_id: 'p1', workspace_id: 'w', agent: 'claude', agent_session: { kind: 'id', value: 's' }, cwd: '/w' };
   const { session, light } = lightOf({ status: 'blocked', waitingFor: null }, [pane]);

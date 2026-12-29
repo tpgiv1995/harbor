@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createHistoryIndex } = require('../../src/main/providers/history-index.js');
+const { createHomeMap } = require('../../src/main/providers/home-map.js');
 
 const uuid = (n) => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-dddddddddddd`;
 const HOUR = 3_600_000;
@@ -29,29 +29,29 @@ function fixture(t) {
     fs.mkdirSync(folder);
     if (at != null) fs.utimesSync(folder, new Date(at), new Date(at));
   };
-  return { homes, options, prompt, started, fresh: () => createHistoryIndex(options).buildHomeMap() };
+  return { homes, options, prompt, started, fresh: () => createHomeMap(options)() };
 }
 
 test('a session relaunched on another plan belongs to that plan, however many prompts the old one holds', (t) => {
   const { homes: [work, personal], options, prompt, started, fresh } = fixture(t);
-  const incremental = createHistoryIndex(options);
+  const incremental = createHomeMap(options);
   const base = Date.now() - 24 * HOUR;
   started(work, 1, base);
   for (let i = 0; i < 31; i += 1) prompt(work, 1, base + i * 60_000);
-  assert.equal(incremental.buildHomeMap()[uuid(1)], 'work', 'one home, its own session');
+  assert.equal(incremental()[uuid(1)], 'work', 'one home, its own session');
 
   // Relaunched on personal: the session-env folder appears at startup, before
   // any prompt reaches personal's history.
   started(personal, 1);
-  assert.equal(incremental.buildHomeMap()[uuid(1)], 'personal', 'the relaunch alone moves it');
+  assert.equal(incremental()[uuid(1)], 'personal', 'the relaunch alone moves it');
   prompt(personal, 1, Date.now());
-  assert.equal(incremental.buildHomeMap()[uuid(1)], 'personal', 'and its first prompt there keeps it there');
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'the incremental map agrees with a whole read');
+  assert.equal(incremental()[uuid(1)], 'personal', 'and its first prompt there keeps it there');
+  assert.deepEqual(incremental(), fresh(), 'the incremental map agrees with a whole read');
 
   // Moved back to work: the folder already exists there, so the prompt says it.
   prompt(work, 1, Date.now() + 60_000);
-  assert.equal(incremental.buildHomeMap()[uuid(1)], 'work', 'the latest prompt decides a return trip');
-  assert.deepEqual(incremental.buildHomeMap(), fresh());
+  assert.equal(incremental()[uuid(1)], 'work', 'the latest prompt decides a return trip');
+  assert.deepEqual(incremental(), fresh());
 });
 
 test('a later prompt outranks an earlier start, in either direction', (t) => {

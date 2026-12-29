@@ -7,10 +7,11 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { createRailRest } = require('./rail-rest.js');
 const { createRouter } = require('../main/rpc/router.js');
 const { METHOD_CHANNELS } = require('../main/rpc/channels.js');
 const { createConfigStore, resolveConfigFile } = require('../main/config/store.js');
-const { createSidebarBridge } = require('../main/sidebar-bridge.js');
+const { STILL_READING, createSidebarBridge } = require('../main/sidebar-bridge.js');
 const { createLiveSessions } = require('../main/providers/live-sessions.js');
 const { createTerminalBridge } = require('../main/terminal-bridge.js');
 const { createControlClient, pingDaemonOnce, resolveSessionBackend } = require('../main/session-daemon/factory.js');
@@ -227,12 +228,15 @@ async function composeServer(options = {}) {
       cacheDir: config.paths.cacheDir,
       profiles: config.profiles,
       titlesFile: env.HARBOR_TITLES_FILE || path.join(config.paths.cacheDir, 'session-titles.json'),
-      // The app owns the 68 MB index cache; this process reads it once and
-      // keeps its own passes in memory (history-index.js, "ONE WRITER").
-      indexReadOnly: true,
+      // A catalog file of its own: one program per file (catalog-store.js).
+      program: 'phone',
+      providers: {
+        metadataFile: path.join(config.paths.cacheDir, 'provider-session-metadata.json'),
+        factsFile: path.join(config.paths.cacheDir, 'provider-row-facts.json'),
+      },
     }),
-    // THE PROVIDER HALF OF THE BRIDGE'S OPTIONS, THE SAME FOUR main/index.js
-    // PASSES (2026-10-31: Codex sessions were missing on mobile, or showed as
+    // THE PROVIDER HALF OF THE BRIDGE'S OPTIONS, AS main/index.js PASSES IT
+    // (2026-10-31: Codex sessions were missing on mobile, or showed as
     // a hung live session). Each composition root hand-lists these, and this
     // one had none of them.
     // `profiles` is the cause: provider history and the provider session
@@ -241,17 +245,10 @@ async function composeServer(options = {}) {
     // listed 435 Codex sessions where the desktop listed 4,079, and each live
     // pane in the other two homes was a row titled "Live session" with no
     // history behind it (no title, no prompt, no transcript to open).
-    // The other three are not decoration. The first scan below is awaited
-    // before this server listens, and with three homes it took 98 s cold on
-    // Pat's machine; the two scan caches are what make a restart seconds, and
-    // the metadata sidecar is the desktop's own file (the default path only
-    // matched it by coincidence, and wrote into the real home from a relocated
-    // harness). They are shared with the desktop deliberately: every entry is
-    // validated against the file's size and mtime, and each write is a whole
-    // file renamed into place, so the worst a race costs is a rescan.
+    // The scan cache is what makes a restart seconds. It is shared with the desktop:
+    // every entry is validated against its file's size and time, and each write is a
+    // whole file renamed into place, so the worst a race costs is a rescan.
     profiles: config.profiles,
-    providerMetadataFile: path.join(config.paths.cacheDir, 'provider-session-metadata.json'),
-    providerFactsCacheFile: path.join(config.paths.cacheDir, 'provider-row-facts.json'),
     delegationScanCacheFile: path.join(config.paths.cacheDir, 'background-fold-2.json'),
   });
   const artifacts = options.artifacts || createArtifactsProvider({
@@ -293,6 +290,21 @@ async function composeServer(options = {}) {
     releasers: { transcript: (sessionId) => transcript.close(sessionId) },
     logger,
   });
+  const links = options.links || createLinkRegistry();
+  const rail = createRailRest({
+    sidebar, enabled: env.HARBOR_SERVER_REST !== '0', logger, clock: options.railClock, waitMs: options.railWaitMs,
+    hasTranscripts: () => clientResources.clientCount() > 0,
+    links, reconcile: () => askInbox.reconcile(),
+    publish: () => {
+      router.emit('links:update', links.all());
+      router.emit('ask:changed', askInbox.list());
+    },
+    pushSidebar: ({ delta, ...snapshot }) => router.emit('sidebar:update', projectRail(snapshot, {}, { contextPct })),
+  });
+  const sessionPush = (channel, payload) => {
+    if (rail.canPush) router.emit(channel, payload);
+  };
+
   // EACH TRANSCRIPT GOES ONLY TO THE CLIENTS HOLDING IT (2026-10-21 audit).
   // Every socket used to receive every open session's updates, filtered on the
   // phone after the bytes had crossed the link: a busy chat or a second device
@@ -303,9 +315,7 @@ async function composeServer(options = {}) {
   // already open re-emits a snapshot synchronously inside transcript.open();
   // that one is tagged for its requester alone, since every other holder is
   // already current. An open whose client left mid-flight gives its ref back.
-  let railState = 'starting'; // 'ready' once the session list and the pane links are up, or 'failed'
-  let railReady = null;
-  const goneWhileStarting = new Set();
+  const local = Symbol('local transcript caller');
   const opening = new Map(); // clientId -> Set of { sessionId, gone }
   const snapshotFor = new WeakMap(); // emitted payload -> the one client it is for
   let openingNow = null;
@@ -321,12 +331,11 @@ async function composeServer(options = {}) {
     return clientResources.holds(clientId, 'transcript', payload.sessionId) || isOpening(clientId, payload.sessionId);
   };
   const clientGone = (clientId) => {
-    if (railState === 'starting') goneWhileStarting.add(clientId);
     for (const pending of opening.get(clientId) || []) pending.gone = true;
     opening.delete(clientId);
     clientResources.releaseAll(clientId);
+    rail.gone(clientId);
   };
-  const links = options.links || createLinkRegistry();
   const sendClient = options.sendClient || createControlClient({ env, sessionStorePolicy });
   const platform = options.platform || createPlatform(process.platform, { env, processKill: guardedKill });
   // ONE ownership ladder for the two consumers that need it (see index.js and
@@ -340,6 +349,7 @@ async function composeServer(options = {}) {
     scanForSessionOwner: (sessionId) => platform.findSessionOwner(sessionId),
   });
   const launchActions = options.launchActions || createLaunchActions({
+    isReadOnly: id => sidebar.isDelegated?.(id),
     execFile: injectableExecFile,
     profiles: config.profiles,
     isSessionUnowned: async (id) => (await sessionOwnerProbe(id)).ownerGone,
@@ -360,6 +370,7 @@ async function composeServer(options = {}) {
     terminalBridge,
     launchActions: gateLaunchActions(launchActions, operationGate),
     getSessionMeta: (id) => sidebar.getSessionMeta(id),
+    isReadOnly: (id, paneId) => Boolean(sidebar.isDelegated?.(id) || (paneId && sidebar.isDelegatedPane?.(paneId))),
     resolveTranscriptPath: (id) => askTranscript.resolve(id),
     recheckProviderTitle: paneId => sidebar.recheckProviderTitle?.(paneId),
     links,
@@ -374,7 +385,11 @@ async function composeServer(options = {}) {
     cacheDir: config.paths.cacheDir,
     fetchRemoteUsage: env.HARBOR_NO_USAGE_FETCH === '1' ? null : undefined,
   });
-  const codexPlans = createPlanUsageProvider({ usageProvider: usage, profiles: config.profiles, env });
+  const codexPlans = createPlanUsageProvider({
+    usageProvider: usage, profiles: config.profiles, env,
+    codexLogs: () => sidebar.codexLogs?.() ?? null,
+    livePanes: () => sidebar.getLivePanes?.() ?? [],
+  });
   const codexUsage = options.codexUsage || createCodexUsage({ profiles: config.profiles, getPlans: () => codexPlans.getCodexPlans() });
   // No notifier here: the phone reads the meter, the desktop toasts.
   const systemMemory = options.systemMemory || createSystemMemoryProvider({ intervalMs: 60_000, log: (line) => logger?.warn?.(line) });
@@ -391,6 +406,7 @@ async function composeServer(options = {}) {
     cacheDir: path.join(config.paths.cacheDir, 'artifact-thumbs'),
   });
   const takeoverOwner = options.takeoverOwner || createTakeoverOwner({
+    isReadOnly: id => sidebar.isDelegated?.(id),
     ownerProbe: sessionOwnerProbe,
     platform: {
       killProcess: (pid, signal) => platform.killProcess(pid, signal),
@@ -411,27 +427,30 @@ async function composeServer(options = {}) {
     setPaneLink: (id, pane) => links.set(id, pane),
     requestFocusPane: (pane) => terminalBridge.requestFocusPane(pane),
     waitForResumedClaudeReady: (paneId, workspaceId) => sessionSend.waitForResumedClaudeReady(paneId, workspaceId),
-    emitStatus: (payload) => { sessionSend.logStatus?.(payload); router.emit('send:status', payload); },
-    emitLaunched: (payload) => router.emit('session:launched', payload),
+    emitStatus: (payload) => { sessionSend.logStatus?.(payload); sessionPush('send:status', payload); },
+    emitLaunched: (payload) => sessionPush('session:launched', payload),
   });
   const voice = options.voice || createVoiceRealtime({ env });
   const whisperTranscriber = options.whisperTranscriber || createWhisperTranscriber({ env });
   const uploadImage = options.uploadImage || createImageUploader({ userDataDir });
   const askInbox = createAskInbox({
+    sidebar,
     env,
     dir: env.HARBOR_ASK_DIR || (userDataDir !== defaultUserDataPath ? path.join(userDataDir, 'asks') : undefined),
     observeOnly: true,
     ownsSession: (id) => {
-      const sessions = (sidebar.getState()?.model?.projects || []).flatMap(project => project.sessions || []);
-      const session = sessions.find(candidate => candidate.id === id);
+      // A question can stay open all evening. During rest the published
+      // model is frozen, but the bridge still knows the live panes by id.
+      const session = rail.state === 'resting' && sidebar.getSession ? sidebar.getSession(id)
+        : (sidebar.getState()?.model?.projects || []).flatMap(project => project.sessions || []).find(row => row.id === id);
       if (!session?.isLive || !session.paneId || subSessionReadOnly(session)) return null;
       return { paneId: session.paneId, workspaceId: session.workspaceId || null };
     },
   });
-  askInbox.emitter.on('changed', list => router.emit('ask:changed', list));
+  askInbox.emitter.on('changed', list => sessionPush('ask:changed', list));
 
   const changePlan = createPlanChange({ profiles: config.profiles, sidebar, sessionSend, sessionOwnerProbe,
-    launchActions, links, emitLaunched: payload => router.emit('session:launched', payload) });
+    launchActions, links, emitLaunched: payload => sessionPush('session:launched', payload) });
   const handlers = {
     // The phone's projection (phone-rail.js): live rows plus the drawer's window,
     // or a capped search across all history. Never the whole history model.
@@ -497,7 +516,7 @@ async function composeServer(options = {}) {
         const result = await opened;
         if (result?.ok !== false) {
           if (pending.gone) transcript.close(sessionId);
-          else clientResources.acquire(clientId, 'transcript', sessionId);
+          else clientResources.acquire(clientId || local, 'transcript', sessionId);
         }
         return result;
       } finally {
@@ -518,11 +537,13 @@ async function composeServer(options = {}) {
       if (ctx.clientId && !clientResources.release(ctx.clientId, 'transcript', sessionId)) {
         return { ok: true, ignored: 'not held by this client' };
       }
+      if (!ctx.clientId) clientResources.release(local, 'transcript', sessionId);
       return transcript.close(sessionId);
     },
     'session:menu-state': async (payload = {}) => {
       try {
         const ask = !payload.provider || payload.provider === 'claude' ? (await liveAskFor(payload.sessionId))?.questions || null : null;
+        if (sidebar.isDelegated?.(payload.sessionId) || sidebar.isDelegatedPane?.(payload.pane?.paneId)) return null;
         return await sessionSend.getMenu({ ...payload, ask });
       } catch { return null; }
     },
@@ -552,6 +573,7 @@ async function composeServer(options = {}) {
       if (!paneId) return { ok: false, reason: 'no live pane to interrupt' };
       // In a side chat with the keyboard Escape would stop the chat's answer, not the turn.
       const stuck = await Promise.resolve(sessionSend.giveBackKeyboard?.(paneId)).then(() => null, (error) => error);
+      if (sidebar.isDelegatedPane?.(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
       return stuck ? { ok: false, reason: stuck.message } : terminalBridge.sendInput(paneId, '\x1b');
     },
     'session:send-now': ({ sessionId, paneId, workspaceId } = {}) => (
@@ -594,13 +616,14 @@ async function composeServer(options = {}) {
       if (movePlan) return changePlan({ id, detectedHome, movePlan });
       const meta = await sidebar.getSessionMeta(id).catch(() => null);
       const preIds = typeof sessionSend.paneIdSet === 'function' ? await sessionSend.paneIdSet() : null;
+      if (sidebar.isDelegated?.(id)) return { ok: false, reason: 'Delegated agents are read-only.' }; // since
       const result = meta?.provider && meta.provider !== 'claude'
         ? await launchActions.resumeProviderSession({ provider: meta.provider, cwd: meta.cwd, id, profileId: meta.profileId, configHome: meta.configHome })
         : await launchActions.resumeSession({ id, detectedHome });
       if (preIds && typeof sessionSend.findFreshPane === 'function') {
-        startResumeFollowup({
+        rail.run(() => startResumeFollowup({
           sessionId: id,
-          emitStatus: (payload) => router.emit('send:status', payload),
+          emitStatus: (payload) => sessionPush('send:status', payload),
           run: async () => {
             const fresh = await sessionSend.findFreshPane({ preIds, cwd: meta?.cwd || null, sessionId: id, paneId: result?.paneId });
             if (!fresh) return;
@@ -610,9 +633,9 @@ async function composeServer(options = {}) {
               ? await sessionSend.waitForProviderReady(fresh.paneId)
               : await sessionSend.waitForResumedClaudeReady(fresh.paneId, fresh.workspaceId);
             if (!ready) throw new Error(`Session resumed, but ${meta?.provider || 'Claude'} never became ready`);
-            router.emit('session:launched', { sessionId: id, ...fresh, cwd: meta?.cwd || null, resumed: true, ...(meta?.provider ? { provider: meta.provider } : {}) });
+            sessionPush('session:launched', { sessionId: id, ...fresh, cwd: meta?.cwd || null, resumed: true, ...(meta?.provider ? { provider: meta.provider } : {}) });
           },
-        });
+        }));
       }
       return result;
     }, { changes: Boolean(movePlan) }),
@@ -639,25 +662,19 @@ async function composeServer(options = {}) {
       return { ok: true, thumbPath: await artifactThumbs.thumbFor({ path: target, mtimeMs, kind }) };
     },
   };
-  // THE SERVER ANSWERS BEFORE THE RAIL IS READY (2026-12-25). Reading the session list
-  // can take minutes on a cold disk, and it ran before the port opened, so a restarted
-  // server looked switched off. A call that needs the rail waits for it, for less time
-  // than the phone waits (its limit is 45 s), so the phone hears why and a refused call
-  // never runs later. Notes, tasks and boards need no rail.
-  const railFree = /^(?:tasks|notes|whiteboard):/;
-  const afterRail = async (method, handler, args) => {
-    let timer;
-    const tooLong = new Promise((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Harbor on the computer is still starting, so nothing was done. Try again in a moment')), options.railWaitMs ?? 40_000);
-    });
-    try { await Promise.race([railReady, tooLong]); } finally { clearTimeout(timer); }
-    // Nothing would ever close what is opened for a phone that has left.
-    if (method === 'transcript:open' && goneWhileStarting.has(args[1]?.clientId)) return { ok: false, reason: 'The phone left' };
-    return handler(...args);
-  };
+  // Before anything is written to a session, what kind it is, from its file as it is now.
+  const WRITES = ['session:send', 'session:menu-state', 'session:menu-answer', 'session:interrupt', 'session:send-now',
+    'session:takeover', 'resume-session', 'capabilities:cycle-permission-mode'];
+  for (const method of WRITES) {
+    const handler = handlers[method];
+    handlers[method] = async (...args) => {
+      if (await sidebar.sure?.(args[0]) !== false) return handler(...args);
+      return method === 'session:menu-state' ? null : { ok: false, reason: STILL_READING };
+    };
+  }
   for (const { method } of METHOD_CHANNELS) {
     const handler = handlers[method] || (() => { throw new Error(`RPC method '${method}' is not available in the headless composition`); });
-    router.register(method, (...args) => (railState === 'ready' || railFree.test(method) ? handler(...args) : afterRail(method, handler, args)));
+    router.register(method, (...args) => rail.call(method, handler, args));
   }
   // An EventEmitter that emits 'error' with NO registered listener THROWS, and
   // in this process that kills harbor-server outright. The desktop root has
@@ -712,52 +729,33 @@ async function composeServer(options = {}) {
   // stops the push itself from outrunning a slow link. Always the LATEST
   // payload, never a stale one, and the trailing update always lands even
   // if changes stop mid-window.
-  let sidebarThrottleTimer = null;
-  let sidebarThrottlePayload = null;
-  const SIDEBAR_THROTTLE_MS = 2000;
-  const pushRailSoon = () => {
-    // A list still being read is not the list: pushed, it would replace the one the phone has saved.
-    if (sidebarThrottleTimer || railState !== 'ready' || !sidebarThrottlePayload) return;
-    sidebarThrottleTimer = setTimeout(() => {
-      sidebarThrottleTimer = null;
-      // The default projection (live + 48 h): every phone's Today and 48h views
-      // are served by it whole; a wider window or a search asks get-state.
-      router.emit('sidebar:update', projectRail(sidebarThrottlePayload, {}, { contextPct }));
-    }, SIDEBAR_THROTTLE_MS);
-  };
-  sidebar.emitter?.on('update', (payload) => {
-    // Desktop deltas cannot be coalesced by the mobile latest-state queue.
-    const { delta, ...snapshot } = payload;
-    sidebarThrottlePayload = snapshot;
-    pushRailSoon();
-  });
+  sidebar.emitter?.on('update', rail.update);
   transcript.emitter?.on('update', (payload) => {
     if (openingNow && Array.isArray(payload?.replace) && payload.sessionId === openingNow.sessionId) {
       snapshotFor.set(payload, openingNow.clientId);
     }
-    router.emit('transcript:update', payload);
+    sessionPush('transcript:update', payload);
   });
-  sessionSend.emitter?.on('status', (payload) => router.emit('send:status', payload));
+  sessionSend.emitter?.on('status', (payload) => sessionPush('send:status', payload));
   sidebar.emitter?.on('provider-session-linked', link => {
-    require('../main/providers/provider-link-events.js').publishProviderLink(link, links, (channel, payload) => router.emit(channel, payload));
+    require('../main/providers/provider-link-events.js').publishProviderLink(link, links, sessionPush);
   });
   sidebar.emitter?.on('provider-session-restored', link => {
-    require('../main/providers/provider-link-events.js').restoreProviderLink(link, links, (channel, payload) => router.emit(channel, payload));
+    require('../main/providers/provider-link-events.js').restoreProviderLink(link, links, sessionPush);
   });
-  links.emitter?.on('update', () => router.emit('links:update', links.all()));
+  links.emitter?.on('update', () => { if (rail.canPush) router.emit('links:update', links.all()); });
   icons.watch?.((payload) => router.emit('project-icons:update', payload));
   tasks.subscribe?.((doc) => router.emit('tasks:changed', { doc }));
   notes.subscribe?.((doc) => router.emit('notes:changed', { doc }));
   askInbox.start();
-  // Not awaited: see afterRail. A rail that cannot start is a failed boot, which index.js
+  // Serve independent calls during boot. A rail that cannot start is a failed boot, which index.js
   // turns into a restart (railReady).
-  railReady = (async () => {
+  const railReady = rail.start((async () => {
     await sidebar.start?.();
     liveSessions?.start().catch(() => {});
-    sidebar.startBackgroundMigration?.();
     await terminalBridge.start?.();
-  })().then(() => { railState = 'ready'; pushRailSoon(); warmArtifacts(); }, (error) => { railState = 'failed'; throw error; });
-  railReady.catch(() => {});
+  })());
+  railReady.then(warmArtifacts, () => {});
   // The Files index warms after the server answers, as on the desktop (main/index.js).
   // Awaited here it kept a restarted server from answering any phone until it was done
   // (17 s on a normal start, 34 s when the index had to be rebuilt, 2026-12-25).
@@ -766,7 +764,7 @@ async function composeServer(options = {}) {
   function warmArtifacts() {
     if (closed) return;
     artifactsWarm = setTimeout(() => {
-      Promise.resolve(artifacts.list()).catch((error) => logger.warn(`harbor-server: the Files index did not build: ${error?.message || error}`));
+      rail.run(() => artifacts.list()).catch((error) => logger.warn(`harbor-server: the Files index did not build: ${error?.message || error}`));
     }, options.artifactsWarmMs ?? 8000);
     artifactsWarm.unref?.();
   }
@@ -860,7 +858,7 @@ async function composeServer(options = {}) {
     if (await artifactHandler(req, res)) return;
     if (await iconHandler(req, res)) return;
     if (await transcriptImageHandler(req, res)) return;
-    if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rail: railState })); return; }
+    if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rail: rail.state })); return; }
     // The client asks this BEFORE it decides to show a token prompt, so it must
     // never be cached: a stale 'not authenticated' would resurrect the very
     // prompt this exists to remove, which is the same class of bug as the
@@ -895,6 +893,7 @@ async function composeServer(options = {}) {
     // of a guess.
     queueMaxBytes: options.queueMaxBytes || 32 * 1024 * 1024,
     heartbeatMs: options.heartbeatMs,
+    onClientConnected: rail.connected,
     onClientGone: clientGone,
     deliverPush,
     logger,
@@ -909,6 +908,7 @@ async function composeServer(options = {}) {
     },
     async close() {
       closed = true;
+      rail.close();
       clearTimeout(artifactsWarm);
       askInbox.stop();
       loopLag?.close?.();

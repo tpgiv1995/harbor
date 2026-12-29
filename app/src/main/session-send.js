@@ -1249,6 +1249,9 @@ function createSessionSend(deps) {
     terminalBridge,
     launchActions,
     getSessionMeta,
+    // (sessionId, paneId) => true for some agent's helper. Asked again when the pane is ours:
+    // the message may have waited minutes, and the pin that allowed it can be gone.
+    isReadOnly = () => false,
     resolveTranscriptPath,
     links,
     projectLabelForCwd,
@@ -2365,6 +2368,7 @@ function createSessionSend(deps) {
     const stuck = () => new Error('A side chat in this window has the keyboard, so nothing was typed. In the >_ terminal press Ctrl+X, then Tab, and try again');
     const press = async () => {
       if (!(await sideChatOn(paneId))?.keyboard) return; // the other Harbor process was first
+      refuseReadOnly(null, paneId); // the side chat has its own lock, independent of the send lock
       await typeInto(paneId, workspaceId, SIDE_CHAT_KEYS.chord);
       await typeInto(paneId, workspaceId, SIDE_CHAT_KEYS.other);
       for (let i = 0; i < 20; i += 1) {
@@ -3367,7 +3371,14 @@ function createSessionSend(deps) {
     const current = ((await snapshot())?.panes || []).find((candidate) => candidate.pane_id === target.paneId);
     if (!current || !await paneServes(sessionId, target, current)) throw targetChangedError();
     if (known && String(current.agent_session?.value || '').toLowerCase() !== String(sessionId).toLowerCase()) throw targetChangedError();
+    refuseReadOnly(sessionId, target.paneId);
     if (strict) assertNotCleared(sessionId);
+  };
+  const refuseReadOnly = (sessionId, paneId = null) => {
+    if (!isReadOnly(sessionId, paneId)) return;
+    const error = new Error('Delegated agents are read-only. Send instructions to their parent session.');
+    error.code = 'READ_ONLY';
+    throw error;
   };
   const assertNotCleared = (sessionId) => {
     let cleared = null;
@@ -5361,7 +5372,10 @@ function createSessionSend(deps) {
     error.code = 'PANE_BUSY';
     return error;
   };
-  const withPaneLock = async (paneId, fn, onWait) => {
+  // Whoever writes to a pane may have waited for another writer: what kind of session is in
+  // it is asked once more when it is their turn.
+  const withPaneLock = async (paneId, work, onWait) => {
+    const fn = async () => { refuseReadOnly(null, paneId); return work(); };
     if (!paneLockDir) return fn();
     try {
       return await withLock(`harbor-pane:${paneLockDir}:${paneId}`, fn, {
@@ -6014,6 +6028,7 @@ function createSessionSend(deps) {
       // new pane after this launch is then this launch's, never a pane another
       // resume in the same project opened meanwhile.
       const providerFresh = await withResumeLaunch(async () => {
+        refuseReadOnly(sessionId);
         const providerPreIds = await paneIdSet();
         const started = await launchActions.resumeProviderSession({
           provider,
@@ -6055,6 +6070,7 @@ function createSessionSend(deps) {
     status(sessionId, 'resuming');
     const meta = await getSessionMeta(sessionId).catch(() => null);
     const fresh = await withResumeLaunch(async () => {
+      refuseReadOnly(sessionId);
       const preIds = await paneIdSet();
       const started = await launchActions.resumeSession({
         id: sessionId,
@@ -6284,7 +6300,8 @@ function createSessionSend(deps) {
     planMoves.add(sessionId);
     try {
       return await serializeOnPane(pane.paneId, async () => {
-        const exit = async () => {
+        const exit = () => withPaneLock(pane.paneId, async () => {
+          refuseReadOnly(sessionId, pane.paneId);
           await takeKeyboard(pane.paneId, pane.workspaceId);
           const screen = await readScreen(pane.paneId, MENU_READ_LINES);
           if (isFleetView(screen)) throw fleetViewError();
@@ -6295,8 +6312,10 @@ function createSessionSend(deps) {
           const edges = lines.map((line, i) => isPromptEdgeLine(line) ? i : -1).filter(i => i >= 0);
           const box = lines.slice(edges.at(-2) + 1, edges.at(-1)).join('\n').replace(/^\s*❯/, '').trim();
           if (box) throw new Error('Clear or send the terminal draft before changing plans. Nothing was stopped.');
-          await deliver(pane.paneId, pane.workspaceId, '/exit', [], 'claude');
-        };
+          const verifyTarget = () => verifyPaneServes(sessionId, pane);
+          await verifyTarget();
+          await deliverUnlocked(pane.paneId, pane.workspaceId, '/exit', [], 'claude', { sessionId, verifyTarget });
+        });
         terminalBridge.holdControl?.(pane.paneId);
         try { return await move(exit); }
         finally { terminalBridge.releaseControlHold?.(pane.paneId); }

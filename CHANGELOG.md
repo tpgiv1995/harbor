@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-29)
+
+- **Harbor says when a newer version of itself is out.** The title bar names it. A click shows what changed since the version you have and opens the download page. Nothing installs on its own, a version can be skipped, and `HARBOR_NO_UPDATE_CHECK=1` turns the question off.
+- **A status light means the same thing everywhere.** Pulsing blue: it works, or waits for its own helpers and jobs. Green: it finished and waits for you. Gold: it asks you something. A grey ring: closed, asleep, or quiet for over an hour. The name of a session that finished while you were away stands out until you look at it.
+- **Harbor starts in seconds.** What it knows about your sessions is kept in a small database instead of files that were read and written whole. With 55,000 conversations on disk the window and its list stood after 3 to 7 seconds instead of 13 to 22.
+- **The phone server rests when no phone is connected.** It then takes next to no processor time and less than half the memory, and wakes in about half a second when you open the app.
+- **Harbor does less in the background.** Summaries of running work are built once instead of twice, a new Codex session no longer makes Harbor look at every older one, and the Codex plan figures come from the newest logs without going through all of them.
+
 ## 0.4.2 (2026-12-28)
 
 - **You can see at a glance who wrote what.** Your messages stand in a soft grey pill on the right, the agent's are plain text on the window, and the steps between them are quieter. The phone app shows them the same way.

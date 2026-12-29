@@ -186,36 +186,46 @@ function createStoreMeta({ root, minIntervalMs = 2000, now = Date.now, sqlite } 
     history: new Map(), historySig: null,
     last: new Map(), lastSig: null,
     annotated: new Set(), annotationsSig: null,
+    owed: false, // one of them would not be read, or not yet: ask again
   };
-  const statOf = (file) => fsp.stat(file).catch(() => null);
+  // null: not there. undefined: it would not say, and what was known stays.
+  const absent = (error) => { if (['ENOENT', 'ENOTDIR'].includes(error?.code)) return null; state.owed = true; return undefined; };
+  const statOf = (file) => fsp.stat(file).catch(absent);
 
   async function refresh() {
     // The summaries database: a read is a few milliseconds, but agy rewrites the
     // WAL on every step, so a busy session would re-read on every rail pass.
+    state.owed = false;
     const [dbStat, walStat] = await Promise.all([statOf(dbFile), statOf(walFile)]);
     const dbSig = `${sig(dbStat)}|${sig(walStat)}`;
     if (dbStat && (dbSig !== state.summariesSig) && now() - state.summariesAt >= minIntervalMs) {
       const read = readSummaries(dbFile, sqlite);
       state.summariesAt = now();
       if (read) { state.summaries = read; state.summariesSig = dbSig; }
-    } else if (!dbStat) { state.summaries = null; state.summariesSig = null; }
+    } else if (dbStat === null) { state.summaries = null; state.summariesSig = null; }
+    if (dbStat && dbSig !== state.summariesSig) state.owed = true;
 
     const historyStat = await statOf(historyFile);
-    if (sig(historyStat) !== state.historySig) {
-      state.history = historyStat ? parseHistory(await fsp.readFile(historyFile, 'utf8').catch(() => '')) : new Map();
-      state.historySig = sig(historyStat);
+    // Each of the three: one that would not be read keeps what it said before, and is
+    // asked again.
+    const reading = async (read) => { try { return await read(); } catch (error) { return absent(error); } };
+    if (historyStat !== undefined && sig(historyStat) !== state.historySig) {
+      const text = historyStat ? await reading(() => fsp.readFile(historyFile, 'utf8')) : null;
+      if (text !== undefined) { state.history = text === null ? new Map() : parseHistory(text); state.historySig = sig(historyStat); }
     }
     const lastStat = await statOf(lastFile);
-    if (sig(lastStat) !== state.lastSig) {
-      state.last = lastStat ? parseLastConversations(await fsp.readFile(lastFile, 'utf8').catch(() => '')) : new Map();
-      state.lastSig = sig(lastStat);
+    if (lastStat !== undefined && sig(lastStat) !== state.lastSig) {
+      const text = lastStat ? await reading(() => fsp.readFile(lastFile, 'utf8')) : null;
+      if (text !== undefined) { state.last = text === null ? new Map() : parseLastConversations(text); state.lastSig = sig(lastStat); }
     }
     // A folder's mtime moves when a file is added: one readdir per change.
     const annStat = await statOf(annotationsDir);
-    if (sig(annStat) !== state.annotationsSig) {
-      const names = annStat ? await fsp.readdir(annotationsDir).catch(() => []) : [];
-      state.annotated = new Set(names.map((name) => /^([0-9a-f-]{36})\.pbtxt$/i.exec(name)?.[1]?.toLowerCase()).filter(Boolean));
-      state.annotationsSig = sig(annStat);
+    if (annStat !== undefined && sig(annStat) !== state.annotationsSig) {
+      const names = annStat ? await reading(() => fsp.readdir(annotationsDir)) : null;
+      if (names !== undefined) {
+        state.annotated = new Set((names || []).map((name) => /^([0-9a-f-]{36})\.pbtxt$/i.exec(name)?.[1]?.toLowerCase()).filter(Boolean));
+        state.annotationsSig = sig(annStat);
+      }
     }
     return state;
   }
@@ -238,7 +248,7 @@ function createStoreMeta({ root, minIntervalMs = 2000, now = Date.now, sqlite } 
     };
   }
 
-  return { refresh, factsFor, state, paths: { dbFile, historyFile, lastFile, annotationsDir } };
+  return { refresh, factsFor, state, files: [dbFile, walFile, historyFile, lastFile, annotationsDir], paths: { dbFile, historyFile, lastFile, annotationsDir } };
 }
 
 module.exports = {

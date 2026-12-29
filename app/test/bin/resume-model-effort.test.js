@@ -75,16 +75,14 @@ async function resumedArgv(t, records, homeSettings = null) {
   const configHome = path.join(dir, '.claude-plan-a');
   fs.mkdirSync(path.join(configHome, 'session-env'), { recursive: true });
   if (homeSettings) fs.writeFileSync(path.join(configHome, 'settings.json'), JSON.stringify(homeSettings));
-  const transcript = path.join(dir, `${SESSION_ID}.jsonl`);
-  fs.writeFileSync(transcript, `${records.map((record) => JSON.stringify({ sessionId: SESSION_ID, ...record })).join('\n')}\n`);
+  const transcript = path.join(dir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${SESSION_ID}.jsonl`);
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
   const idle = new Date(Date.now() - 600 * 1000);
+  const first = { type: 'user', sessionId: SESSION_ID, cwd, entrypoint: 'cli', timestamp: idle.toISOString(), message: { role: 'user', content: 'fixture' } };
+  fs.writeFileSync(transcript, `${JSON.stringify(first)}\n${records.map((record) => JSON.stringify({ sessionId: SESSION_ID, ...record })).join('\n')}\n`);
   fs.utimesSync(transcript, idle, idle);
   const cacheDir = path.join(dir, 'cache');
   fs.mkdirSync(cacheDir);
-  fs.writeFileSync(path.join(cacheDir, 'index.json'), JSON.stringify({
-    v: 2,
-    files: { [transcript]: { id: SESSION_ID, cwd, title: 'a session', mt: fs.statSync(transcript).mtimeMs, sz: fs.statSync(transcript).size, last: idle.toISOString() } },
-  }));
   const configFile = path.join(dir, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({
     profiles: [{ id: 'plan-a', label: 'plan-a', configHome }],

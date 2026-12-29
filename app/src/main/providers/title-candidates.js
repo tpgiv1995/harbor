@@ -2,7 +2,7 @@
 
 // WHICH SESSIONS WANT A NAME, AND WHAT THEY ARE NAMED FROM. Pure rules over the index's
 // entries, so the index worker can answer them where the entries already are
-// (history-index.js titleCandidateIds, titleContexts) and the titler (titles.js) asks.
+// (history-catalog.js titleCandidateIds, titleContexts) and the titler (titles.js) asks.
 
 const CHILD_TASK_PREFIX = 'BATCH TITLE:';
 const SETTINGS_COMMANDS = new Set([

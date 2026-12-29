@@ -4,10 +4,9 @@ const { watchPath } = require('../watch-path.js');
 
 const { EventEmitter } = require('node:events');
 const { deriveDefaults } = require('../config/defaults.js');
-const { codePointSlice, createHistoryIndexWorker } = require('./history-index.js');
-
-const defaultIndex = createHistoryIndexWorker();
-async function runIndexer(args) { return defaultIndex.run(args); }
+const { createCatalogThread } = require('./catalog-thread.js');
+const { createProviderHistoryClient } = require('./provider-rows.js');
+const { codePointSlice } = require('./claude-transcript.js');
 
 const UNESCAPE = { t: '\t', n: '\n', r: '\r', '\\': '\\' };
 const unescapeColumn = (value) => (value.includes('\\') ? value.replace(/\\([\\tnr])/g, (_, char) => UNESCAPE[char]) : value);
@@ -19,7 +18,7 @@ function parseEmitTsv(text) {
 function parseEmitLine(line) {
   const columns = line.split('\t');
   const parts = columns.length < 11 ? columns : columns.map(unescapeColumn);
-  const [id, lastActive, project, title, firstPrompt, cwd, file, entrypoint, start, mt, hasTitle] = parts;
+  const [id, lastActive, project, title, firstPrompt, cwd, file, entrypoint, start, mt, hasTitle, unread] = parts;
   return {
     id,
     lastActive,
@@ -29,46 +28,32 @@ function parseEmitLine(line) {
     cwd: cwd || null,
     ...(file ? { path: file } : {}),
     ...(entrypoint ? { entrypoint } : {}),
+    ...(parts.length > 12 && unread ? { unread: true } : {}), // its file does not answer
     ...(parts.length >= 11 ? { meta: { id, cwd: cwd || null, project: (project || '').trim(), title: hasTitle === '0' ? null : title,
-      firstPrompt: firstPrompt || null, path: file, entrypoint: entrypoint || null, start: start || null, mt: Number(mt) || null } } : {}),
+      path: file, entrypoint: entrypoint || null, start: start || null, mt: Number(mt) || null } } : {}),
   };
-}
-
-const TREE_TYPES = { P: 'project', S: 'session', N: 'new-session', M: 'more', F: 'folder' };
-
-function parseTreeTsv(text) {
-  return String(text).split(/\r?\n/).filter(Boolean).map((line) => {
-    const [key, ...display] = line.split('\t');
-    const [prefix, ...value] = key.split(':');
-    return {
-      key,
-      type: TREE_TYPES[prefix] || 'unknown',
-      value: value.join(':'),
-      display: display.join('\t'),
-    };
-  });
 }
 
 function createHistoryProvider(options = {}) {
   const defaults = deriveDefaults();
   const provider = new EventEmitter();
-  const historyIndex = options.historyIndex || createHistoryIndexWorker({
+  // The sessions out of the catalog (CATALOG.md): it answers from what it knew at once and
+  // looks at the files behind that. `program` names a file of its own for the phone server.
+  const catalog = options.catalog || createCatalogThread({
     projectsDir: options.projectsPath || defaults.paths.projectsDir,
     cacheDir: options.cacheDir || defaults.paths.cacheDir,
     profiles: options.profiles,
     ...(options.titlesFile ? { titlesFile: options.titlesFile } : null),
-    // A long-lived app keeps its passes in memory and rewrites the cache (68 MB
-    // for 41,000 sessions) at most every 15 minutes and on closing; the phone server passes indexReadOnly and never
-    // writes it (see history-index.js, "ONE WRITER").
-    saveIntervalMs: options.indexSaveIntervalMs ?? 15 * 60_000,
-    readOnly: options.indexReadOnly === true,
-    // The worker's own warnings (a cache write that would not land) surface
-    // as 'log' events so the app can put them in its durable lifecycle log.
+    ...(options.program ? { program: options.program } : null),
+    // The Codex, Cursor and Gemini sessions, in the same thread and file.
+    ...(options.providers ? { providers: options.providers } : null),
+    // Its own warnings (a save that did not land) go to the app's durable lifecycle log.
     onLog: (line) => provider.emit('log', line),
-    // A change that fell inside the refresh floor: ask once more now that it is over.
-    onStale: () => provider.emit('history-changed'),
+    // Something new came out of the files: read since they were named, or looked at behind
+    // the first answer.
+    onChanged: () => provider.emit('history-changed'),
+    onNamed: (id) => provider.emit('named', id),
   });
-  const execute = options.runIndexer || ((args) => historyIndex.run(args));
   const watchFactory = options.watchFactory || ((target, cb) => watchPath(target, { recursive: true }, cb));
   const debounceMs = options.debounceMs ?? 5000;
   const maxWaitMs = options.maxWaitMs ?? 30_000;
@@ -77,21 +62,6 @@ function createHistoryProvider(options = {}) {
   let timer = null;
   let firstChangeAt = null;
   let watcher = null;
-  let migrationTimer = null; let migrationClosed = false;
-  provider.startBackgroundMigration = () => {
-    if (migrationTimer || migrationClosed || !historyIndex.migrateEntries) return;
-    let changed = false;
-    const step = async () => {
-      try {
-        const result = await historyIndex.migrateEntries(32);
-        changed ||= result.changed > 0;
-        if (migrationClosed) return;
-        if (result.remaining && result.changed) migrationTimer = setTimeout(step, 100);
-        else { migrationTimer = null; if (changed) provider.emit('history-changed'); }
-      } catch { migrationTimer = null; }
-    };
-    migrationTimer = setTimeout(step, 0);
-  };
 
   // A TRAILING DEBOUNCE WITH A CEILING (2026-10-21 audit). Every write under
   // ~/.claude/projects reset a 5 s timer, and a busy session writes every
@@ -101,28 +71,40 @@ function createHistoryProvider(options = {}) {
   // debounceMs; a stream that never pauses refreshes at least every maxWaitMs.
   // The consumer's refresh stays single-flight (sidebar-bridge.js), so this
   // can never start overlapping scans.
-  // The names the watcher reported since the last refresh go to the index in
-  // one message just before the refresh it triggers, so a pass re-checks only
-  // those transcripts (history-index.js noteChanged, 2026-11-01). A nameless
-  // event or a watcher error sends null: the next pass walks everything.
+  // The names the watcher reported go to the catalog in one message, and it says when
+  // something came of them: a change that gives no other row costs no refresh. A nameless
+  // event or a watcher error sends null: everything is looked at.
   const reported = new Set();
+  const heldLimit = options.heldLimit ?? 8192;
+  let holding = false;
+  const remember = name => {
+    // A lost watch or overflow owes one full pass. No later name can
+    // narrow that obligation. Keep notifying first-action checks by id.
+    if (reported.has(null)) return;
+    if (!name || (reported.size >= heldLimit && !reported.has(name))) {
+      reported.clear();
+      reported.add(null);
+    } else reported.add(name);
+  };
   const sendReported = () => {
-    if (!reported.size || typeof historyIndex.noteChanged !== 'function') { reported.clear(); return; }
+    clearTimeout(timer);
+    timer = null;
+    firstChangeAt = null;
     const names = [...reported];
     reported.clear();
-    Promise.resolve(historyIndex.noteChanged(names)).catch(() => {});
+    Promise.resolve(catalog.noteChanged(names)).catch(() => {});
   };
+  // A transcript was written to: whoever was told that there is none asks again (`named`).
+  const NAMED = /^[^\\/]+[\\/]([0-9a-f-]{36})\.jsonl$/i;
   const changed = (eventType, filename) => {
-    reported.add(filename ?? null);
+    if (holding) remember(filename); else reported.add(filename ?? null);
+    const id = NAMED.exec(filename ?? '')?.[1];
+    if (id) provider.emit('named', id);
+    if (holding) return;
     const at = now();
     if (firstChangeAt === null) firstChangeAt = at;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      firstChangeAt = null;
-      sendReported();
-      provider.emit('history-changed');
-    }, Math.max(0, Math.min(debounceMs, firstChangeAt + maxWaitMs - at)));
+    timer = setTimeout(sendReported, Math.max(0, Math.min(debounceMs, firstChangeAt + maxWaitMs - at)));
   };
   // HB-001, the launch blocker. fs.watch throws ENOENT SYNCHRONOUSLY when the
   // directory does not exist, and this constructor runs inside the
@@ -150,6 +132,7 @@ function createHistoryProvider(options = {}) {
     watcher = null;
     try { old?.close?.(); } catch { /* already closed */ }
     if (ended) return;
+    if (holding) remember(null);
     clearTimeout(rearmTimer);
     rearmTimer = setTimeout(() => { if (arm()) changed('rename', null); }, options.rearmMs ?? 30_000);
     rearmTimer.unref?.();
@@ -167,59 +150,89 @@ function createHistoryProvider(options = {}) {
   }
   arm();
 
-  // The rail's plain "every session" call takes the indexer's delta answer:
-  // the id order plus only the lines that changed since this provider's last
-  // answer, parsed one line at a time (history-index.js, "ONLY THE ROWS THAT
-  // CHANGED"). Each row is parsed from its own small string, so no row keeps a
-  // 15 MB list string alive. Filtered calls, an injected runner and an
-  // injected index without emitDelta keep the full answer.
-  const LIST_FLAGS = ['--all', '--with-first-prompt', '--with-cwd', '--with-path', '--with-entrypoint', '--with-meta'];
-  let listCursor = null;
-  let listRows = new Map();
-  const listAllSessions = async () => {
-    const delta = await historyIndex.emitDelta(LIST_FLAGS, listCursor);
-    const next = delta.full ? new Map() : new Map(listRows);
-    for (const line of delta.changed) {
-      if (!line) continue;
-      const row = parseEmitLine(line);
-      next.set(row.id, row);
+  // Main's rows, and what changed since the answer before. Whoever missed one gets
+  // everything; the answers come in the order they were asked for.
+  const rows = new Map(); // id -> { row, lastMs }
+  let stale = new Set();
+  let cursor = null;
+  let complete = false;
+  provider.hold = () => {
+    holding = true;
+    clearTimeout(timer);
+    timer = firstChangeAt = null;
+    if (!watcher || reported.has(null) || reported.has('') || reported.size > heldLimit) {
+      reported.clear();
+      reported.add(null);
     }
-    const rows = [];
-    const kept = new Map();
-    for (const id of delta.ids) {
-      const row = next.get(id);
-      if (!row) continue;
-      rows.push(row);
-      kept.set(id, row);
+    catalog.hold?.(true).catch(error => { remember(null); provider.emit('log', error.message); });
+  };
+  provider.flush = async (wake = false, live = []) => {
+    const names = watcher ? [...reported] : [null];
+    reported.clear();
+    holding = !wake;
+    try {
+      // noteChanged acknowledges enqueue. A wake needs the commits too.
+      const others = await catalog.drain(names, wake);
+      // Windows may report no write until somebody stats the open file.
+      // Ask only known live sessions here, without searching for missing ids.
+      const programs = {};
+      for (const id of live) {
+        const program = rows.has(id) ? 'claude' : provider.providerHistory?.metaFor(id)?.provider;
+        if (program) programs[id] = program;
+      }
+      const ids = Object.keys(programs);
+      if (ids.length) await catalog.look(ids, {}, { programs, far: false });
+      return names.filter(Boolean).length + (others || 0);
+    } catch (error) {
+      for (const name of names) remember(name);
+      throw error;
     }
-    listRows = kept;
-    listCursor = delta.cursor;
-    return rows;
   };
-  provider.listSessions = async ({ since, project, query } = {}) => {
-    const args = ['emit', ...LIST_FLAGS];
-    if (since) args.push('--since', String(since));
-    if (project) args.push('--project', String(project));
-    const plain = !since && !project && !options.runIndexer && typeof historyIndex.emitDelta === 'function';
-    const sessions = plain ? await listAllSessions() : parseEmitTsv(await execute(args));
-    if (!query) return sessions;
-    const needle = String(query).toLowerCase();
-    return sessions.filter((row) => `${row.project}\n${row.title}\n${row.firstPrompt || ''}`.toLowerCase().includes(needle));
+  provider.listSessions = async () => {
+    const answer = await catalog.changes(cursor);
+    // Everything, but before every file was asked: what main has and this lacks stays until
+    // then. A catalog repaired from yesterday's copy lacks a day of sessions, and with them
+    // what says which may be written to.
+    if (answer.full) stale = new Set(rows.keys());
+    for (const line of answer.changed) stale.delete(take(line).id);
+    for (const id of answer.gone) rows.delete(id);
+    if (answer.complete) { for (const id of stale) rows.delete(id); stale.clear(); }
+    ({ cursor, complete } = answer);
+    return provider.currentRows();
   };
-  provider.projectTree = async () => parseTreeTsv(await execute(['tree', '--all']));
-  provider.sessionMeta = async (id) => JSON.parse(await execute(['meta', String(id)]));
-  provider.sessionHomes = async () => historyIndex.buildHomeMap();
-  provider.sessionPreview = (id) => execute(['preview', String(id)]);
-  provider.titleIndex = historyIndex;
+  const take = (line) => {
+    const row = parseEmitLine(line);
+    rows.set(row.id, { row, lastMs: Number(line.slice(line.lastIndexOf('\t') + 1)) });
+    return row;
+  };
+  // As main has them now: a look at one session may have come after the last answer.
+  provider.currentRows = () => [...rows.values()].sort((a, b) => b.lastMs - a.lastMs).map(({ row }) => row);
+  // Every file has been asked for once. Before that nothing is decided from the list as a
+  // whole: no link by folder and time, no title by an id's beginning.
+  provider.isComplete = () => complete;
+  // Sessions somebody holds or is about to write to, as their files are now:
+  // id -> { state: 'known' | 'absent' | 'unknown', row? }.
+  provider.look = async (ids, cwds, how) => {
+    if (!holding && reported.size) sendReported(); // what was reported so far goes before the question
+    return looked(await catalog.look(ids, cwds, how));
+  };
+  const looked = (answer) => Object.fromEntries(Object.entries(answer).map(([id, { state, line, row }]) => {
+    if (row) provider.providerHistory?.take(row);
+    return [id, { state, ...(line ? { row: take(line) } : row ? { row } : null) }];
+  }));
+  provider.sessionMeta = (id) => catalog.meta(String(id));
+  provider.sessionHomes = force => catalog.buildHomeMap(force);
+  provider.sessionPreview = (id) => catalog.preview(String(id));
+  provider.titleIndex = catalog;
+  provider.providerHistory = options.providers ? createProviderHistoryClient(catalog) : null;
   provider.close = () => {
     ended = true; clearTimeout(rearmTimer);
-    migrationClosed = true; clearTimeout(migrationTimer);
     clearTimeout(timer);
     timer = null;
     firstChangeAt = null;
     if (watcher) watcher.close();
     watcher = null;
-    return historyIndex.close?.();
+    return catalog.close?.();
   };
   return provider;
 }
@@ -228,6 +241,4 @@ module.exports = {
   createHistoryProvider,
   parseEmitLine,
   parseEmitTsv,
-  parseTreeTsv,
-  runIndexer,
 };

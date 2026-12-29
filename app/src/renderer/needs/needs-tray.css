@@ -6,7 +6,7 @@
   background: var(--wait);
 }
 .needs-dot.working { background: var(--ac); }
-.needs-dot.update { background: var(--finished); }
+.needs-dot.update { background: var(--live); }
 .needs-dot.quiet { background: var(--sub); }
 .needs-dot.lost { background: var(--err); }
 .needs-row { padding-bottom: 4px; }

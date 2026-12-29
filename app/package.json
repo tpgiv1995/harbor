@@ -1,6 +1,6 @@
 {
   "name": "harbor",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "description": "Desktop app for running and monitoring several Claude Code sessions at once, plus Codex and Cursor CLI sessions, as designed conversation windows rendered from each session's own transcript.",
   "license": "MIT",
@@ -15,7 +15,7 @@
   },
   "main": "src/main/index.js",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "node scripts/dev.js",

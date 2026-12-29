@@ -103,11 +103,10 @@
   --ask-ground: #262a33;
   --warn: #f6f7ff;
   --warn-rgb: 246 247 255;
-  /* Status-light colours that must not collide with working blue (--ac) or a
-     plan colour (2026-10-06): a finished turn you have not looked at, and a
-     session Harbor put to sleep for sitting idle (drawn as a ring). */
+  /* The line over what is new in a conversation. No status light is violet since 2026-12-29. */
   --finished: #a98bff;
-  --dormant: #8d96b5;
+  /* A session at rest, drawn as a ring. A true grey: a bluish one read as the working blue. */
+  --dormant: #6f737a;
   --err: #d98a8a;
   --err-text: #ffb3b3;
   --team: #d68a5a;
@@ -1209,10 +1208,8 @@ button { font-family: inherit; }
   height: 7px;
   flex: 0 0 7px;
   border-radius: 50%;
-  background: var(--ln2);
+  background: var(--live);
 }
-
-.sr-d.ready { background: var(--live) }
 
 .sr-provider {
   width: 15px;
@@ -1244,6 +1241,8 @@ button { font-family: inherit; }
 
 .sr.open .sr-t,
 .sr.sel .sr-t { color: var(--tx); }
+/* Finished since it was last looked at: like unread mail, whatever its light says. */
+.sr.unseen .sr-t { color: var(--tx); font-weight: 650; }
 
 .sr-tm { flex: 0 0 auto; font: 400 9.5px var(--font-ui); color: var(--sub) }
 
@@ -1711,11 +1710,18 @@ img.rm-b { object-fit: contain; }
    brightness(0.85), painted as a still black layer instead of a filter: a
    filter on a window would also break any fixed (glass) background inside it
    and promote every window to its own filtered layer. */
+/* The status light alone keeps its full color (2026-12-29): dimmed with its window, the blue of a working session came
+   out grey (59 91 157). So the filter sits on the window's parts, not on the window, and the ground is darkened by hand. */
 .win2.rest {
-  filter: brightness(0.85) saturate(0.72);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(rgb(0 0 0 / 15%), rgb(0 0 0 / 15%)), var(--glass-win);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.026);
+  border-color: rgba(255, 255, 255, 0.068);
 }
+.win2.rest:not(.needs-you) > :not(.wh), .win2.rest:not(.needs-you) > .wh > .wh-top { filter: brightness(0.85) saturate(0.72); }
+.win2.rest:not(.needs-you) > .wh { background: rgb(255 255 255 / 4.25%); border-bottom-color: rgb(255 255 255 / 27%); }
+.win2.rest:not(.needs-you) .wh-meta > :not(.runstate) { opacity: 0.85; }
+.win2.rest.working .wh::after { filter: brightness(0.85) saturate(0.72); }
+.win2.rest .wh-meta > .runstate { position: relative; z-index: 8; }
 .win2.rest::after {
   content: '';
   position: absolute;
@@ -1834,7 +1840,7 @@ img.rm-b { object-fit: contain; }
 .win2.needs-you,
 .win2.needs-you.sel,
 .win2.needs-you.rest {
-  filter: none;
+  background: var(--glass-win);
   border-color: var(--wait);
   box-shadow: 0 0 0 1px var(--wait);
 }
@@ -3428,8 +3434,8 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   padding: 0 4px;
   margin-left: 6px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--finished) 24%, transparent);
-  color: var(--finished);
+  background: color-mix(in srgb, var(--live) 22%, transparent);
+  color: color-mix(in srgb, var(--live) 82%, white);
   font: 600 10px/16px var(--font-ui);
   text-align: center;
 }
@@ -4061,6 +4067,8 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 }
 
 .upd-btn:hover:not(:disabled) { background: var(--surface-3); }
+a.upd-btn { text-decoration: none; }
+.upd-harbor.pending .upd-uptodate { color: var(--slate); line-height: 1.45; }
 .upd-btn:disabled { opacity: 0.55; cursor: default; }
 
 .upd-btn.primary {
@@ -5315,7 +5323,7 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 .wf-strip.failed { border-color: rgb(255 120 90 / 35%); }
 
 .wf-strip-glyph { flex: 0 0 auto; font-size: 10px; opacity: 0.9; }
-.wf-strip-glyph.running { color: var(--live); }
+.wf-strip-glyph.running { color: var(--ac2); }
 .wf-strip-glyph.completed { color: var(--live); }
 .wf-strip-glyph.killed, .wf-strip-glyph.failed { color: var(--err); }
 
@@ -5358,7 +5366,7 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   border: 1px solid var(--border-strong);
   color: var(--muted);
 }
-.wf-pill.running { color: var(--live); border-color: rgb(120 255 170 / 30%); }
+.wf-pill.running { color: var(--ac2); border-color: rgb(var(--ac-rgb) / 45%); }
 .wf-pill.completed { color: var(--fnt); }
 .wf-pill.killed, .wf-pill.failed { color: var(--err); border-color: rgb(255 120 90 / 40%); }
 
@@ -5386,8 +5394,8 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 }
 
 .wf-agent-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); align-self: center; }
-.wf-agent-dot.running { background: var(--live); }
-.wf-agent-dot.done { background: rgb(var(--ac-rgb) / 75%); }
+.wf-agent-dot.running { background: var(--ac); }
+.wf-agent-dot.done { background: var(--live); }
 .wf-agent-dot.error, .wf-agent-dot.failed { background: var(--err); }
 
 .wf-agent-label { color: var(--fnt); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -9806,18 +9814,13 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .mem-chip.tone-danger .mem-donut { color: var(--err); }
 .mem-chip.tone-danger .mem-label b,
 .mem-chip.tone-danger .mem-label em { color: var(--err); }
-/* Background work is neither ready green nor an answer request. No motion. */
-.runstate-background, .delegation-state.state-background { color: #75b9e8; }
-.runstate-background .runstate-dot { background: currentColor; }
-.sr-d.background { background: #75b9e8; }
+/* THE FOUR STATUS LIGHTS (sidebar/rail-status.cjs, 2026-12-29), the same in the list and in a window's header: gold
+   asks, blue works, green (each base rule) is finished and waits, a grey ring is at rest. */
 .sr-d.blocked { background: var(--wait); }
 .sr-d.running { background: var(--ac); }
-/* The rail row's ONE status light (sidebar/rail-status.cjs, 2026-10-06): a
-   finished turn you have not looked at, and a session Harbor put to sleep,
-   which is a ring so it reads as resumable rather than as another solid
-   state. Grey solid (the base rule) is "not running". */
-.sr-d.finished { background: var(--finished); }
-.sr-d.dormant { background: transparent; box-shadow: inset 0 0 0 1.5px var(--dormant); }
+.sr-d.asleep, .runstate-asleep .runstate-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--dormant); }
+/* The words beside a session that waits for its own helpers and jobs: they work, so they are blue. */
+.runstate-background, .delegation-state.state-background { color: var(--ac2); }
 .background-task-tip { position: fixed; z-index: 10000; width: 350px; max-width: calc(100vw - 24px); padding: 12px 14px; border: 1px solid #52647a; border-radius: 8px; background: #171d27; color: #e4e9f1; white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; pointer-events: none; }
 .delegations { margin: 24px 0; }
 .delegations h3 { margin: 0 0 12px; font-size: 17px; }
@@ -9836,7 +9839,7 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .delegation-agent-copy > button, .delegation-agent-copy > strong { font-weight: 600; }
 .delegation-agent-copy p { margin: 5px 0 8px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; color: var(--muted, #a0a9b8); }
 .delegation-state { flex-shrink: 0; font-size: 12px; color: #aab5c6; }
-.delegation-state.state-running, .delegation-state.state-working { color: #75b9e8; }
+.delegation-state.state-running, .delegation-state.state-working { color: var(--ac2); }
 .delegation-state.state-done { color: var(--live, #53bd99); }
 .delegation-state.state-failed, .delegation-state.state-quiet { color: var(--warn); }
 .delegation-rounds, .delegation-reviewers { margin: 10px 0 0 34px; color: var(--muted, #a0a9b8); font-size: 12px; }

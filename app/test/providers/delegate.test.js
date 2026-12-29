@@ -587,3 +587,40 @@ test('an unreadable registry is retried on the next lookup, not cached', (t) => 
   assert.equal(fs.statSync(registry).mtimeMs, stamp.getTime(), 'the stamp really is unchanged');
   assert.equal(findQueueForWorkspace([queue], slot), queue, 'readable again with the same stamp: found at once');
 });
+
+test('ten workspace watches build once per tick and once more for a mid-build burst', async (t) => {
+  const { createSingleFlight } = require('../../src/main/single-flight.js');
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const changes = [];
+  const provider = createDelegateProvider({
+    queuePathFor: workspace => workspace,
+    watchFile: (_, cb) => { changes.push(cb); return { close() {} }; },
+  });
+  let builds = 0;
+  let release;
+  const publish = createSingleFlight(() => {
+    if (++builds === 3) return new Promise(resolve => { release = resolve; });
+  });
+  const close = Array.from({ length: 10 }, (_, i) => provider.watchQueue('work-' + i, publish));
+  const advance = async ms => { t.mock.timers.tick(ms); await new Promise(resolve => setImmediate(resolve)); };
+  assert.equal(changes.length, 10);
+  // Silent or failed watches still have a ten-second floor.
+  await advance(10000);
+  await advance(2000);
+  assert.equal(builds, 1);
+  await advance(10000);
+  await advance(10000);
+  assert.equal(builds, 3);
+  for (const change of changes) change();
+  await advance(2000);
+  assert.equal(builds, 3);
+  release();
+  await advance(0);
+  assert.equal(builds, 4);
+  await advance(8000);
+  assert.equal(builds, 5);
+  changes[0]();
+  for (const stop of close) stop();
+  await advance(20000);
+  assert.equal(builds, 5);
+});

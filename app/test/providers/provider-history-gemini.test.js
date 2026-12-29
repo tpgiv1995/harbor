@@ -13,6 +13,7 @@ const path = require('node:path');
 const { realTmpDir } = require('../support/real-tmpdir.js');
 
 const { createProviderHistory } = require('../../src/main/providers/provider-history.js');
+const { savedRows } = require('../support/saved-rows.js');
 const { subSessionKind, isSubSession, railSessionVisible, interactiveAgentArgv } = require('../../src/shared/sub-sessions.cjs');
 const { loadSqlite } = require('../../src/main/providers/gemini-store.js');
 
@@ -249,20 +250,19 @@ test('a caller that names its own codex or cursor roots does not also read the r
   assert.equal((await named.listSessions()).length, 1);
 });
 
-test('the facts cache keeps a Gemini row\'s title across a restart without re-reading the transcript', async (t) => {
+test('the catalog keeps a Gemini row\'s title across a restart without re-reading the transcript', async (t) => {
   const f = await fixture(t);
   const file = await f.write(IDS.typed, 'Remember this title.');
-  const factsCacheFile = path.join(f.dir, 'facts.json');
-  const first = make(f, { factsCacheFile, factsSaveIntervalMs: 0 });
+  const saved = savedRows(path.join(f.dir, 'catalog.db'));
+  const first = make(f, { saved });
   assert.equal((await first.listSessions())[0].title, 'Remember this title.');
   first.close();
-  const stored = JSON.parse(await fs.readFile(factsCacheFile, 'utf8'));
-  assert.equal(stored.files[file].facts.firstUser, 'Remember this title.');
+  assert.equal(saved.of(file).facts.firstUser, 'Remember this title.');
   // Prove the second instance reads the facts, not the file: change the bytes but keep size and mtime.
   const text = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, text.replace('Remember this title.', 'Rememeer this title.'));
   await fs.utimes(file, OLD, OLD);
-  const second = make(f, { factsCacheFile, factsSaveIntervalMs: 0 });
+  const second = make(f, { saved });
   f.track(second);
   assert.equal((await second.listSessions())[0].title, 'Remember this title.');
 });
@@ -352,7 +352,17 @@ test('the shared classifier reads an agy command line: -p, --print, acp are not 
   assert.equal(interactiveAgentArgv('gemini', [...agy, '--print', 'say OK']), false);
   assert.equal(interactiveAgentArgv('gemini', [...agy, 'acp']), false);
   assert.equal(interactiveAgentArgv('gemini', ['node.exe', 'other.js']), null, 'not agy: no evidence');
-  assert.equal(interactiveAgentArgv('cursor', agy), null, 'cursor still has no discriminator');
+  assert.equal(interactiveAgentArgv('gemini', [...agy, '--prompt', 'say OK']), false, 'another name of --print');
+  assert.equal(interactiveAgentArgv('cursor', agy), null);
+});
+
+test('a Cursor command line says it too, also as Windows runs it: node.exe with the index.js of one build', () => {
+  const folder = 'C:\\Users\\ada\\AppData\\Local\\cursor-agent\\versions\\2026.12.23-abc\\';
+  for (const run of [[`${folder}node.exe`, `${folder}index.js`], ['/home/ada/.local/bin/cursor-agent']]) {
+    assert.equal(interactiveAgentArgv('cursor', [...run, '--force', '--trust', '--resume', IDS.typed]), true);
+    for (const flags of [['-p', 'say OK'], ['--print', 'say OK'], ['mcp', 'list']]) assert.equal(interactiveAgentArgv('cursor', [...run, ...flags]), false);
+  }
+  assert.equal(interactiveAgentArgv('cursor', ['node.exe', 'C:\\work\\index.js']), null);
 });
 
 test('a Gemini store that appears while Harbor runs is walked by itself', async (t) => {

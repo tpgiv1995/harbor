@@ -3,8 +3,8 @@
 const MAX_LABEL_COUNT = 9;
 
 // Disc, then figure: a session that waits for an answer is gold, as everywhere in Harbor (--wait in styles.css); a
-// finished one is the app's own blue (--ac).
-const TASKBAR_BADGE_COLORS = { amber: ['#ffc93c', '#0b0c0f'], accent: ['#437ffe', '#ffffff'] };
+// finished one is the green of its light (--live). Blue means working since 2026-12-29.
+const TASKBAR_BADGE_COLORS = { amber: ['#ffc93c', '#0b0c0f'], finished: ['#24b27c', '#06121f'] };
 
 function normalizedCount(value) {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
@@ -27,7 +27,7 @@ function planTaskbarBadge(counts = {}) {
     return { kind: 'amber', count: blocked, label: countLabel(blocked), description };
   }
   if (finished > 0) {
-    return { kind: 'accent', count: finished, label: countLabel(finished), description };
+    return { kind: 'finished', count: finished, label: countLabel(finished), description };
   }
   return { kind: 'clear', count: 0, label: '', description };
 }

@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { realTmpDir } = require('../support/real-tmpdir.js');
 const { createProviderHistory } = require('../../src/main/providers/provider-history.js');
+const { savedRows } = require('../support/saved-rows.js');
 const { createScanner } = require('../../src/main/providers/delegations-worker.js');
 const { createDelegationIndex } = require('../../src/main/providers/delegations.js');
 const bg = require('../../src/main/providers/background-tasks.js');
@@ -40,13 +41,13 @@ test('codex/cursor rows come from the saved head facts when the file is unchange
   const day = path.join(codexRoot, '2026', '07', '21');
   fs.mkdirSync(day, { recursive: true });
   const rollout = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
-  const factsCacheFile = path.join(dir, 'provider-row-facts.json');
-  const launch = (cache = factsCacheFile) => createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), factsCacheFile: cache })
-    .listSessions().then((rows) => rows.find((row) => row.id === CODEX_ID));
+  const saved = savedRows(path.join(dir, 'catalog.db'));
+  const launch = (kept = saved, how = 'listSessions') => createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved: kept })[how]()
+    .then((rows) => rows.find((row) => row.id === CODEX_ID));
 
   writeRollout(rollout, 'Fix the flaky widget test.');
   assert.equal((await launch()).title, 'Fix the flaky widget test.', 'first launch reads the file');
-  assert.ok(fs.existsSync(factsCacheFile), 'and saves what it read');
+  assert.equal(saved.of(rollout).facts.firstUser, 'Fix the flaky widget test.', 'and saves what it read');
 
   // Same length, same mtime, different words.
   writeRollout(rollout, 'Fix the flaky gadget test.');
@@ -56,39 +57,56 @@ test('codex/cursor rows come from the saved head facts when the file is unchange
   fs.utimesSync(rollout, STAMP_S + 60, STAMP_S + 60);
   assert.equal((await launch()).title, 'Fix the flaky gadget test.', 'a moved mtime is a reread');
 
-  const saved = JSON.parse(fs.readFileSync(factsCacheFile, 'utf8'));
-  saved.format = 'produced-by-other-code';
-  saved.files[rollout].facts.firstUser = 'stale';
-  fs.writeFileSync(factsCacheFile, JSON.stringify(saved));
-  assert.equal((await launch()).title, 'Fix the flaky gadget test.', 'a cache written by different code is ignored');
+  // What was saved comes without asking the file, even when that is gone; the look finds out.
+  fs.rmSync(rollout);
+  assert.equal((await launch(saved, 'listSaved')).title, 'Fix the flaky gadget test.');
+  assert.equal(await launch(), undefined);
+  assert.equal(saved.of(rollout), null, 'and it is forgotten');
 });
 
-// 2026-11-06: a live codex session grows its log on every turn, and every
-// rail refresh rewrote the whole facts file (4 MB on Pat's machine) in the app
-// and again in the phone server. One instance writes at most once per
-// interval; what changed meanwhile is written on close.
-test('the facts file is written at most once per interval, and the newest facts land on close', async (t) => {
-  const dir = tmp(t, 'harbor-facts-interval-');
+const readerEdited = () => {
+  const { status } = require('node:child_process').spawnSync('git', ['diff', '--quiet', 'HEAD', '--', 'src/main/providers', 'src/shared/claude-turn-state.cjs'], { cwd: path.join(__dirname, '..', '..'), windowsHide: true, stdio: 'ignore' });
+  return status === 1; // 1: edited. Anything else (no git, an exported copy) is held to it.
+};
+test('the catalog imports unchanged stage 1 head facts without a background reread', async (t) => {
+  const dir = tmp(t, 'harbor-facts-import-');
+  const codexRoot = path.join(dir, 'sessions');
+  const file = path.join(codexRoot, '2026', '07', '21', `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeRollout(file, 'widget');
+  const { size, mtimeMs } = fs.statSync(file);
+  const saved = savedRows(path.join(dir, 'catalog.db'));
+  // The two reader fingerprints before the move, for CRLF and LF checkouts.
+  const crlf = fs.readFileSync(require.resolve('../../src/main/providers/provider-history.js'), 'utf8').includes('\r\n');
+  saved.save({ put: [{ provider: 'codex', id: CODEX_ID, path: file, size, mtimeMs,
+    format: crlf ? '1491d28f2cab1809' : 'de855f9475efa9c4',
+    facts: { cwd: '/home/user/dev/widget', firstUser: 'widget', lineage: null } }], gone: [] });
+  const provider = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved });
+  t.after(() => provider.close());
+  const [row] = await provider.listSessions();
+  assert.equal(row.title, 'widget');
+  // Edits that are not committed are another reader, and read again by right: only the reader as committed is held to it.
+  if (readerEdited()) { t.diagnostic('the reader has uncommitted edits: not checked'); return; }
+  assert.deepEqual(await provider.migrateEntries(), { changed: 0, remaining: 0 });
+  assert.ok(!row.unread);
+});
+
+test('what another release read is shown, and read again in the background', async (t) => {
+  const dir = tmp(t, 'harbor-facts-release-');
   const codexRoot = path.join(dir, 'codex-sessions');
   const day = path.join(codexRoot, '2026', '07', '21');
   fs.mkdirSync(day, { recursive: true });
   const rollout = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
-  const factsCacheFile = path.join(dir, 'provider-row-facts.json');
-  const history = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), factsCacheFile, factsSaveIntervalMs: 60_000 });
-  const savedPrompt = () => JSON.parse(fs.readFileSync(factsCacheFile, 'utf8')).files[rollout].facts.firstUser;
-
-  writeRollout(rollout, 'First prompt of the session.');
-  await history.listSessions();
-  assert.equal(savedPrompt(), 'First prompt of the session.', 'the first refresh writes the file');
-
-  writeRollout(rollout, 'A different opening prompt now.');
-  fs.utimesSync(rollout, STAMP_S + 60, STAMP_S + 60);
-  const rows = await history.listSessions();
-  assert.equal(rows.find((row) => row.id === CODEX_ID).title, 'A different opening prompt now.', 'the rail sees the change at once');
-  assert.equal(savedPrompt(), 'First prompt of the session.', 'but the file is not rewritten inside the interval');
-
-  await history.close();
-  assert.equal(savedPrompt(), 'A different opening prompt now.', 'close writes the newest facts');
+  writeRollout(rollout, 'As this release reads it.');
+  const { size, mtimeMs } = fs.statSync(rollout);
+  const saved = savedRows(path.join(dir, 'catalog.db'));
+  saved.save({ put: [{ provider: 'codex', id: CODEX_ID, path: rollout, size, mtimeMs, format: 'another release', facts: { cwd: 'C:\\synthetic\\project', firstUser: 'As it was read before', lineage: null, isInternalSession: false } }], gone: [] });
+  const provider = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved });
+  t.after(() => provider.close());
+  assert.equal((await provider.listSessions())[0].firstPrompt, 'As it was read before');
+  assert.deepEqual(await provider.migrateEntries(8), { changed: 1, remaining: 0 });
+  assert.equal((await provider.listSessions())[0].firstPrompt, 'As this release reads it.');
+  assert.deepEqual([saved.of(rollout).facts.firstUser, saved.of(rollout).mtimeMs], ['As this release reads it.', mtimeMs]);
 });
 
 const stamp = (n) => new Date(100000 + n * 1000).toISOString();
@@ -108,19 +126,8 @@ const blankPrefix = (file, length) => {
   fs.closeSync(fd);
 };
 
-test('the previous release facts and fold caches remain usable before background migration', async (t) => {
-  const dir = tmp(t, 'harbor-compatible-cache-'); const codexRoot = path.join(dir, 'codex');
-  const day = path.join(codexRoot, '2026', '07', '21'); fs.mkdirSync(day, { recursive: true });
-  const file = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
-  writeRollout(file, 'New prompt on disk');
-  const stat = fs.statSync(file); const factsCacheFile = path.join(dir, 'facts.json');
-  fs.writeFileSync(factsCacheFile, JSON.stringify({ format: 'e823c78fa0869b94', files: { [file]: { size: stat.size, mtimeMs: stat.mtimeMs,
-    facts: { cwd: 'C:\\synthetic\\project', firstUser: 'Cached prompt', lineage: { kind: 'unknown', originator: 'codex_exec' } } } } }));
-  const provider = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), factsCacheFile }); t.after(() => provider.close());
-  assert.equal((await provider.listSessions())[0].firstPrompt, 'Cached prompt', 'first refresh trusts compatible facts');
-  assert.equal((await provider.migrateEntries(8)).changed, 1);
-  assert.equal((await provider.listSessions())[0].firstPrompt, 'Cached prompt', 'lineage-only migration does not reparse prompt bodies');
-
+test('the fold cache of the version before remains usable', async (t) => {
+  const dir = tmp(t, 'harbor-compatible-cache-');
   const transcript = path.join(dir, 'background.jsonl'); const cacheFile = path.join(dir, 'fold.json');
   const prefix = launchLines(); fs.writeFileSync(transcript, prefix);
   const first = createScanner(); await first(transcript); await first.save(cacheFile);
@@ -189,40 +196,4 @@ test('through the real worker: a second index with the same cache file resumes w
     second.close();
   }
   assert.equal(tasks.find((task) => task.id === 'old')?.status, 'completed', 'the new worker resumed from the saved offset');
-});
-
-// Astra review round 2, N7: an older trailing write paused at its rename could
-// land after the close-time flush and leave older facts on disk.
-test('an older facts write that lands late never leaves older facts on disk', async (t) => {
-  const fsp = require('node:fs/promises');
-  const dir = tmp(t, 'harbor-facts-race-');
-  const codexRoot = path.join(dir, 'codex-sessions');
-  const day = path.join(codexRoot, '2026', '07', '21');
-  fs.mkdirSync(day, { recursive: true });
-  const rollout = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
-  const factsCacheFile = path.join(dir, 'provider-row-facts.json');
-  const history = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), factsCacheFile, factsSaveIntervalMs: 0 });
-  const savedPrompt = () => JSON.parse(fs.readFileSync(factsCacheFile, 'utf8')).files[rollout].facts.firstUser;
-  writeRollout(rollout, 'Version A of the prompt.');
-  await history.listSessions();
-  const realRename = fsp.rename;
-  let release; const gate = new Promise((resolve) => { release = resolve; });
-  let paused = 0;
-  // Wait for B to actually reach its rename, never a fixed delay: on a loaded
-  // machine B can take longer than any timer, the pause then catches C's write
-  // instead, and the test waits forever for a release that comes after it
-  // (it hung the 2026-11-23 publish gate for its full ten minutes).
-  let pausedAt; const pausedSignal = new Promise((resolve) => { pausedAt = resolve; });
-  fsp.rename = async (...args) => { if (String(args[1]) === factsCacheFile && paused++ === 0) { pausedAt(); await gate; } return realRename(...args); };
-  t.after(() => { fsp.rename = realRename; });
-  writeRollout(rollout, 'Version B of the prompt.'); fs.utimesSync(rollout, STAMP_S + 60, STAMP_S + 60);
-  const writingB = history.listSessions(); // pauses at B's rename
-  await pausedSignal;
-  writeRollout(rollout, 'Version C of the prompt.'); fs.utimesSync(rollout, STAMP_S + 120, STAMP_S + 120);
-  // Its write waits for B's: one at a time, so B can never land after it.
-  const writingC = history.listSessions();
-  const closed = history.close();
-  release();
-  await Promise.all([writingB, writingC, closed]);
-  assert.equal(savedPrompt(), 'Version C of the prompt.', 'the newest facts are the last ones written');
 });

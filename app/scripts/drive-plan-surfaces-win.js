@@ -155,10 +155,12 @@ async function main() {
   // From an EMPTY cache that is a full scan of ~10k transcripts, far past any
   // drive's patience (measured 2026-10-21: no page in 75s), while the live app
   // resumes from its saved index in about a second. Seed the drive's cache with
-  // copies of the live app's saved indexes so it boots the way the app does.
+  // copies of the live app's saved indexes so it boots the way the app does. The session
+  // catalog comes as its daily copy (a finished file; the live one is being written), which
+  // the store takes when there is no catalog yet.
   const realCache = realConfig.paths?.cacheDir || path.join(os.homedir(), '.cache', 'harbor');
   for (const name of fs.readdirSync(realCache)) {
-    if (/^(index|provider-row-facts|background-fold|session-titles|cursor-models|claude-models|usage-[\w-]+)\.json$/.test(name)) {
+    if (/^(catalog-[\w-]+\.db\.copy|(index|provider-row-facts|background-fold-2|session-titles|cursor-models|claude-models|usage-[\w-]+)\.json)$/.test(name)) {
       fs.copyFileSync(path.join(realCache, name), path.join(cacheDir, name));
     }
   }

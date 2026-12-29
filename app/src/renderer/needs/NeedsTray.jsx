@@ -6,6 +6,7 @@ import { timing } from '../stage/work.cjs';
 import { spell } from '../stage/turn-run.cjs';
 import tray from './needs-tray.cjs';
 import { queue, awayLine, diskAlert, momentLine } from './island.cjs';
+import { pulse } from '../pulse.js';
 import './needs-tray.css';
 
 function Answers({ row, choose, sent, stale }) {
@@ -207,7 +208,7 @@ export function NeedsTray(tools) {
     </> : face.done ? face.head.more ? <button type="button" onClick={() => nav.choose('Now')}>{face.head.count} more finished</button>
       : <>{icon(face.done)}{button(face.done)}</>
     : <button type="button" className="island-rest" title="What is going on now" onClick={() => nav.choose('Now')}>
-      {face.green ? <i className="needs-dot update" aria-label="Unseen finish" /> : face.count > 0 && <i className="needs-dot working" />}
+      {face.green ? <i className="needs-dot update" aria-label="Unseen finish" /> : face.count > 0 && <i ref={pulse} className="needs-dot working" />}
       <b>{count}</b>
     </button>;
   return <IslandBody nav={nav} {...{ line, count, told, search }}

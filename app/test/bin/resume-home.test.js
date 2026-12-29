@@ -41,21 +41,14 @@ function fixture(t, prompts) {
     fs.appendFileSync(path.join(profiles[index].configHome, 'history.jsonl'),
       `${JSON.stringify({ display: 'a prompt', timestamp: at, project: cwd, sessionId: SESSION_ID })}\n`);
   }
-  const transcript = path.join(dir, `${SESSION_ID}.jsonl`);
-  fs.writeFileSync(transcript, `${JSON.stringify({ type: 'last-prompt', lastPrompt: 'anything', sessionId: SESSION_ID })}\n`);
+  const transcript = path.join(dir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${SESSION_ID}.jsonl`);
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
   const cold = new Date(Date.now() - 600_000);
+  const first = { type: 'user', sessionId: SESSION_ID, cwd, entrypoint: 'cli', timestamp: cold.toISOString(), message: { role: 'user', content: 'fixture' } };
+  fs.writeFileSync(transcript, `${JSON.stringify(first)}\n${JSON.stringify({ type: 'last-prompt', lastPrompt: 'anything', sessionId: SESSION_ID })}\n`);
   fs.utimesSync(transcript, cold, cold);
   const cacheDir = path.join(dir, 'cache');
   fs.mkdirSync(cacheDir);
-  fs.writeFileSync(path.join(cacheDir, 'index.json'), JSON.stringify({
-    v: 2,
-    files: {
-      [transcript]: {
-        id: SESSION_ID, cwd, title: 'a session', mt: fs.statSync(transcript).mtimeMs,
-        sz: fs.statSync(transcript).size, last: cold.toISOString(),
-      },
-    },
-  }));
   const configFile = path.join(dir, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({ profiles, paths: { cacheDir, projectsDir: path.join(dir, 'projects') } }));
   return { dir, profiles, configFile };

@@ -144,7 +144,7 @@ test('a tool call whose input names the type is conversation, in every reader', 
 });
 
 test('a large request copy ahead of the first message does not hide the message from the rail', (t) => {
-  const { parseTranscript } = require('../../src/main/providers/history-index.js');
+  const { parseTranscript } = require('../../src/main/providers/claude-transcript.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-first-prompt-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 't.jsonl');

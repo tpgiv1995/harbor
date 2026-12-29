@@ -442,7 +442,7 @@ function createTeamProvider(options = {}) {
     for (const id of homeIds) {
       const profile = profiles.find((p) => p.id === id);
       if (!profile || (profile.provider && profile.provider !== 'claude')) continue;
-      const result = await options.usageProvider.getUsage(id).catch(() => null);
+      const result = await options.usageProvider.getUsage(id, { includeEmail: false }).catch(() => null);
       if (!result || result.unavailable) continue;
       const next = { weeklyPct: result.weeklyPct, weeklyResetsAt: result.weeklyResetsAt, fiveHourPct: result.fiveHourPct, fiveHourResetsAt: result.fiveHourResetsAt, updatedAtMs: Date.parse(result.updatedAt) || null };
       if (JSON.stringify(next) !== JSON.stringify(usage[id])) { usage[id] = next; changed = true; }

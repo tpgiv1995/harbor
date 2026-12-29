@@ -7,7 +7,6 @@ const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { resolveClaudeBinary } = require('./model-catalog.js');
 const { plain, readForChange, replace } = require('../../shared/small-doc.cjs');
-const { createHistoryIndex } = require('./history-index.js');
 const { CHILD_TASK_PREFIX, TITLER_CHILD_SIGNATURE, DESCRIBER_CHILD_SIGNATURE, isTitlerChildPrompt, readSidecar } = require('./title-candidates.js');
 
 // Titles bill Pat's Max plan, NOT his API console. A raw x-api-key call to
@@ -172,8 +171,7 @@ function createTitlesProvider(options = {}) {
   const cacheDir = options.cacheDir || config.paths?.cacheDir || path.join(home, '.cache', 'harbor');
   const titlesFile = options.titlesFile || env.HARBOR_TITLES_FILE || path.join(cacheDir, 'session-titles.json');
   const keyFile = options.keyFile || path.join(home, '.config', 'harbor', 'titler.env');
-  // The app hands over the index its rail already runs on; anything else reads the saved one.
-  const index = options.index || createHistoryIndex({ home, cacheDir, titlesFile, fs: fsImpl, readOnly: true });
+  const { index } = options; // the catalog the rail runs on
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const now = options.now || (() => new Date());
   // Injectable so tests can supply titles without spawning a real CLI. Default
@@ -214,7 +212,7 @@ function createTitlesProvider(options = {}) {
       fsImpl.writeFileSync(mcpConfig, '{"mcpServers":{}}');
     } catch { return { titled: 0, failed: 0, cached: 0, skipped: 'cannot-isolate-mcp' }; }
     // The index says which sessions want a name, newest first; who is somebody's helper is
-    // known here, and is asked before the cut (see titleCandidateIds in history-index.js).
+    // known here, and is asked before the cut (see titleCandidateIds in history-catalog.js).
     const days = Number(runOptions.days ?? 30);
     const ids = await index.titleCandidateIds({ cutoff: runOptions.all ? null : now().getTime() - days * 86_400_000 });
     // An id the rail does not hold yet is unknown, not a conversation: after a first refresh

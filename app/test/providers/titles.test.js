@@ -6,7 +6,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createTitlesProvider, discardTitleTranscript, scheduleTitler } = require('../../src/main/providers/titles.js');
+const { discardTitleTranscript, scheduleTitler, ...titles } = require('../../src/main/providers/titles.js');
+const { contextDepth, readSidecar, titleCandidates, titleContext } = require('../../src/main/providers/title-candidates.js');
+
+// The part of the catalog the titler asks (history-catalog.js), over the entries a test wrote.
+const indexOf = ({ cacheDir, titlesFile }) => {
+  const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
+  const entries = () => read(path.join(cacheDir, 'index.json')).files || {};
+  return {
+    titleCandidateIds: ({ cutoff = null } = {}) => titleCandidates(entries(), readSidecar(read(titlesFile)), cutoff).map((item) => item.id),
+    titleContexts: (ids) => Object.values(entries()).filter((entry) => ids.includes(entry.id)).map((entry) => ({ id: entry.id, context: titleContext(entry), depth: contextDepth(entry) })),
+  };
+};
+const createTitlesProvider = (options) => titles.createTitlesProvider({ index: indexOf(options), ...options });
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-titles-'));

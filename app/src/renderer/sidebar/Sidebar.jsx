@@ -21,7 +21,8 @@ import { ViewSwitch } from '../ViewSwitch.jsx';
 import sharingRules from '../../shared/sharing.cjs';
 import { resetBadge, resetTooltip, usageText, loginNotice } from './usage-reset.cjs';
 import { collapseForView, planCollapseAll } from './collapse-policy.cjs';
-import { railStatus } from './rail-status.cjs';
+import { quietSince, railStatus } from './rail-status.cjs';
+import { pulse } from '../pulse.js';
 import RenameField, { PencilIcon } from '../RenameField.jsx';
 import {
   SORT_MODES, SORT_LABELS, normalizeRailSort, sortHint, sortSidebarModel,
@@ -162,13 +163,13 @@ function canRenameSession(session) {
   return Boolean(id) && !id.startsWith('pane:') && !id.startsWith('live:') && !session.isWindowsEra && !subSessionReadOnly(session);
 }
 
-const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, clock, profiles, grouping, isOpen, isSelected, isArchived, attentionState, copied, onOpen, onContextMenu, archiveSession, unarchiveSession, isRenaming, onRenameStart, onRenameSave, onRenameEnd }) {
+const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, inTurn, clock, profiles, grouping, isOpen, isSelected, isArchived, attentionState, copied, onOpen, onContextMenu, archiveSession, unarchiveSession, isRenaming, onRenameStart, onRenameSave, onRenameEnd }) {
       const provider = providerIdentity(session.provider);
       const disabled = session.isWindowsEra;
       const isChild = subSessionReadOnly(session);
-      const runState = runStateCue(session, undefined, undefined, clock);
+      const runState = runStateCue(session, undefined, inTurn ? { working: true } : undefined, clock);
       const displayTitle = isChild && session.childTitle ? session.childTitle : session.title;
-      const status = railStatus({ runState, attention: attentionState, dormant: session.dormant });
+      const status = railStatus({ runState, attention: attentionState, dormant: session.dormant, sinceMs: quietSince(session), now: clock });
       const renamable = canRenameSession(session);
       return (
         <div
@@ -177,7 +178,7 @@ const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, clo
         >
           <button
             type="button"
-            className={`sr${session.isLive ? ' live' : ''}${isOpen ? ' open' : ''}${isSelected ? ' sel' : ''}${disabled ? ' disabled' : ''}${isChild ? ' child' : ''}`}
+            className={`sr${session.isLive ? ' live' : ''}${isOpen ? ' open' : ''}${isSelected ? ' sel' : ''}${disabled ? ' disabled' : ''}${isChild ? ' child' : ''}${status.unseen ? ' unseen' : ''}`}
             data-session-id={session.id}
             onMouseEnter={(event) => onPeek?.(event.currentTarget, session.id, status.label, displayTitle || session.firstPrompt)}
             onMouseLeave={() => onPeek?.()}
@@ -190,9 +191,8 @@ const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, clo
                 : `${displayTitle || 'Session'}\nClick to open. Right-click for options.`}
             disabled={disabled}
           >
-            {/* The row's ONE status light (rail-status.cjs): run state, an
-                answer owed, an unseen finish, asleep, or not running. */}
-            <span className={`sr-d ${status.kind}`} data-status={status.kind} title={status.detail ? `${status.label}\n${status.detail}` : status.label} aria-label={status.label} />
+            {/* The row's ONE status light: gold, blue, green or a grey ring (rail-status.cjs). */}
+            <span ref={status.kind === 'running' ? pulse : undefined} className={`sr-d ${status.kind}`} data-status={status.kind} title={status.detail ? `${status.label}\n${status.detail}` : status.label} aria-label={status.label} />
             <img className="sr-provider" src={provider.logo} alt="" aria-hidden="true" />
             <span className="sr-copy">
               <span className="sr-t">
@@ -533,7 +533,7 @@ function FilterChip({ label, active, onClick, dataFilter }) {
 // The rail: Harbor's one and only session browser. Clicking a row OPENS the
 // session as a window on the stage (read instantly; resume happens later, from
 // the command bar, only when Pat actually sends something).
-export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession, openSessionIds, selectedSessionId, attention, needsYou = null, searchRef, view, onViewChange, orchEnabled = true, taskAlert = 0 }) {
+export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession, openSessionIds, selectedSessionId, attention, needsYou = null, turnIds = null, searchRef, view, onViewChange, orchEnabled = true, taskAlert = 0 }) {
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 15_000);
@@ -1104,7 +1104,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
       );
     }
 
-    if (row.kind === 'session') return <SessionRailRow onPeek={onPeek} session={row.session} clock={clock} profiles={profiles} grouping={grouping}
+    if (row.kind === 'session') return <SessionRailRow onPeek={onPeek} session={row.session} inTurn={turnIds?.has(row.session.id)} clock={clock} profiles={profiles} grouping={grouping}
       isOpen={openSessionIds?.has(row.session.id)} isSelected={selectedSessionId === row.session.id}
       isArchived={archived.has(row.session.id)} attentionState={needsYou?.has(row.session.id) ? 'blocked' : attention?.get?.(row.session.id) || null}
       copied={copiedSessionId === row.session.id} onOpen={openRailSession} onContextMenu={handleSessionContextMenu}

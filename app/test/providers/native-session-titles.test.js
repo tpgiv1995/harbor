@@ -5,7 +5,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { readCodexTitles, readClaudeTitles } = require('../../src/main/providers/native-session-titles.cjs');
-const { createHistoryIndex } = require('../../src/main/providers/history-index.js');
+const { createHistoryCatalog } = require('../../src/main/providers/history-catalog.js');
+// Every session as the lists show it.
+const entriesOf = (options) => {
+  const catalog = createHistoryCatalog(options);
+  try { while (catalog.work(1000)) { /* on */ } return catalog.entries().map(({ entry }) => entry); } finally { catalog.close(); }
+};
 const record = x => JSON.stringify(x) + '\n';
 
 test('Codex uses the most recent native name and tolerates an incomplete last index record', async t => {
@@ -38,8 +43,7 @@ test('Claude native names take precedence over Harbor generated titles in the ac
   const id='11111111-2222-3333-4444-555555555555';
   fs.writeFileSync(path.join(project,`${id}.jsonl`), record({type:'user',cwd:dir,timestamp:new Date().toISOString(),message:{role:'user',content:'Original request'}})+record({type:'custom-title',customTitle:'My exact Claude name'}));
   const cacheDir=path.join(dir,'cache');fs.mkdirSync(cacheDir);fs.writeFileSync(path.join(cacheDir,'session-titles.json'),JSON.stringify({titles:{[id]:'Harbor generated name'}}));
-  const index=createHistoryIndex({projectsDir,cacheDir,profiles:[]});
-  assert.equal(Object.values(index.refreshIndex())[0].title,'My exact Claude name');
+  assert.equal(entriesOf({projectsDir,cacheDir,profiles:[]})[0].title,'My exact Claude name');
 });
 
 test('Claude ai-title names a session: the last one wins, a rename beats it, another session\'s is ignored', t => {
@@ -77,9 +81,9 @@ test('the index uses ai-title only where nothing else names the session, never f
   fs.writeFileSync(path.join(project,`${d}.jsonl`),opening('Original request')+record({type:'ai-title',aiTitle:'Claude named it too',sessionId:d}));
   const cacheDir=path.join(dir,'cache');fs.mkdirSync(cacheDir);const titles=path.join(cacheDir,'session-titles.json');
   fs.writeFileSync(titles,JSON.stringify({titles:{[d]:'Harbor generated name'}}));
-  assert.equal(Object.values(createHistoryIndex({projectsDir,cacheDir,profiles:[]}).refreshIndex()).find(e=>e.id===d).title,'Harbor generated name');
+  assert.equal(entriesOf({projectsDir,cacheDir,profiles:[]}).find(e=>e.id===d).title,'Harbor generated name');
   fs.rmSync(cacheDir,{recursive:true});fs.mkdirSync(cacheDir);
-  const entries=Object.values(createHistoryIndex({projectsDir,cacheDir,profiles:[]}).refreshIndex());
+  const entries=entriesOf({projectsDir,cacheDir,profiles:[]});
   assert.equal(entries.find(e=>e.id===d).title,'Claude named it too');
   assert.equal(entries.find(e=>e.id===a).title,'Summary name');
   assert.equal(entries.find(e=>e.id===b).title,'Renamed by me');

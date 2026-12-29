@@ -790,3 +790,52 @@ test('a refused login takes the reading it left on disk with it, for the other p
   assert.match(refused.reason, /which Other is signed in to/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(cacheDir, 'usage-remote', 'team.json'), 'utf8')).payload, undefined);
 });
+
+test('twenty Team usage events refresh both windows without reading the profile for email', async t => {
+  const fs = require('node:fs');
+  const { realTmpDir } = require('../support/real-tmpdir.js');
+  const { createTeamProvider } = require('../../src/main/providers/team.js');
+  const dir = fs.mkdtempSync(path.join(realTmpDir(), 'harbor-team-meter-'));
+  const time = Date.now();
+  const reset = Math.ceil(time / 1000) + 5000;
+  let reads = 0, changed;
+  const usage = createUsageProvider({
+    homes: { slot: dir }, cacheDir: dir, fetchRemoteUsage: null, now: () => new Date(time),
+    readFile: async file => {
+      if (path.basename(file) === '.claude.json') {
+        reads++;
+        return '{"oauthAccount":{"emailAddress":"slot@example.invalid"}}';
+      }
+      return '{}';
+    },
+  });
+  const publish = pct => usage.recordStatuslinePayload('slot', { rate_limits: {
+    five_hour: { used_percentage: pct, resets_at: reset },
+    seven_day: { used_percentage: 42, resets_at: reset + 10 },
+  } });
+  publish(0);
+  const team = createTeamProvider({
+    profiles: [{ id: 'slot', provider: 'claude' }], usageProvider: usage,
+    cacheDir: dir, launchesFile: path.join(dir, 'launches.jsonl'), projectsRoot: dir,
+    platform: 'test', WorkerClass: null,
+    bridge: {
+      getLivePanes: () => [{ pane_id: 'p', agent_session: 's', agent: 'claude', cwd: dir }],
+      getHistoryRow: () => ({ home: 'slot', cwd: dir }),
+    },
+    watchImpl(file, cb) { if (file === dir && typeof cb === 'function') changed = cb; return { close() {} }; },
+  });
+  t.after(() => { team.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await team.start();
+  await new Promise(resolve => setImmediate(resolve));
+  reads = 0;
+  for (let i = 1; i <= 20; i++) {
+    publish(i);
+    changed('change', 'usage-slot.json');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(team._state().usage.slot, { fiveHourPct: i, fiveHourResetsAt: reset,
+      weeklyPct: 42, weeklyResetsAt: reset + 10, updatedAtMs: time });
+  }
+  assert.equal(reads, 0);
+  assert.equal((await usage.getUsage('slot')).email, 'slot@example.invalid');
+  assert.equal(reads, 1);
+});

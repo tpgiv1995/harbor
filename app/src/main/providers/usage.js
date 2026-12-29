@@ -789,7 +789,7 @@ function createUsageProvider(options = {}) {
     // `manual: true` is a refresh the user asked for (opening the title-bar
     // Plan usage menu or pressing its Refresh). It clears the failure backoff
     // and a refused Keychain prompt's stop, never a 429 wait or the cooldown.
-    async getUsage(account, { manual = false } = {}) {
+    async getUsage(account, { manual = false, includeEmail = true } = {}) {
       assertAccount(account);
       // A codex profile stays in the not-Claude lane on purpose (2026-10-06). A
       // per-profile `codex app-server` reader was offered for the rail, but it
@@ -799,7 +799,7 @@ function createUsageProvider(options = {}) {
       // through plan-usage.js, which reads rollouts and the usage endpoint
       // without starting the CLI.
       if (notClaude.has(account)) return { unavailable: true, notClaude: true, reason: NOT_CLAUDE_REASON, email: null };
-      const email = await readEmail(homes[account], readFile);
+      const email = includeEmail ? await readEmail(homes[account], readFile) : null;
       const nowMs = now().getTime();
       const login = await readLogin(account, nowMs);
 
@@ -871,7 +871,7 @@ function createUsageProvider(options = {}) {
       }
       if (!chosen) return withLogin({ ...(remoteUnavailable.get(account) || { unavailable: true, reason: NO_SAMPLE_REASON }), email });
       const result = withLogin(usageFromStatuslinePayload(chosen.payload, {
-        email: chosen.email || email,
+        email: includeEmail ? chosen.email || email : null,
         updatedAt: chosen.updatedAt,
         nowMs,
       }));

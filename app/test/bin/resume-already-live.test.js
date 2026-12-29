@@ -80,22 +80,15 @@ function fixture() {
   const dir = fs.mkdtempSync(path.join(realTmpDir(), 'harbor-already-live-'));
   const cwd = path.join(dir, 'project');
   fs.mkdirSync(cwd);
-  const transcript = path.join(dir, `${SESSION_ID}.jsonl`);
-  fs.writeFileSync(transcript, `${JSON.stringify({ type: 'last-prompt', lastPrompt: 'waiting on the team', sessionId: SESSION_ID })}\n`);
-  // Idle for ten minutes: exactly the case the 90-second guard cannot see.
+  const transcript = path.join(dir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${SESSION_ID}.jsonl`);
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
   const when = new Date(Date.now() - 600 * 1000);
+  const first = { type: 'user', sessionId: SESSION_ID, cwd, entrypoint: 'cli', timestamp: when.toISOString(), message: { role: 'user', content: 'fixture' } };
+  fs.writeFileSync(transcript, `${JSON.stringify(first)}\n${JSON.stringify({ type: 'last-prompt', lastPrompt: 'waiting on the team', sessionId: SESSION_ID })}\n`);
+  // Idle for ten minutes: exactly the case the 90-second guard cannot see.
   fs.utimesSync(transcript, when, when);
   const cacheDir = path.join(dir, 'cache');
   fs.mkdirSync(cacheDir);
-  fs.writeFileSync(path.join(cacheDir, 'index.json'), JSON.stringify({
-    v: 2,
-    files: {
-      [transcript]: {
-        id: SESSION_ID, cwd, title: 'Vox', mt: fs.statSync(transcript).mtimeMs,
-        sz: fs.statSync(transcript).size, last: when.toISOString(),
-      },
-    },
-  }));
   const configFile = path.join(dir, 'config.json');
   fs.writeFileSync(configFile, JSON.stringify({ paths: { cacheDir, projectsDir: path.join(dir, 'projects') } }));
   const codexHome = path.join(dir, 'codex-home');

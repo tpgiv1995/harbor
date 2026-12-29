@@ -497,6 +497,38 @@ test('a send that waited out another typist re-checks the pane, and types nothin
   }
 });
 
+// The pin that let a person write to some agent's helper can be taken off while the
+// message waits (2026-12-26, both reviews of the session catalog).
+test('a send that waited is not typed into a session that became read-only meanwhile', async () => {
+  const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
+  composerPane(h);
+  const other = holdLockInAnotherProcess(paneLockName(h, 'pane-1'));
+  const asked = [];
+  let readOnly = false;
+  try {
+    await other.ready;
+    const send = createSessionSend({ ...h.deps, isReadOnly: (...args) => { asked.push(args); return readOnly; } });
+    const pending = send.send({ sessionId: 's-helper', text: 'hello there', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(asked, [], 'not asked before the pane is ours');
+    readOnly = true;
+    other.child.stdin.end();
+    await assert.rejects(pending, (error) => error.code === 'READ_ONLY' && /read-only/.test(error.message));
+    assert.deepEqual([typed(h), asked[0]], [[], [null, 'pane-1']], 'by its pane, whatever the caller named');
+  } finally {
+    other.child.kill();
+  }
+});
+
+test('nor is a session resumed for a message once it is read-only', async () => {
+  const h = makeHarness({ panes: [] });
+  let launched = 0;
+  const send = createSessionSend({ ...h.deps, isReadOnly: () => true, launchActions: { resumeSession: async () => { launched += 1; }, resumeProviderSession: async () => { launched += 1; } }, getSessionMeta: async () => ({ cwd: 'C:\\dev\\thing' }) });
+  await assert.rejects(send.send({ sessionId: 's-helper', text: 'hello', pane: null }), (error) => error.code === 'READ_ONLY');
+  await assert.rejects(send.send({ sessionId: 's-codex', text: 'hello', pane: null, provider: 'codex' }), (error) => error.code === 'READ_ONLY');
+  assert.equal(launched, 0);
+});
+
 // The record of typing a pane has not shown yet is shared by every Harbor
 // process on the store (Sol's review): kept per process, the phone server could
 // not see the desktop's paste still waiting in a stalled Claude, and typed a
@@ -2824,6 +2856,20 @@ test('after a refusal, an empty prompt in a Claude that has been running a while
   assert.deepEqual(typed(h), [message, message, '\r']);
   assert.deepEqual(pane.echoed, [message]);
   assert.ok(pane.reads - readsAfterFirst < 100, `no three-minute wait for typing that is gone (${pane.reads - readsAfterFirst} reads)`);
+});
+
+test('a plan move checks the confirmed session again before typing exit', async () => {
+  const h = makeHarness({ panes: [{ pane_id: 'pane-1', workspace_id: 'ws-1',
+    agent_session: { kind: 'id', value: 's-plan' } }], controlled: 'pane-1' });
+  composerPane(h);
+  let readOnly = false;
+  const send = createSessionSend({ ...h.deps, isReadOnly: id => readOnly && id === 's-plan' });
+  await assert.rejects(send.moveIdleSession({ sessionId: 's-plan', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } },
+    exit => { readOnly = true; return exit(); }), { code: 'READ_ONLY' });
+  assert.deepEqual(typed(h), []);
+  readOnly = false;
+  await send.moveIdleSession({ sessionId: 's-plan', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } }, exit => exit());
+  assert.ok(typed(h).some(keys => keys.includes('/exit')));
 });
 
 test('a plan move never types /exit into the sessions view, and says why', async () => {
@@ -7288,5 +7334,25 @@ test('a long message in a small Codex pane is sent once: a box that fills the pa
     assert.deepEqual(await run((screen) => screen), ['sent', [`\x1b[200~${text}\x1b[201~`, '\r']], name);
     // Room above the box: it could have grown, so the start of the message is missing.
     assert.deepEqual(await run((screen) => above + screen), ['CODEX_BOX_CHANGED', [`\x1b[200~${text}\x1b[201~`]], name);
+  }
+});
+
+// The other writers that can wait for a pane: they went by what was known before the wait.
+test('a menu answer and a mode change that waited are not typed into a session that became read-only', async () => {
+  for (const act of [(send) => send.answerMenu({ pane: { paneId: 'pane-1', workspaceId: 'ws-1' }, action: { type: 'select', index: 1 } }), (send) => send.cyclePermissionMode('pane-1', 'ws-1')]) {
+    const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
+    composerPane(h);
+    const other = holdLockInAnotherProcess(paneLockName(h, 'pane-1'));
+    let readOnly = false;
+    try {
+      await other.ready;
+      const send = createSessionSend({ ...h.deps, isReadOnly: () => readOnly });
+      const pending = act(send);
+      await new Promise((r) => setTimeout(r, 300));
+      readOnly = true;
+      other.child.stdin.end();
+      await assert.rejects(pending, (error) => error.code === 'READ_ONLY');
+      assert.deepEqual(typed(h), []);
+    } finally { other.child.kill(); }
   }
 });

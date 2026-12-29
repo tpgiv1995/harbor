@@ -199,3 +199,69 @@ test('the real daemon serves 80 requests without re-reading an unchanged record,
   assert.equal(after.cols, 101, `a rewritten record is seen at once, got ${JSON.stringify(after)}`);
   assert.equal(after.rows, 31);
 });
+
+test('only stable complete zero records skip reads, with a stamp every time and a one-minute retry', () => {
+  let time = 0, stats = 0, reads = 0;
+  let bytes = '\0'.repeat(7);
+  let stamp = { size: 7n, dev: 1n, ino: 2n, mtimeNs: 3n, birthtimeNs: 4n };
+  let duringRead;
+  const cache = createStateFileCache({ now: () => time, fsImpl: {
+    statSync() { stats++; if (!stamp) throw new Error('gone'); return { ...stamp }; },
+    readFileSync() { reads++; duringRead?.(); return bytes; },
+  } });
+  const read = () => cache.readJson('record');
+  for (let i = 0; i < 100; i++) assert.throws(read, SyntaxError);
+  assert.equal(reads, 1);
+  assert.equal(stats, 101);
+  bytes = '{"a":1}';
+  time = 59999;
+  assert.throws(read, SyntaxError);
+  time++;
+  assert.deepEqual(read(), { a: 1 });
+  assert.equal(reads, 2);
+
+  for (const field of ['mtimeNs', 'ino', 'birthtimeNs', 'dev']) {
+    stamp.mtimeNs++;
+    bytes = '\0'.repeat(7);
+    assert.throws(read, SyntaxError);
+    stamp[field]++;
+    bytes = '{"a":2}';
+    assert.deepEqual(read(), { a: 2 }, field);
+  }
+  stamp.mtimeNs++;
+  bytes = '\0'.repeat(7);
+  assert.throws(read, SyntaxError);
+  const removed = stamp;
+  stamp = null;
+  assert.throws(read, /gone/);
+  stamp = removed;
+  bytes = '{"a":3}';
+  assert.deepEqual(read(), { a: 3 });
+
+  for (const text of ['', '\0', '\0'.repeat(6) + '{', '{"a":  ']) {
+    stamp.mtimeNs++;
+    bytes = text;
+    assert.throws(read, SyntaxError);
+    bytes = '{"a":4}';
+    assert.deepEqual(read(), { a: 4 });
+  }
+  stamp.mtimeNs++;
+  bytes = '\0'.repeat(7);
+  duringRead = () => { stamp.mtimeNs++; };
+  assert.throws(read, SyntaxError);
+  assert.equal(cache.size, 0);
+  duringRead = () => { throw new Error('refused'); };
+  assert.throws(read, /refused/);
+  duringRead = null;
+  bytes = '{"a":5}';
+  assert.deepEqual(read(), { a: 5 });
+});
+
+test('a writer replacing a zero record is visible on the next request', () => {
+  const file = path.join(tempDir('harbor-state-cache-'), 'record.json');
+  fs.writeFileSync(file, Buffer.alloc(9));
+  const cache = createStateFileCache();
+  assert.throws(() => cache.readJson(file), SyntaxError);
+  writeByRename(file, { id: 7 });
+  assert.deepEqual(cache.readJson(file), { id: 7 });
+});

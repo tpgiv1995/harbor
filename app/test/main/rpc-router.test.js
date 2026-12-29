@@ -55,7 +55,7 @@ function registeredMethodChannels() {
     for (const match of source.matchAll(/\bipcMain\.(?:handle|on)\(\s*['"]([^'"]+)['"]/g)) {
       channels.add(match[1]);
     }
-    for (const match of source.matchAll(/\bhandle\(\s*['"]([^'"]+)['"]/g)) channels.add(match[1]);
+    for (const match of source.matchAll(/\bhandle(?:Surely)?\(\s*['"]([^'"]+)['"]/g)) channels.add(match[1]);
     for (const match of source.matchAll(/\bregisterIpcHandler\([^,]+,[^,]+,\s*['"]([^'"]+)['"]/g)) {
       channels.add(match[1]);
     }

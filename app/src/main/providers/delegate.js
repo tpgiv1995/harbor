@@ -632,8 +632,7 @@ function watchExact(file, callback) {
   const directory = path.dirname(file);
   const basename = path.basename(file);
   // A fresh machine has no queues dir yet; watching it would throw ENOENT.
-  // Create it (harmless: claude-delegate owns the same path) and degrade to a
-  // poll if creation is impossible.
+  // The subscription's clock covers a missing or failed watch.
   try {
     fs.mkdirSync(directory, { recursive: true });
     const watcher = watchPath(directory, (_event, filename) => {
@@ -642,9 +641,7 @@ function watchExact(file, callback) {
     watcher.on('error', () => { /* watcher death degrades to no live refresh */ });
     return watcher;
   } catch {
-    const timer = setInterval(callback, 10000);
-    timer.unref?.();
-    return { close: () => clearInterval(timer) };
+    return { close() {} };
   }
 }
 
@@ -655,6 +652,25 @@ function createDelegateProvider(options = {}) {
   const watchFile = options.watchFile || watchExact;
   const debounceMs = options.debounceMs ?? 2000;
   const pollMs = options.pollMs ?? 10000;
+  // One broadcast callback per subscription, even with many open workspaces.
+  const subscriptions = new Map();
+  function subscribe(callback) {
+    let sub = subscriptions.get(callback);
+    if (!sub) {
+      let timer;
+      const flush = () => { clearTimeout(timer); callback(); };
+      const poll = setInterval(flush, pollMs);
+      poll.unref?.();
+      sub = {
+        users: 0,
+        changed() { clearTimeout(timer); timer = setTimeout(flush, debounceMs); },
+        stop() { clearInterval(poll); clearTimeout(timer); subscriptions.delete(callback); },
+      };
+      subscriptions.set(callback, sub);
+    }
+    sub.users++;
+    return sub;
+  }
   const lastGoodQueues = new Map();
 
   return {
@@ -696,18 +712,15 @@ function createDelegateProvider(options = {}) {
     },
 
     watchQueue(workspace, callback, queueId = null) {
-      let timer = null;
-      const changed = () => {
-        clearTimeout(timer);
-        timer = setTimeout(callback, debounceMs);
-      };
+      const sub = subscribe(callback);
+      const { changed } = sub;
       const watchers = [watchFile(queuePathFor(workspace), changed)];
       if (queueId) watchers.push(watchFile(path.join(stateDir, 'events', `${queueId}.jsonl`), changed));
-      const pollTimer = setInterval(changed, pollMs);
-      pollTimer.unref?.();
+      let closed = false;
       return () => {
-        clearTimeout(timer);
-        clearInterval(pollTimer);
+        if (closed) return;
+        closed = true;
+        if (--sub.users === 0) sub.stop();
         for (const watcher of watchers) watcher.close();
       };
     },

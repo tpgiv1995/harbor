@@ -93,7 +93,7 @@ function rowsOf(model) {
   return (model.projects || []).flatMap((project) => project.sessions || []);
 }
 
-async function compose(t) {
+async function compose(t, railClock) {
   const userDataDir = path.join(root, 'user-data');
   const cacheDir = path.join(root, 'cache');
   const configFile = path.join(root, 'config.json');
@@ -154,7 +154,7 @@ async function compose(t) {
   delete env.HARBOR_PROVIDER_METADATA_FILE;
   bridgeCalls.length = 0;
   const composed = await composeServer({
-    userDataDir, configFile, env,
+    userDataDir, configFile, env, railClock,
     allowedTailnetLogins: [], selfOriginHosts: ['127.0.0.1'],
     terminalBridge: { emitter: new EventEmitter(), async start() {}, close() {} },
     // Not under test, and composeServer's close() never closes a real icons
@@ -165,6 +165,8 @@ async function compose(t) {
     tasks: { read: async () => ({}), mutate: async () => ({}), subscribe() {}, close() {} },
   });
   t.after(() => composed.close());
+  // It answers with what was saved at once; this is the first start there is.
+  for (let i = 0; i < 500 && !rowsOf((await composed.router.call('sidebar:get-state', { days: 'all' })).model).some((row) => row.id === OLD_OTHER); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   return { composed, cacheDir, codexMain, codexOther, geminiOther };
 }
 
@@ -239,28 +241,51 @@ test('the phone hands the real bridge every provider option the desktop hands it
     [codexMain, codexOther].sort(),
     'every configured Codex home reaches provider history and the linker',
   );
-  assert.equal(phone.providerMetadataFile, path.join(cacheDir, 'provider-session-metadata.json'),
-    'the durable id-to-cwd sidecar is the desktop\'s file, inside the configured cache dir');
-  assert.equal(phone.providerFactsCacheFile, path.join(cacheDir, 'provider-row-facts.json'),
-    'the provider scan the server waits on before it listens resumes from disk');
+  assert.ok(phone.history.providerHistory, 'the other providers come out of the same catalog');
   assert.equal(phone.delegationScanCacheFile, path.join(cacheDir, 'background-fold-2.json'),
-    'so does the background-task scan');
+    'the background-task scan resumes from disk');
   // The desktop composition root is the reference. Source-level on purpose:
   // main/index.js cannot be required without starting Electron.
   const desktop = await fs.readFile(path.join(__dirname, '..', '..', 'src', 'main', 'index.js'), 'utf8');
   const start = desktop.indexOf('sidebarBridge = createSidebarBridge({');
   assert.ok(start > 0, 'found the desktop bridge call');
   const call = desktop.slice(start, desktop.indexOf('\n  });', start));
-  for (const key of ['profiles', 'providerMetadataFile', 'providerFactsCacheFile', 'delegationScanCacheFile']) {
+  for (const key of ['profiles', 'history', 'delegationScanCacheFile']) {
     assert.match(call, new RegExp(`\\b${key}:`), `the desktop passes ${key}`);
     assert.ok(Object.hasOwn(phone, key), `and so must the phone server`);
   }
+  const server = await fs.readFile(path.join(__dirname, '..', '..', 'src', 'server', 'compose.js'), 'utf8');
+  const providersOf = (text) => text.slice(text.indexOf('providers: {'), text.indexOf('},', text.indexOf('providers: {'))).replace(/\/\/[^\n]*\n/g, '').replace(/harborConfig/g, 'config').replace(/\s+/g, ' ');
+  assert.match(providersOf(desktop), /metadataFile: .*factsFile: /);
+  assert.equal(providersOf(server), providersOf(desktop), 'the durable id-to-cwd sidecar is the same file for both');
 });
 
-test('the persisted scan caches are written where the desktop reads them', async (t) => {
+test('what the phone learned of every home is in its own catalog file, for the next start', async (t) => {
   const { cacheDir } = await compose(t);
-  const facts = JSON.parse(await fs.readFile(path.join(cacheDir, 'provider-row-facts.json'), 'utf8'));
-  const cached = Object.keys(facts.files || {}).map((file) => path.basename(file));
-  assert.ok(cached.some((name) => name.includes(LIVE_OTHER)), 'the second home\'s rollout is in the facts cache');
-  assert.ok(Object.keys(facts.files || {}).some((file) => file.includes(GEM_OTHER)), 'and so is the second Gemini home\'s transcript');
+  const name = (await fs.readdir(cacheDir)).find((entry) => /^catalog-1-[0-9a-f]{8}-phone\.db$/.test(entry));
+  const db = new (require('node:sqlite').DatabaseSync)(path.join(cacheDir, name), { readOnly: true });
+  t.after(() => db.close());
+  const files = db.prepare('SELECT path FROM transcript').all().map((row) => row.path);
+  assert.ok(files.some((file) => file.includes(LIVE_OTHER)), 'the second home\'s rollout');
+  assert.ok(files.some((file) => file.includes(GEM_OTHER)), 'and the second Gemini home\'s transcript');
+});
+test('the first lookup after rest sees a new rollout through the real catalog and bridge', async t => {
+  const timers = new Map();
+  const { composed, codexOther } = await compose(t, {
+    now: Date.now, setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+  });
+  const idle = [...timers].find(([, ms]) => ms === 15000);
+  assert.ok(idle);
+  idle[0]();
+  const id = '01900000-eeee-7000-8000-00000000000e';
+  const reported = new Promise(resolve => bridgeCalls[0].history.on('named', name => { if (name === id) resolve(); }));
+  await writeRollout(codexOther, id, 'new fixture');
+  await reported;
+  const start = performance.now();
+  const answer = await composed.router.call('orchestration:get-session', { id });
+  const elapsed = performance.now() - start;
+  assert.equal(answer.title, 'new fixture');
+  assert.equal(answer.home, 'codex-other');
+  t.diagnostic('first lookup took ' + Math.round(elapsed) + ' ms');
+  assert.ok(elapsed < 1500);
 });

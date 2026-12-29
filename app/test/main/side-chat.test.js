@@ -140,6 +140,7 @@ function window(state) {
   const typed = [];
   let chord = false;
   const { emitter, ...send } = createSessionSend({
+    isReadOnly: (_, paneId) => paneId === 'p' && state.readOnly,
     snapshot: async () => ({ panes: [{ pane_id: 'p', workspace_id: 'w', agent: 'claude', agent_session: { value: 's' } }] }),
     readPane: async () => { if (state.blindAfter && typed.length > 1) return ''; if (state.blanks > 0) { state.blanks -= 1; return ''; } return state.open ? chatScreen({ hint: state.focus ? 'esc to go back · ctrl+x x to close' : 'ctrl+x tab to type here · /btw to hide' }) : plain(); },
     terminalBridge: {
@@ -155,6 +156,15 @@ function window(state) {
   });
   return { send, typed };
 }
+
+test('a pin lost while reading the side chat prevents the keyboard chord', async () => {
+  const state = { open: true, focus: true };
+  const { send, typed } = window(state);
+  const handoff = send.giveBackKeyboard('p');
+  state.readOnly = true;
+  await assert.rejects(handoff, { code: 'READ_ONLY' });
+  assert.deepEqual(typed, []);
+});
 
 test('the keyboard is handed back once, for a Stop and a send at the same moment, and after unreadable frames', async () => {
   const state = { open: true, focus: true, blanks: 2 };

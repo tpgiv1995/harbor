@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createHistoryIndex } = require('../../src/main/providers/history-index.js');
+const { createHomeMap } = require('../../src/main/providers/home-map.js');
 
 const uuid = (n) => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-dddddddddddd`;
 
@@ -21,11 +21,11 @@ test('the incremental home map equals a whole read through appends, partial line
   for (const home of homes) fs.mkdirSync(path.join(home.configHome, 'session-env'), { recursive: true });
   const options = { projectsDir: path.join(tmp, 'projects'), cacheDir: path.join(tmp, 'cache'), profiles: homes, refreshFloorMs: 0, readOnly: true };
   fs.mkdirSync(options.projectsDir, { recursive: true });
-  const incremental = createHistoryIndex(options);
-  const fresh = () => createHistoryIndex(options).buildHomeMap();
+  const incremental = createHomeMap(options);
+  const fresh = () => createHomeMap(options)();
   const history = (home) => path.join(home.configHome, 'history.jsonl');
   const line = (n, extra = '') => `${JSON.stringify({ display: `prompt ${n}${extra}`, sessionId: uuid(n) })}\n`;
-  const check = (label) => assert.deepEqual(incremental.buildHomeMap(), fresh(), label);
+  const check = (label) => assert.deepEqual(incremental(), fresh(), label);
 
   fs.writeFileSync(history(homes[0]), line(1) + line(2));
   fs.writeFileSync(history(homes[1]), line(2) + line(3));
@@ -73,11 +73,11 @@ test('a prompt appended to a large history file costs only its own bytes', (t) =
     readSync: (fd, buffer, offset, length, position) => { const got = fs.readSync(fd, buffer, offset, length, position); readBytes += got; return got; },
   };
   const projectsDir = path.join(tmp, 'projects'); fs.mkdirSync(projectsDir);
-  const index = createHistoryIndex({ projectsDir, cacheDir: path.join(tmp, 'cache'), profiles: [home], refreshFloorMs: 0, readOnly: true, fs: countingFs });
-  index.buildHomeMap();
+  const index = createHomeMap({ projectsDir, cacheDir: path.join(tmp, 'cache'), profiles: [home], refreshFloorMs: 0, readOnly: true, fs: countingFs });
+  index();
   readBytes = 0;
   fs.appendFileSync(file, `${JSON.stringify({ display: 'one more prompt', sessionId: uuid(299) })}\n`);
-  index.buildHomeMap();
+  index();
   assert.ok(readBytes < 2048, `read ${readBytes} bytes after a one-line append to a ${fs.statSync(file).size}-byte history`);
 });
 
@@ -99,15 +99,15 @@ test('a same-size rewrite and a folder that would not list are both read again',
   };
   const projectsDir = path.join(tmp, 'projects'); fs.mkdirSync(projectsDir);
   const options = { projectsDir, cacheDir: path.join(tmp, 'cache'), profiles: [home], refreshFloorMs: 0, readOnly: true };
-  const incremental = createHistoryIndex({ ...options, fs: flakyFs });
-  const fresh = () => createHistoryIndex(options).buildHomeMap();
-  const first = incremental.buildHomeMap();
+  const incremental = createHomeMap({ ...options, fs: flakyFs });
+  const fresh = () => createHomeMap(options)();
+  const first = incremental();
   assert.equal(first[uuid(42)], undefined, 'the folder would not list the first time');
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'and is read again once it lists, with nothing else changed');
+  assert.deepEqual(incremental(), fresh(), 'and is read again once it lists, with nothing else changed');
   const later = new Date(Date.now() + 5000);
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(uuid(1), uuid(7)));
   fs.utimesSync(file, later, later);
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'a same-size rewrite past the first 256 bytes is read again');
+  assert.deepEqual(incremental(), fresh(), 'a same-size rewrite past the first 256 bytes is read again');
 });
 
 // Astra review round 3: a history file swapped in with the same size and mtime,
@@ -137,23 +137,32 @@ test('swapped-in files, huge file ids and a failed open are all read again', (t)
   };
   const projectsDir = path.join(tmp, 'projects'); fs.mkdirSync(projectsDir);
   const options = { projectsDir, cacheDir: path.join(tmp, 'cache'), profiles: [home], refreshFloorMs: 0, readOnly: true };
-  const incremental = createHistoryIndex({ ...options, fs: trickyFs });
-  const fresh = () => createHistoryIndex(options).buildHomeMap();
+  const incremental = createHomeMap({ ...options, fs: trickyFs });
+  const fresh = () => createHomeMap(options)();
 
   fs.writeFileSync(file, line(1, 'x'.repeat(300))); fs.utimesSync(file, when, when);
-  assert.deepEqual(incremental.buildHomeMap(), {}, 'the first open failed');
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'and is retried with nothing else changed');
+  assert.deepEqual(incremental(), {}, 'the first open failed');
+  assert.deepEqual(incremental(), fresh(), 'and is retried with nothing else changed');
 
   const aside = path.join(home.configHome, 'aside.jsonl');
   fs.writeFileSync(aside, line(2, 'x'.repeat(300))); fs.utimesSync(aside, when, when);
   fs.renameSync(aside, file);
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'a file swapped in with the same size and mtime');
+  assert.deepEqual(incremental(), fresh(), 'a file swapped in with the same size and mtime');
 
   fakeIno = 9007199254740992n;
-  incremental.buildHomeMap();
+  incremental();
   fakeIno = 9007199254740993n; // the same Number, a different file
   // Same first 256 bytes (the session id sits past them), grown: only the
   // file identity says it is another file.
   fs.writeFileSync(file, line(3, 'x'.repeat(300)) + line(4));
-  assert.deepEqual(incremental.buildHomeMap(), fresh(), 'file ids that differ only past 2^53');
+  assert.deepEqual(incremental(), fresh(), 'file ids that differ only past 2^53');
+});
+test('a wake can check the home inside the normal floor', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-wake-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const read = createHomeMap({ home, profiles: [{ id: 'oak', configHome: home }], now: () => 1 });
+  assert.equal(read()[uuid(1)], undefined);
+  fs.writeFileSync(path.join(home, 'history.jsonl'), JSON.stringify({ sessionId: uuid(1) }) + '\n');
+  assert.equal(read()[uuid(1)], undefined);
+  assert.equal(read(true)[uuid(1)], 'oak');
 });

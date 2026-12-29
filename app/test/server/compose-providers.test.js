@@ -119,6 +119,15 @@ test('real phone WebSocket lists desktop-claimed prompts, answers them and refus
     ws.send(JSON.stringify({ id, method, payload }));
   });
   assert.equal((await call('ask:list')).length, 3);
+  const checked = [];
+  providers.sidebar.sure = async target => { checked.push(target); return false; };
+  assert.equal((await call('ask:answer', { id: 'permission', choice: 'once' })).ok, false);
+  assert.equal((await call('ask:decline', { id: 'question' })).ok, false);
+  assert.deepEqual(checked, Array(2).fill({ sessionId: 'toy', paneId: 'p' }));
+  providers.sidebar.sure = async () => true;
+  providers.sidebar.isDelegatedPane = id => id === 'p';
+  assert.equal((await call('ask:answer', { id: 'question', answers: {} })).ok, false);
+  providers.sidebar.isDelegatedPane = () => false;
   assert.equal(await fs.readFile(proto.filesFor(dir, 'url', 'elicitation').claim, 'utf8'), claimedBefore, 'phone did not take ownership');
   assert.equal((await call('ask:answer', { id: 'url', action: 'open-url' })).ok, false);
   assert.equal((await call('ask:answer', { id: 'url', action: 'accept' })).ok, true);
@@ -152,6 +161,27 @@ function baseProviders(root, transcriptPath) {
     tasks: { read: async () => ({}), mutate: async () => ({}), subscribe() {}, close() {} },
   };
 }
+
+test('phone menu polling checks the catalog before any dialog sizing or input', async (t) => {
+  const isolated = await fixture(t), providers = baseProviders(isolated.root, null);
+  const target = { sessionId: 's', pane: { paneId: 'p' }, provider: 'codex' };
+  const events = [];
+  let state;
+  Object.assign(providers.sidebar, {
+    sure: async payload => { assert.equal(payload, target); events.push('check'); return state !== 'waiting'; },
+    isDelegated: id => id === 's' && state === 'session',
+    isDelegatedPane: id => id === 'p' && state === 'pane',
+  });
+  const composed = await composeServer({ ...isolated, ...providers,
+    sessionSend: { emitter: new EventEmitter(), getMenu() { events.push('poll'); return 'card'; } },
+    terminalBridge: { emitter: new EventEmitter(), start() {}, close() {} },
+  });
+  t.after(() => composed.close());
+  for (state of ['waiting', 'session', 'pane', 'ready']) {
+    assert.equal(await composed.router.call('session:menu-state', target), state === 'ready' ? 'card' : null);
+  }
+  assert.deepEqual(events, ['check', 'check', 'check', 'check', 'poll']);
+});
 
 test('phone restore publishes provisional upgrades without renaming real-id windows', async (t) => {
   const isolated = await fixture(t), providers = baseProviders(isolated.root, null);
@@ -362,10 +392,12 @@ test('delegated sessions refuse every phone write entry point', async (t) => {
   const isolated = await fixture(t);
   const providers = baseProviders(isolated.root, path.join(isolated.root, 'unused.jsonl'));
   providers.sidebar.isDelegated = (id) => id === 'child';
-  providers.sidebar.isDelegatedPane = (id) => id === 'child-pane';
+  let lostPin = false;
+  providers.sidebar.isDelegatedPane = (id) => id === 'child-pane' || lostPin;
   const unexpected = () => { assert.fail('a delegated write reached the session service'); };
   const composed = await composeServer({ userDataDir: isolated.userDataDir, env: isolated.env, ...providers,
-    sessionSend: { emitter: new EventEmitter(), send: unexpected, answerMenu: unexpected, cyclePermissionMode: unexpected, sendNow: unexpected },
+    sessionSend: { emitter: new EventEmitter(), send: unexpected, answerMenu: unexpected, cyclePermissionMode: unexpected, sendNow: unexpected,
+      async giveBackKeyboard() { lostPin = true; } },
     terminalBridge: { emitter: new EventEmitter(), start: async () => {}, close() {}, sendInput: unexpected },
     launchActions: { resumeSession: unexpected, resumeProviderSession: unexpected }, takeoverHandler: unexpected,
     usage: { getUsage: async () => ({}) }, capabilities: { get: async () => ({}) }, workflowRuns: { runsForSession: async () => [] },
@@ -377,6 +409,7 @@ test('delegated sessions refuse every phone write entry point', async (t) => {
     ['session:send-now', { paneId: 'child-pane' }], ['session:send-now', { sessionId: 'child', paneId: 'other-pane' }],
     ['capabilities:cycle-permission-mode', { paneId: 'child-pane' }], ['resume-session', { id: 'child' }], ['session:takeover', { sessionId: 'child' }],
   ]) assert.match((await composed.router.call(method, payload)).reason, /read-only/, method);
+  assert.match((await composed.router.call('session:interrupt', { paneId: 'p' })).reason, /read-only/);
 });
 
 test('phone can send to a helper resumed as a live TUI while headless helpers remain read-only', async (t) => {

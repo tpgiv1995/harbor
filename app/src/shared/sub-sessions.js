@@ -39,14 +39,18 @@ function interactiveAgentArgv(provider, argv) {
   if (!Array.isArray(argv) || !argv.length) return null;
   const binaryPattern = provider === 'claude' ? /(?:^|[/\\])claude(?:\.exe|\.cmd|\.js)?$|claude-code[/\\]cli\.js$/i
     : provider === 'codex' ? /(?:^|[/\\])codex(?:\.exe|\.cmd|\.js)?$/i
-      : provider === 'gemini' ? /(?:^|[/\\])agy(?:\.exe|\.cmd)?$/i : null;
+      : provider === 'gemini' ? /(?:^|[/\\])agy(?:\.exe|\.cmd)?$/i
+        // On Windows it runs as node.exe with the index.js of one build.
+        : provider === 'cursor' ? /(?:^|[/\\])cursor-agent(?:\.exe|\.cmd|\.ps1)?$|[/\\]cursor-agent[/\\]versions[/\\][^/\\]+[/\\]index\.js$/i : null;
   const binary = binaryPattern ? argv.findIndex((arg) => binaryPattern.test(arg)) : -1;
   if (binary < 0) return null;
   const args = argv.slice(binary + 1);
   if (provider === 'claude') return !args.some((arg) => arg === '-p' || arg === '--print' || arg.startsWith('--print='));
   if (provider === 'codex') return !args.some((arg) => arg === 'exec' || arg === 'e');
-  // agy: -p / --print is a headless run; acp, models and update are not a TUI either.
-  if (provider === 'gemini') return !args.some((arg) => arg === '-p' || arg === '--print' || arg.startsWith('--print=')) && !['acp', 'models', 'update'].includes(args[0]);
+  // agy: -p, --print and its other name --prompt are a headless run; acp, models and update are not a TUI either.
+  const headless = (names) => args.some((arg) => names.some((name) => arg === name || (name.startsWith('--') && arg.startsWith(`${name}=`))));
+  if (provider === 'gemini') return !headless(['-p', '--print', '--prompt']) && !['acp', 'models', 'update'].includes(args[0]);
+  if (provider === 'cursor') return !headless(['-p', '--print']) && !['acp', 'mcp', 'models', 'update', 'login', 'logout', 'status', 'about'].includes(args[0]);
   return null;
 }
 

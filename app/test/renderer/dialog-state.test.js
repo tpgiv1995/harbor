@@ -71,5 +71,5 @@ test('the badge goes amber for a session whose only evidence is a shown prompt',
   // Answered: the card clears, the session is working again, the badge falls back to blue.
   store.set('mahjong', false);
   const after = { ...descriptor, blocked: store.getSnapshot().has('mahjong') };
-  assert.equal(planTaskbarBadge(badgeCounts([after, finished], seen)).kind, 'accent');
+  assert.equal(planTaskbarBadge(badgeCounts([after, finished], seen)).kind, 'finished');
 });

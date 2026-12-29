@@ -62,6 +62,11 @@ function createClientResources({ releasers = {}, logger = console } = {}) {
       const count = keys?.get(key) || 0;
       if (count <= 0) return false;
       if (count === 1) keys.delete(key); else keys.set(key, count - 1);
+      if (!keys.size) {
+        const kinds = byClient.get(clientId);
+        kinds.delete(kind);
+        if (!kinds.size) byClient.delete(clientId);
+      }
       return true;
     },
 

@@ -9,7 +9,7 @@ const { composeServer } = require('../../src/server/compose.js');
 const { createLaunchActions } = require('../../src/main/actions/launch.js');
 const { createSessionSend } = require('../../src/main/session-send.js');
 
-async function harness(t, { status = 'idle', screen, survives = false, shared = true, provider = 'claude' } = {}) {
+async function harness(t, { status = 'idle', screen, survives = false, shared = true, provider = 'claude', owner = 'toy' } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'phone-plan-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const profiles = ['oak', 'maple', 'birch'].map((id, i) => ({ id, label: id, letter: id[0], color: '#437ffe', provider: i === 2 ? 'codex' : 'claude', configHome: path.join(root, id), email: null, isDefault: i !== 1 }));
@@ -27,6 +27,7 @@ async function harness(t, { status = 'idle', screen, survives = false, shared = 
   const bridge = { emitter: new EventEmitter(), start: async () => {}, close() {}, getState: () => ({ controlledPaneId: 'old' }),
     sendInput: (_pane, text) => { events.push(['key', text]); if (text === '\r') exited = !survives; return { ok: true }; } };
   const sessionSend = createSessionSend({ terminalBridge: bridge, readPane: async () => screen ?? `${edge}\n❯ \n${edge}`, sleep: async () => {},
+    snapshot: async () => ({ panes: [{ pane_id: 'old', agent: provider, agent_session: { kind: 'id', value: owner } }] }),
     captureDir: path.join(root, 'captures'), sendLogFile: path.join(root, 'send.jsonl') });
   sessionSend.paneIdSet = async () => new Set(['old']);
   sessionSend.findFreshPane = async args => { events.push(['discover', args.sessionId]); return { paneId: 'fresh', workspaceId: 'w' }; };
@@ -43,6 +44,12 @@ async function harness(t, { status = 'idle', screen, survives = false, shared = 
   const payload = { id: 'toy', detectedHome: 'maple', movePlan: { confirmed: true, fromHome: 'oak', paneId: 'old' } };
   return { events, row, payload, sessionSend, profiles, root, call: p => server.router.call('resume-session', p || payload), server };
 }
+
+test('a phone plan change sends no exit to a pane that has changed sessions', async t => {
+  const h = await harness(t, { owner: 'other' });
+  await assert.rejects(h.call(), { code: 'TARGET_CHANGED' });
+  assert.deepEqual(h.events, []);
+});
 
 test('phone plan change exits cleanly then resumes the SAME id with chosen --home and proven --live-ok', async t => {
   const h = await harness(t); const result = await h.call();

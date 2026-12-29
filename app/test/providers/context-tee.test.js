@@ -46,9 +46,11 @@ test('a session on the new build shows how full the window is and keeps the wind
   await provider.open('s1');
   const header = updates.at(-1).header;
   assert.equal(header.contextPct, 30);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const learned = JSON.parse(await fsp.readFile(path.join(contextCacheDir, 's1.learned.json'), 'utf8'));
-  assert.equal(learned.window_tokens, 1_000_000);
+  let learned = null; // written after the update is out, so it is waited for
+  for (const until = Date.now() + 10_000; !learned && Date.now() < until;) {
+    try { learned = JSON.parse(await fsp.readFile(path.join(contextCacheDir, 's1.learned.json'), 'utf8')); } catch { await new Promise((resolve) => setTimeout(resolve, 20)); }
+  }
+  assert.equal(learned?.window_tokens, 1_000_000);
 });
 
 // A status line script that writes the window but not the token count (every one written before

@@ -32,21 +32,39 @@
 // tick. A missing file still throws (stat fails), exactly as the uncached read
 // did. Every call parses afresh, so callers keep getting objects of their own
 // to mutate. Text that does not parse is never kept.
-function createStateFileCache({ fsImpl = require('node:fs') } = {}) {
-  const entries = new Map(); // file -> { stamp, text }
+function createStateFileCache({ fsImpl = require('node:fs'), now = () => performance.now() } = {}) {
+  const entries = new Map(); // file -> { stamp, text } or { stamp, retryAt, message }
 
   function stampOf(stat) {
-    return `${stat.mtimeNs ?? stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    return [stat.mtimeNs ?? stat.mtimeMs, stat.size, stat.dev, stat.ino, stat.birthtimeNs, stat.ctimeNs].join(':');
   }
 
   function readJson(file) {
-    const stamp = stampOf(fsImpl.statSync(file, { bigint: true }));
+    let before;
+    try { before = fsImpl.statSync(file, { bigint: true }); }
+    catch (error) { entries.delete(file); throw error; }
+    const stamp = stampOf(before);
     const cached = entries.get(file);
-    if (cached && cached.stamp === stamp) return JSON.parse(cached.text);
+    if (cached?.stamp === stamp) {
+      if (cached.text !== undefined) return JSON.parse(cached.text);
+      if (now() < cached.retryAt) throw new SyntaxError(cached.message);
+    }
+    entries.delete(file);
     const text = fsImpl.readFileSync(file, 'utf8');
     let value;
     try { value = JSON.parse(text); }
-    catch (error) { entries.delete(file); throw error; }
+    catch (error) {
+      // Only a complete run of NUL bytes, unchanged across the read. A short
+      // read or a racing writer must be tried again on the very next request.
+      if (text.length && text.length === Number(before.size) && !/[^\0]/.test(text)) {
+        try {
+          if (stampOf(fsImpl.statSync(file, { bigint: true })) === stamp) {
+            entries.set(file, { stamp, retryAt: now() + 60_000, message: error.message });
+          }
+        } catch { /* keep the original parse failure, retry immediately */ }
+      }
+      throw error;
+    }
     entries.set(file, { stamp, text });
     return value;
   }

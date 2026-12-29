@@ -129,7 +129,8 @@ const FOLD_FORMAT = (() => {
   for (const file of [__filename, require.resolve('./background-tasks.js')]) {
     try { hash.update(fs.readFileSync(file)); } catch { hash.update(file); }
   }
-  return hash.digest('hex').slice(0, 16);
+  const digest = hash.digest('hex').slice(0, 16);
+  return require('./delegation-fold-formats.js')[digest] || digest;
 })();
 // These releases used the identical Claude fold; only worker IPC changed.
 // Include LF/CRLF checkout combinations. Retire these aliases if fold rules change.
@@ -312,9 +313,9 @@ let loadedCacheFile = null;
 // spawned subagents/guardians of its own. It is never a parent when it is
 // itself somebody's child (lineage or a dispatch link), which keeps one family
 // from being drawn twice.
-function codexBackground(row, dispatchFor) {
+function codexBackground(row, commands) {
   const signal = row.signal || {};
-  return { tasks: (signal.commands || []).filter((task) => dispatchFor(task, row.cwd)),
+  return { tasks: (signal.commands || []).filter((task) => commands(task, row.cwd).length),
     working: Boolean(signal.working), awaitingFinal: false,
     lastInTurnMs: signal.working ? signal.lastSignalMs || 0 : 0, lastSignalMs: signal.lastSignalMs || 0 };
 }
@@ -362,7 +363,9 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions) {
   // The window limits discovery, never evidence for an established link.
   // Resolve against metadata first, then include every linked descendant,
   // even when rows arrive in child-before-parent order or the root is absent.
-  const { linkDispatches, buildDelegationGroups, dispatchFor } = require('./delegations.js');
+  const { linkDispatches, buildDelegationGroups, createDispatchPass } = require('./delegations.js');
+  const pass = createDispatchPass(providers);
+  const link = parents => linkDispatches(parents, providers, pass);
   const children = new Map();
   for (const row of providers) {
     const parentId = row.lineage?.parentThreadId || row.delegatedBy;
@@ -373,16 +376,16 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions) {
   const spawners = new Set(providers.map((row) => row.lineage?.parentThreadId).filter(Boolean));
   const codexParentsExcept = (claimed) => providers.filter((row) => scanned.has(row.id)
     && !row.lineage?.parentThreadId && !row.delegatedBy && !claimed[row.id] && row.lineage?.kind !== 'guardian')
-    .map((row) => ({ ...row, isLive: live.has(row.id), ownerEvidence: { lastWriteMs: row.lastWriteMs || 0 }, background: codexBackground(row, dispatchFor) }))
+    .map((row) => ({ ...row, isLive: live.has(row.id), ownerEvidence: { lastWriteMs: row.lastWriteMs || 0 }, background: codexBackground(row, pass.commands) }))
     .filter((row) => row.background.tasks.length || spawners.has(row.id));
   // A Codex session a Claude parent dispatched is that parent's child, never
   // a parent of its own; and one a Codex parent dispatched is the same.
-  let codexParents = codexParentsExcept(linkDispatches(claudeParents, providers).delegatedBy);
-  let links = linkDispatches([...claudeParents, ...codexParents], providers);
+  let codexParents = codexParentsExcept(link(claudeParents).delegatedBy);
+  let links = link([...claudeParents, ...codexParents]);
   const stillParents = codexParents.filter((row) => !links.delegatedBy[row.id]);
   if (stillParents.length !== codexParents.length) {
     codexParents = stillParents;
-    links = linkDispatches([...claudeParents, ...codexParents], providers);
+    links = link([...claudeParents, ...codexParents]);
   }
   const parents = [...claudeParents, ...codexParents];
   const linked = new Set([...parents.map(p => p.id), ...Object.keys(links.delegatedBy)]);

@@ -1,5 +1,7 @@
 import { subSessionReadOnly } from '../../../src/shared/sub-sessions.js';
 import { runStateCue } from '../../../src/shared/session-run-state.cjs';
+import { quietSince, railStatus } from '../../../src/renderer/sidebar/rail-status.cjs';
+import { pulse } from '../../../src/renderer/pulse.js';
 import { planName } from '../../../src/shared/plan-options.cjs';
 import React, {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -134,11 +136,7 @@ function SessionHeaderButton({ session, header, facts, iconUrl, onOpenBrowse }) 
   const project = session?.project && session.project !== '~' ? session.project : 'home';
   const title = session ? (session.childTitle || session.title || 'Untitled session') : 'Choose a session';
   const cue = runStateCue(session, null, header);
-  const state = cue?.kind === 'background' ? 'background' : cue?.kind === 'blocked'
-    ? 'blocked'
-    : cue?.kind === 'running'
-      ? 'working'
-      : session?.isLive ? 'live' : 'idle';
+  const light = railStatus({ runState: cue, dormant: session?.dormant, sinceMs: Math.max(quietSince(session) || 0, header?.lastWriteMs || 0) });
   return (
     <button type="button" className={`hdr-session${session ? '' : ' is-empty'}`} onClick={onOpenBrowse} aria-label={session ? `Switch session (now: ${title})` : 'Switch session'}>
       {session ? <ProjectIcon label={session.project} url={iconUrl} /> : null}
@@ -149,7 +147,7 @@ function SessionHeaderButton({ session, header, facts, iconUrl, onOpenBrowse }) 
         </span>
         <span className="hdr-title">{title}</span>
       </span>
-      <span className={`hdr-state hdr-state-${state}`} title={cue?.tooltip || cue?.label} aria-label={cue?.ariaLabel} />
+      <span ref={light.kind === 'running' ? pulse : undefined} className={`hdr-state hdr-state-${light.kind}`} title={cue?.tooltip || light.label} aria-label={light.label} />
       <svg className="hdr-chev" viewBox="0 0.25 16 16" aria-hidden="true" focusable="false">
         <path d="M4.5 6.5 8 10l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
       </svg>

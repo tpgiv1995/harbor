@@ -110,6 +110,67 @@ function plan(result, kind = 'codex', label) {
   return result.plans.find((row) => row.provider === kind && (!label || row.label === label));
 }
 
+function yesterdayLog(t) {
+  const f = fixture(t);
+  f.codex();
+  const old = new Date(NOW - 86_400_000);
+  const pad = n => String(n).padStart(2, '0');
+  const relative = path.join('.codex', 'sessions', String(old.getFullYear()), pad(old.getMonth() + 1),
+    pad(old.getDate()), 'rollout-open.jsonl');
+  const file = path.join(f.root, relative);
+  const line = (pct, age) => JSON.stringify({
+    type: 'event_msg', timestamp: new Date(NOW - age).toISOString(),
+    payload: { type: 'token_count', rate_limits: { limit_id: 'codex',
+      primary: { used_percent: pct, window_minutes: 300, resets_at: NOW / 1000 + 30 } } },
+  }) + '\n';
+  f.put(relative, line(21, 5000));
+  fs.utimesSync(file, old, old);
+  f.dispatch(url => response(url === USAGE ? endpointBody(87) : { available_count: 0 }));
+  let opens = 0;
+  const provider = f.provider({ io: { ...fs.promises, open(name, ...args) {
+    if (name === file) opens++;
+    return fs.promises.open(name, ...args);
+  } } });
+  return { ...f, file, old, line, opens: () => opens, read: async () => (await provider.getCodexPlans())[0] };
+}
+
+test('a fresh line in yesterday’s log with a day-old write time needs only reset credits', async t => {
+  const f = yesterdayLog(t);
+  const row = await f.read();
+  assert.deepEqual(f.calls.map(call => call.url), [RESETS]);
+  assert.equal(row.source, 'rollout');
+  assert.equal(row.windows[0].usedPct, 21);
+  assert.equal(row.stale, false);
+});
+
+test('growth alone refreshes the figure while the day-old write time stands still', async t => {
+  const f = yesterdayLog(t);
+  const before = fs.statSync(f.file);
+  const first = await f.read();
+  fs.appendFileSync(f.file, f.line(56, 1000));
+  fs.utimesSync(f.file, f.old, f.old);
+  const after = fs.statSync(f.file);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal(after.ino, before.ino);
+  assert.ok(after.size > before.size);
+  const second = await f.read();
+  assert.deepEqual([first.windows[0].usedPct, second.windows[0].usedPct], [21, 56]);
+  assert.equal((await f.read()).windows[0].usedPct, 56);
+  assert.equal(f.opens(), 2);
+  assert.deepEqual(f.calls.map(call => call.url), [RESETS]);
+});
+
+test('an unchanged tail is opened once while its reset still expires', async t => {
+  const f = yesterdayLog(t);
+  fs.utimesSync(f.file, new Date(NOW), new Date(NOW));
+  assert.equal((await f.read()).windows[0].usedPct, 21);
+  f.advance(31000);
+  const next = await f.read();
+  assert.equal(next.windows[0].usedPct, 0);
+  assert.equal(next.windows[0].rolled, true);
+  assert.equal(f.opens(), 1);
+});
+
 test('plan-usage-network replaces stale or missing Codex samples through fixed read routes', async (t) => {
   for (const hasLocal of [true, false]) {
     await t.test(hasLocal ? 'stale sample' : 'missing sample', async (subtest) => {
@@ -682,4 +743,39 @@ test('plan-usage-network names a Cursor sign-in that a newer build moved into th
   assert.match(row.reason, /secret store/);
   assert.match(row.reason, /AGENT_CLI_CREDENTIAL_STORE=file/);
   assert.equal(f.calls.length, 0, 'no endpoint is asked about a sign-in Harbor cannot read');
+});
+
+test('a successful endpoint avoids old logs, a failed endpoint recovers their sample once', async t => {
+  const f = fixture(t);
+  f.codex();
+  f.local('.codex', 800000, 65);
+  const file = path.join(f.root, '.codex/sessions/2026/10/01/rollout-synthetic.jsonl');
+  const old = path.join(f.root, '.codex/sessions/2025/04/01/rollout-old.jsonl');
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.renameSync(file, old);
+  const at = new Date(NOW - 800000);
+  fs.utimesSync(old, at, at);
+  const events = [];
+  const provider = f.provider({ io: { ...fs.promises, stat(name, ...args) {
+    if (name === old) events.push('walk');
+    return fs.promises.stat(name, ...args);
+  } } });
+  let up = true;
+  f.dispatch(url => {
+    if (url === RESETS) return response({ available_count: 0 });
+    events.push('endpoint');
+    return up ? response(endpointBody(71)) : { ok: false, status: 503 };
+  });
+  const read = async () => (await provider.getCodexPlans())[0];
+  assert.equal((await read()).source, 'endpoint');
+  assert.deepEqual(events, ['endpoint']);
+  up = false;
+  f.advance(61000);
+  const stale = await read();
+  assert.equal(stale.windows[0].usedPct, 65);
+  assert.equal(stale.stale, true);
+  assert.match(stale.reason, /503/);
+  f.advance(61000);
+  assert.deepEqual(await read(), stale);
+  assert.deepEqual(events, ['endpoint', 'endpoint', 'walk', 'endpoint']);
 });

@@ -19,7 +19,7 @@ const { SessionStreamSupervisor } = require('../../src/main/session-daemon/strea
 const CTRL_END = '\x1b[1;5F';
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function harness(panes, { relayOk = true } = {}) {
+function harness(panes, { relayOk = true, sidebar } = {}) {
   const log = [];
   const subscription = Object.assign(new EventEmitter(), { close() {} });
   const snapshot = {
@@ -49,6 +49,7 @@ function harness(panes, { relayOk = true } = {}) {
   supervisor.resize = () => {};
   supervisor.ensureDialogSize = async () => ({ ok: true });
   const bridge = createTerminalBridge({
+    sidebar,
     createControlClient: () => new FakeDaemon(),
     createStreamSupervisor: () => supervisor,
     env: { ...process.env, HARBOR_SESSION_BACKEND: 'sessiond' },
@@ -59,6 +60,26 @@ function harness(panes, { relayOk = true } = {}) {
 }
 
 const keysTo = (log, paneId) => log.filter(([kind, id]) => kind === 'input' && id === paneId).map(([, , text]) => text);
+
+test('view changes never send the scroll key to an uncertain or read-only pane', async t => {
+  let state = 'waiting';
+  const checked = [];
+  const { bridge, log } = harness([{ pane_id: 'p', agent: 'claude' }], { sidebar: {
+    sure: async ({ paneId }) => { checked.push(paneId); return state !== 'waiting'; },
+    isDelegatedPane: () => state === 'helper',
+  } });
+  t.after(() => bridge.close());
+  await bridge.start();
+  await bridge.setVisiblePanes([{ paneId: 'p' }]);
+  state = 'helper';
+  await bridge.setVisiblePanes([]);
+  await tick();
+  assert.deepEqual(keysTo(log, 'p'), []);
+  state = 'ready';
+  await bridge.setVisiblePanes([{ paneId: 'p' }]);
+  assert.deepEqual(keysTo(log, 'p'), [CTRL_END]);
+  assert.deepEqual(checked, ['p', 'p', 'p']);
+});
 
 test('opening a claude pane\'s >_ view sends ctrl+End once the relay is up, before the backfill paints', async () => {
   const { bridge, log } = harness([{ pane_id: 'c1', agent: 'claude' }]);

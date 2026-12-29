@@ -77,20 +77,16 @@ function oneLine(text, max = TITLE_MAX) {
 }
 
 // The persisted facts are only as good as the code that read them, so their
-// format IS that code: a hash of every module extractRowFacts runs. Known
-// compatible releases migrate their changed fields after the window opens;
-// other reader fingerprints refresh bounded heads in the background. A foreign
-// envelope that is not a reader fingerprint is never trusted.
+// format IS that code: a hash of every module extractRowFacts runs. What another
+// release read is shown, and read again in the background, a few heads at a time.
 const FACTS_FORMAT = (() => {
   const hash = require('node:crypto').createHash('sha1');
   for (const file of [__filename, './transcript.js', './session-title.cjs', './rollout-reader.js', './provider-session-link.js', './gemini-store.js', '../../shared/claude-turn-state.cjs']) {
     try { hash.update(fs.readFileSync(file === __filename ? file : require.resolve(file))); } catch { hash.update(file); }
   }
-  return hash.digest('hex').slice(0, 16);
+  const digest = hash.digest('hex').slice(0, 16);
+  return require('./provider-fact-formats.js')[digest] || digest;
 })();
-// These releases differ only in Codex lineage classification. Keep their
-// prompt facts at boot and upgrade the metadata in bounded background batches.
-const COMPATIBLE_FACTS = new Set(['e823c78fa0869b94', 'f3de39fcfce83c81', 'a7655fd77549f45b', '574fa962fc2a884d']);
 // A first prompt can be a whole pasted document, and every reader of it goes
 // through oneLine with a max of at most 400, so the stored copy is collapsed
 // and clipped well past that: oneLine(stored, max) === oneLine(original, max)
@@ -174,70 +170,33 @@ function createProviderHistory(options = {}) {
   });
   const debounceMs = options.debounceMs ?? 5000;
 
-  // WHAT A HEAD READ LEARNED SURVIVES A RESTART (2026-10-09). The row cache
-  // below lives in memory, so every launch re-read the head of every codex and
-  // cursor log (3,415 files: 12.5s measured) before Harbor could show its
-  // window, and the window waits on this scan. Only what extractRowFacts READ
-  // is persisted, keyed by the file's size and mtime; the row is rebuilt from
-  // those facts every time, so project labels and keeper metadata stay live.
-  // Opt-in by path (the app passes one; tests and the phone server do not).
-  // Bump FACTS_FORMAT whenever extractRowFacts changes what it returns.
-  const factsCacheFile = options.factsCacheFile || null;
-  let storedFacts = null; // file path -> { size, mtimeMs, facts }
-  let storedFactsDirty = false;
+  // WHAT A HEAD READ LEARNED SURVIVES A RESTART (2026-10-09), in the session catalog
+  // (catalog-store.js). Every launch re-read the head of every codex and cursor log
+  // (3,415 files: 12.5s measured). `saved.rows()` gives what is known once, before one
+  // file is asked, and `saved.save({ put, gone })` takes what a listing learned. Only what
+  // extractRowFacts READ is kept; the row is built from it, so labels and links stay live.
+  const saved = options.saved || null;
+  const kept = new Set(); // the files it holds
+  let learned = [];
+  // Rows an older reader made, and files that would not be read: what kind of session it is
+  // may not be known yet, and nothing is written to one until it is.
   const pendingMigration = new Map();
-  let migrationTimer = null; let migrationClosed = false;
-  const loadStoredFacts = () => {
-    if (storedFacts || !factsCacheFile) return storedFacts;
-    storedFacts = {};
-    try {
-      const parsed = JSON.parse(fs.readFileSync(factsCacheFile, 'utf8'));
-      if (/^[a-f0-9]{16}$/.test(parsed?.format) && parsed.files && typeof parsed.files === 'object') {
-        storedFacts = parsed.files;
-        for (const entry of Object.values(storedFacts)) entry.format ||= parsed.format;
-      }
-    } catch { /* first launch, or an unreadable cache: the scan rebuilds it */ }
-    return storedFacts;
+  const unsavedFacts = new Map(); // read, but not in the database as it is now
+  const heldBack = new Map(); // would not be read just now: file -> [its list, entry]
+  const silent = new Set(); // files that did not answer when they were last asked
+  let migrationTimer = null; let migrationClosed = false; let heldTries = 0;
+  const learn = (file, entry, stat, facts) => {
+    if (saved) learned.push({ provider: entry.provider, id: entry.id, path: file, size: stat.size, mtimeMs: stat.mtimeMs, facts: storableFacts(facts), format: FACTS_FORMAT });
   };
-  // NOT REWRITTEN ON EVERY REFRESH (2026-11-06). Any live codex session grows
-  // its log, which changes its stored facts, so every rail refresh restringified
-  // and rewrote the whole 4 MB file, in the app and again in the phone server
-  // (about 34 MB a minute of allocations in the phone server alone). The file
-  // only spares a cold start its head reads, so it is written at most once per
-  // factsSaveIntervalMs (the newest facts, on a trailing timer, and on close).
-  const factsSaveIntervalMs = Math.max(0, Number(options.factsSaveIntervalMs ?? 15 * 60_000) || 0);
-  let lastFactsSaveAt = -Infinity;
-  let factsSaveTimer = null;
-  const saveStoredFacts = async (seen) => {
-    if (!storedFacts) return;
-    for (const file of Object.keys(storedFacts)) {
-      if (!seen.has(file)) { delete storedFacts[file]; storedFactsDirty = true; }
-    }
-    if (!storedFactsDirty) return;
-    const wait = lastFactsSaveAt + factsSaveIntervalMs - Date.now();
-    if (wait > 0) {
-      if (!factsSaveTimer) {
-        factsSaveTimer = setTimeout(() => { factsSaveTimer = null; writeStoredFacts().catch(() => {}); }, wait);
-        factsSaveTimer.unref?.();
-      }
-      return;
-    }
-    await writeStoredFacts();
-  };
-  // One write at a time, in the order asked, so an older one can never land last. Answers
-  // when it is on the disk or has failed; a failed one stays due.
-  let factsWriting = Promise.resolve();
-  const writeStoredFacts = () => {
-    factsWriting = factsWriting.then(async () => {
-      if (!storedFacts || !storedFactsDirty) return;
-      storedFactsDirty = false;
-      lastFactsSaveAt = Date.now();
-      try {
-        await fsp.mkdir(path.dirname(factsCacheFile), { recursive: true });
-        await replace(factsCacheFile, JSON.stringify({ format: FACTS_FORMAT, files: storedFacts }));
-      } catch { storedFactsDirty = true; }
-    });
-    return factsWriting;
+  const saveLearned = () => {
+    if (!saved) return;
+    const gone = [...kept].filter((file) => !known.has(file));
+    if (!learned.length && !gone.length) return;
+    for (const { path: file } of learned) kept.add(file);
+    for (const file of gone) kept.delete(file);
+    const put = learned;
+    learned = [];
+    saved.save({ put, gone });
   };
 
   const emitter = new EventEmitter();
@@ -258,13 +217,19 @@ function createProviderHistory(options = {}) {
   // The watchers already say which file changed, so a refresh after the first
   // full walk re-checks only those files and rebuilds the rest from memory.
   // A full walk still runs on the first listing, when a watcher reports no
-  // filename or a folder-level change it cannot map to one log, after a
+  // filename, when a reported folder cannot be reconciled, after a
   // watcher error, and always when a configured root that is there could not be
   // watched. A root that is NOT there is no failed watch: counted as one, a
   // machine without cursor walked every log on every refresh. It is watched
   // for, and walked by itself when it arrives.
   const known = new Map(); // file path -> { provider, id, profileId, configHome, projectHint, rank, archived }
   const dirty = new Set();
+  const changedDirs = new Map(); // path -> levels to a day, or -1 for Cursor
+  const dirStamps = new Map();
+  const rootWatches = new Map();
+  const waiting = new Set(); // files that would not answer, until their time comes (filesOwed)
+  // A log the watch named. One nobody knows yet is told at once, before it is listed.
+  const reportFile = (file) => { dirty.add(file); if (!known.has(file)) { const id = entryForPath(file)?.id; if (id) emitter.emit('named', id); } };
   const arrived = new Set(); // ranks of roots that appeared since the last listing
   let fullScanNeeded = true;
   let rootsUnwatched = 0;
@@ -273,7 +238,16 @@ function createProviderHistory(options = {}) {
   // Told debounceMs after the last event, and maxWaitMs after the first at the
   // latest: one Codex session streaming all day otherwise kept every other
   // session's news from ever reaching the rail.
+  let holding = false;
   const scheduleChanged = () => {
+    if (holding) {
+      if (dirty.size + changedDirs.size > (options.heldLimit ?? 8192)) {
+        fullScanNeeded = true;
+        dirty.clear();
+        changedDirs.clear();
+      }
+      return;
+    }
     const at = Date.now();
     changedSinceMs ??= at;
     clearTimeout(changedTimer);
@@ -288,7 +262,9 @@ function createProviderHistory(options = {}) {
   // first listing after it stands walks, because what happened in between was told to nobody.
   let rearmTimer = null;
   const unarmed = () => rootsUnwatched > 0
-    || codexRoots.some((item) => !homesWatched.has(homeOf(item)) && !missing(homeOf(item)));
+    || codexRoots.some((item) => !homesWatched.has(homeOf(item)) && !missing(homeOf(item)))
+    || codexRoots.some((item) => !codexWatched.has(archiveOf(item)) && !missing(archiveOf(item)))
+    || geminiStores.some(({ root }, at) => !geminiWatched[at] && !missing(root));
   const rearm = () => {
     if (rearmTimer || !watchersStarted) return;
     rearmTimer = setTimeout(() => {
@@ -297,6 +273,12 @@ function createProviderHistory(options = {}) {
       armWatchers();
       armGeminiWatchers();
       if (watchers.length > before) { fullScanNeeded = true; scheduleChanged(); }
+      // One that will not be watched says nothing, so it is walked instead, by itself.
+      codexRoots.forEach((item, rank) => {
+        if ([rootInfo(item).root, archiveOf(item)].some((dir) => !codexWatched.has(dir) && !missing(dir))) { arrived.add(rank); scheduleChanged(); }
+      });
+      if (!cursorWatched && !missing(cursorRoot)) { arrived.add(codexRoots.length); scheduleChanged(); }
+      geminiStores.forEach(({ root }, at) => { if (!geminiWatched[at] && !missing(root)) { arrived.add(geminiRankBase + at); scheduleChanged(); } });
       if (unarmed()) rearm();
     }, options.rearmMs ?? 30_000);
     rearmTimer.unref?.();
@@ -306,18 +288,21 @@ function createProviderHistory(options = {}) {
     try {
       const watcher = watchFactory(dir, { recursive }, (eventType, filename) => {
         // An event the listener says changes nothing listed wakes nobody.
-        if (onEvent?.(filename) !== false) scheduleChanged();
+        if (onEvent?.(filename, eventType) !== false) scheduleChanged();
       });
-      watcher.on?.('error', () => {
+      const retire = () => {
         const at = watchers.indexOf(watcher);
         if (at < 0) return;
         watchers.splice(at, 1);
         try { watcher.close(); } catch { /* already closed */ }
+        rootWatches.delete(dir);
         forget();
         countRoots();
         fullScanNeeded = true;
         rearm();
-      });
+      };
+      rootWatches.set(dir, retire);
+      watcher.on?.('error', retire);
       watchers.push(watcher);
       return true;
     } catch { return false; /* provider not installed on this machine */ }
@@ -325,37 +310,51 @@ function createProviderHistory(options = {}) {
 
   const relParts = (filename) => String(filename).split(/[\\/]+/).filter(Boolean);
   const noteCodexEvent = (root) => (filename) => {
-    if (filename == null) { fullScanNeeded = true; return; }
+    if (!filename) { fullScanNeeded = true; return; }
     const parts = relParts(filename);
-    if (parts.length === 4 && CODEX_ID_RE.test(parts[3])) { dirty.add(path.join(root, ...parts)); return; }
-    // A year, month or day folder appearing or going away: rare, walk again.
-    if (parts.length && parts.length < 4 && !/\.[^\\/]+$/.test(parts[parts.length - 1])) fullScanNeeded = true;
+    if (parts.includes('..')) { fullScanNeeded = true; return; }
+    if (parts.length === 4 && CODEX_ID_RE.test(parts[3])) { reportFile(path.join(root, ...parts)); return; }
+    if (!parts.length) fullScanNeeded = true;
+    else if (parts.length < 4 && !parts.some(name => name.includes('.'))) {
+      changedDirs.set(path.join(root, ...parts), 3 - parts.length);
+      emitter.emit('folder');
+    }
   };
   const noteArchiveEvent = (dir) => (filename) => {
     if (filename == null) { fullScanNeeded = true; return; }
     const parts = relParts(filename);
     if (parts.length !== 1 || !CODEX_ID_RE.test(parts[0])) return false;
-    dirty.add(path.join(dir, parts[0]));
+    reportFile(path.join(dir, parts[0]));
   };
   // A Codex home holds databases Codex writes every minute or two. Three names
   // in it matter here: the index a rename goes to (re-read through titlesFor's
   // size and mtime check), and the two session folders when they first appear.
-  const noteHomeEvent = (filename) => {
-    if (filename == null) return;
+  const noteHomeEvent = (home) => (filename, type) => {
+    if (!filename) { fullScanNeeded = true; return; }
     const [name] = relParts(filename);
-    if (name === 'sessions' || name === 'archived_sessions') armCodexWatchers();
-    else if (name !== 'session_index.jsonl') return false;
+    if (name === 'sessions' || name === 'archived_sessions') {
+      // A watch can stay attached to a directory renamed out of the way.
+      if (type === 'rename') rootWatches.get(path.join(home, name))?.();
+      armCodexWatchers();
+    } else if (name !== 'session_index.jsonl') return false;
   };
   const noteCursorEvent = (filename) => {
-    if (filename == null) { fullScanNeeded = true; return; }
+    if (!filename) { fullScanNeeded = true; return; }
     const parts = relParts(filename);
+    if (parts.includes('..')) { fullScanNeeded = true; return; }
     if (parts.length === 4 && parts[1] === 'agent-transcripts' && UUID_RE.test(parts[2]) && parts[3] === `${parts[2]}.jsonl`) {
-      dirty.add(path.join(cursorRoot, ...parts));
+      reportFile(path.join(cursorRoot, ...parts));
       return;
     }
     // A project folder, or one chat's folder, appearing or going away. Worker
     // logs and terminals inside a project (the churn) change nothing listed.
-    if (parts.length === 1 || (parts.length === 3 && parts[1] === 'agent-transcripts')) fullScanNeeded = true;
+    if (!parts.length) fullScanNeeded = true;
+    else if (parts.length === 1 || (parts.length === 2 && parts[1] === 'agent-transcripts')) {
+      changedDirs.set(path.join(cursorRoot, parts[0], 'agent-transcripts'), -1);
+      emitter.emit('folder');
+    } else if (parts.length === 3 && parts[1] === 'agent-transcripts' && UUID_RE.test(parts[2])) {
+      reportFile(path.join(cursorRoot, ...parts, parts[2] + '.jsonl'));
+    }
   };
 
   // A Gemini store's watcher names files under brain/<id>/.system_generated/logs/.
@@ -367,12 +366,12 @@ function createProviderHistory(options = {}) {
     const parts = relParts(filename);
     if (parts[0] !== 'brain' || !UUID_RE.test(parts[1] || '')) return;
     if (parts.length === 5 && parts[2] === '.system_generated' && parts[3] === 'logs' && parts[4] === 'transcript_full.jsonl') {
-      dirty.add(path.join(store.root, ...parts));
+      reportFile(path.join(store.root, ...parts));
     } else if (parts.length <= 4 && !/\.[^\\/]+$/.test(parts[parts.length - 1])) {
       // A conversation folder (or its .system_generated) appearing: its
       // transcript may not exist yet, and a stat that finds nothing lists nothing.
-      dirty.add(geminiTranscriptPath(store.root, parts[1]));
-    }
+      reportFile(geminiTranscriptPath(store.root, parts[1]));
+    } else return false;
   };
 
   // Codex's native title index is re-read only when it changes.
@@ -381,7 +380,9 @@ function createProviderHistory(options = {}) {
     const stat = await fsp.stat(path.join(home, 'session_index.jsonl')).catch(() => null);
     const hit = titlesByHome.get(home);
     if (stat && hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit.titles;
-    const titles = await readCodexTitles(home);
+    let titles;
+    // Held for a moment: the names known before stay, and the next listing asks again.
+    try { titles = await readCodexTitles(home); } catch { sideRefused = true; return hit?.titles || new Map(); }
     if (stat) titlesByHome.set(home, { size: stat.size, mtimeMs: stat.mtimeMs, titles });
     else titlesByHome.delete(home);
     return titles;
@@ -408,7 +409,7 @@ function createProviderHistory(options = {}) {
         const stat = await fsp.stat(metadataFile).catch((error) => { if (error?.code === 'ENOENT') return null; throw error; });
         const stamp = stat ? `${stat.size}:${stat.mtimeMs}:${stat.ino}` : '-';
         if (stamp !== metadataStamp) { durableMetadata = await readMetadata(); metadataStamp = stamp; }
-      } catch { metadataStamp = null; /* held for a moment: what is known stays, and the next listing asks again */ }
+      } catch { metadataStamp = null; sideRefused = true; /* held for a moment: what is known stays, and the next listing asks again */ }
       durableMetadata ||= {};
     }
     return durableMetadata;
@@ -440,9 +441,11 @@ function createProviderHistory(options = {}) {
     }, { waitMs: 10_000 });
   };
 
-  // WHAT WOULD NOT ANSWER IS ASKED AGAIN WITHOUT AN EVENT: after 10 s, then ever later up to
-  // 10 minutes. A store that has gone quiet reports nothing, and the one refusal would last.
+  // WHAT WOULD NOT ANSWER IS ASKED AGAIN WITHOUT AN EVENT: after 3 s, then ever later up to
+  // 10 minutes, and not at every refresh in between. A store that has gone quiet reports nothing, and the one refusal would last.
   const gone = (error) => ['ENOENT', 'ENOTDIR'].includes(error?.code);
+  // The system would not give the file. A packed log that is broken is read, and says nothing.
+  const held = (error) => Boolean(error?.syscall || /^E[A-Z0-9]+$/.test(error?.code || '')) && !gone(error);
   // A folder is owed a whole walk, because a new log in it is known to nobody, and only a
   // walk that met no refusal settles that: an ordinary listing in between does not.
   const askAgain = (what) => {
@@ -451,73 +454,78 @@ function createProviderHistory(options = {}) {
     return (owed) => {
       if (!owed || !watchersStarted) { clearTimeout(timer); timer = null; tries = 0; return; }
       if (timer) return;
-      timer = setTimeout(() => { timer = null; what(); emitter.emit('changed'); }, Math.min(600_000, (options.retryMs ?? 10_000) * 2 ** tries));
+      timer = setTimeout(() => { timer = null; what(); emitter.emit('changed'); }, Math.min(600_000, (options.retryMs ?? 3000) * 2 ** tries));
       timer.unref?.();
       tries += 1;
     };
   };
-  const filesOwed = askAgain(() => {});
+  const filesOwed = askAgain(() => { for (const file of waiting) dirty.add(file); waiting.clear(); });
+  const sidesOwed = askAgain(() => { sidesDue = true; });
+  let sidesDue = false;
   const walkOwed = askAgain(() => { fullScanNeeded = true; });
   let fileRefused = false; // in the listing that is running
+  let sideRefused = false; // a small file beside the logs, likewise
   let folderRefused = null; // in the walk of that listing; null: it walked nothing
 
-  const rowFor = async (file, provider, {
-    id, stat, cwdHint = null, projectHint = null, profileId = null, configHome = null,
-  }) => {
-    const metadata = (await loadMetadata())[id] || {};
-    const hit = cache.get(file);
-    const same = (was) => was && was.size === stat.size && was.mtimeMs === stat.mtimeMs;
-    if (same(hit)) {
-      // mtime moves lastActive even on a cache hit for the row facts.
-      return {
-        ...hit.row,
-        lastActive: formatLocal(stat.mtimeMs),
-        cwd: hit.row.cwd || metadata.cwd || null,
-        profileId: hit.row.profileId || metadata.profileId || null,
-        configHome: hit.row.configHome || metadata.configHome || null,
-      };
-    }
-    let unread = false;
-    const stored = loadStoredFacts()?.[file];
-    let facts = stored?.facts || { cwd: null, firstUser: null };
-    if (same(stored)) {
-      facts = stored.facts;
-      if (stored.format && stored.format !== FACTS_FORMAT) pendingMigration.set(file, provider);
-    } else {
-      try {
-        // Nothing learned: the row keeps what was known about it, under the old size and
-        // time, and is read again.
-        facts = await extractRowFacts(file, provider).catch((error) => {
-          if (error?.code && !gone(error)) { unread = true; dirty.add(file); fileRefused = true; }
-          throw error;
-        });
-        if (storedFacts) {
-          storedFacts[file] = { size: stat.size, mtimeMs: stat.mtimeMs, facts: storableFacts(facts), format: FACTS_FORMAT };
-          storedFactsDirty = true;
-        }
-      } catch { /* unreadable head; row still lists, and the next scan retries */ }
-    }
-    if (unread && hit) return { ...hit.row, lastActive: formatLocal(stat.mtimeMs), lastWriteMs: stat.mtimeMs };
-    const cwd = facts.cwd || cwdHint || metadata.cwd || null;
-    const row = {
-      id,
-      lastActive: formatLocal(stat.mtimeMs),
-      project: (cwd ? projectLabelForCwd(cwd) : projectHint) || projectHint || '',
-      isInternalSession: Boolean(facts.isInternalSession),
-      title: facts.lineage?.kind === 'guardian' ? (oneLine(facts.firstUser) || 'approval review')
-        : facts.lineage?.parentThreadId ? [facts.lineage.nickname || 'subagent', facts.lineage.agentPath && `(${facts.lineage.agentPath})`].filter(Boolean).join(' ')
-          : oneLine(facts.firstUser) || `(${provider} session)`,
-      lineage: facts.lineage || null,
-      delegatedBy: facts.lineage?.parentThreadId || null,
-      lastWriteMs: stat.mtimeMs,
-      firstPrompt: facts.firstUser ? oneLine(facts.firstUser, 400) : null,
-      cwd: cwd || null,
-      provider,
-      path: file,
-      profileId: profileId || metadata.profileId || null,
-      configHome: configHome || metadata.configHome || null,
+  // The transcript's own facts, and nothing from anywhere else.
+  const rowOf = (file, entry, stat, facts) => ({
+    id: entry.id,
+    lastActive: formatLocal(stat.mtimeMs),
+    project: (facts.cwd ? projectLabelForCwd(facts.cwd) : entry.projectHint) || entry.projectHint || '',
+    isInternalSession: Boolean(facts.isInternalSession),
+    title: facts.lineage?.kind === 'guardian' ? (oneLine(facts.firstUser) || 'approval review')
+      : facts.lineage?.parentThreadId ? [facts.lineage.nickname || 'subagent', facts.lineage.agentPath && `(${facts.lineage.agentPath})`].filter(Boolean).join(' ')
+        : oneLine(facts.firstUser) || `(${entry.provider} session)`,
+    lineage: facts.lineage || null,
+    delegatedBy: facts.lineage?.parentThreadId || null,
+    lastWriteMs: stat.mtimeMs,
+    firstPrompt: facts.firstUser ? oneLine(facts.firstUser, 400) : null,
+    cwd: facts.cwd || null,
+    provider: entry.provider,
+    path: file,
+    profileId: entry.profileId || null,
+    configHome: entry.configHome || null,
+  });
+  // Where the session belongs, asked on every listing because it changes without the file:
+  // a cursor log never says its folder, which another session or a pane tells sooner or later.
+  const placed = (row, entry, unmunge) => {
+    const metadata = durableMetadata?.[entry.id] || {};
+    const cwd = row.cwd || (entry.provider === 'cursor' && unmunge.get(entry.projectHint)) || metadata.cwd || null;
+    return {
+      ...row,
+      cwd,
+      project: cwd === row.cwd ? row.project : projectLabelForCwd(cwd) || row.project,
+      profileId: row.profileId || metadata.profileId || null,
+      configHome: row.configHome || metadata.configHome || null,
+      ...(entry.archived ? { archived: true } : null),
+      ...(silent.has(row.path) || (!row.lineage && (pendingMigration.has(row.path) || heldBack.has(row.path))) ? { unread: true } : null),
     };
-    if (!unread) cache.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, row });
+  };
+  const rowFor = async (file, entry, stat) => {
+    const hit = cache.get(file);
+    if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) { silent.delete(file); return hit.row; }
+    let facts = { cwd: null, firstUser: null };
+    try {
+      facts = await extractRowFacts(file, entry.provider);
+      learn(file, entry, stat, facts);
+    } catch (error) {
+      // Nothing learned: the row keeps what was known about it, under the old size and
+      // time, and is read again.
+      if (held(error)) {
+        silent.add(file);
+        waiting.add(file);
+        fileRefused = true;
+        return hit ? { ...hit.row, lastActive: formatLocal(stat.mtimeMs), lastWriteMs: stat.mtimeMs } : rowOf(file, entry, stat, facts);
+      }
+    }
+    // Asked by itself meanwhile (askNow), and later than this.
+    const now = cache.get(file);
+    if (now && now !== hit && (now.mtimeMs > stat.mtimeMs || now.size > stat.size)) return now.row;
+    silent.delete(file);
+    pendingMigration.delete(file);
+    heldBack.delete(file);
+    const row = rowOf(file, entry, stat, facts);
+    cache.set(file, { size: stat.size, mtimeMs: stat.mtimeMs, row });
     return row;
   };
 
@@ -541,9 +549,23 @@ function createProviderHistory(options = {}) {
     for (const [file, entry] of known) {
       if (into.has(file) || ![...refused].some((name) => file === name || file.startsWith(name + path.sep))) continue;
       into.set(file, entry);
-      dirty.add(file);
+      waiting.add(file);
+      silent.add(file);
+      fileRefused = true;
     }
     refused.clear();
+  };
+  // A parent event needs only the member names and its children's stamps.
+  // Take each stamp before listing so a concurrent change cannot look consumed.
+  const directoryStamp = async dir => {
+    const stat = await fsp.stat(dir, { bigint: true }).catch(error => {
+      if (!gone(error)) refused.add(dir);
+      return null;
+    });
+    const stamp = stat && { id: `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`, time: stat.mtimeNs };
+    if (stamp) dirStamps.set(dir, stamp);
+    else dirStamps.delete(dir);
+    return stamp;
   };
   const walkCodexRoot = async (into, stats, rank) => {
     const { root: codexRoot, profileId = null, configHome = null } = rootInfo(codexRoots[rank]);
@@ -560,9 +582,11 @@ function createProviderHistory(options = {}) {
     for (const year of years) {
       const months = await folder(path.join(codexRoot, year));
       for (const month of months) {
+        await directoryStamp(path.join(codexRoot, year, month));
         const days = await folder(path.join(codexRoot, year, month));
         for (const day of days) {
           const dir = path.join(codexRoot, year, month, day);
+          await directoryStamp(dir);
           const names = await folder(dir);
           for (const name of names) {
             const id = name.match(CODEX_ID_RE)?.[1];
@@ -648,14 +672,66 @@ function createProviderHistory(options = {}) {
     return null;
   };
 
+  // A directory event may be the only notice of a move. Compare membership
+  // here and send candidates through the same stat and retry path as file events.
+  const reconcileDirs = async () => {
+    const reported = new Map(changedDirs);
+    changedDirs.clear();
+    const seen = new Set();
+    const visit = async (dir, depth, force = false) => {
+      if (seen.has(dir) || refused.size) return;
+      seen.add(dir);
+      if (depth >= 0) {
+        const previous = dirStamps.get(dir);
+        const current = await directoryStamp(dir);
+        force ||= !!previous && previous.id !== current?.id;
+        if (!force && current && !reported.has(dir) && previous?.time === current.time) return;
+      }
+      const names = await folder(dir);
+      if (refused.size) return;
+      const prefix = dir + path.sep;
+      const before = new Set();
+      for (const file of known.keys()) if (file.startsWith(prefix)) before.add(file);
+      if (depth > 0) {
+        const children = new Set(names);
+        for (const file of before) {
+          if (children.has(file.slice(prefix.length).split(path.sep)[0])) before.delete(file);
+        }
+        for (const name of names) await visit(path.join(dir, name), depth - 1, force);
+        for (const child of dirStamps.keys()) {
+          if (child.startsWith(prefix) && !children.has(child.slice(prefix.length).split(path.sep)[0])) dirStamps.delete(child);
+        }
+      } else {
+        const files = depth === -1
+          ? names.filter(name => UUID_RE.test(name)).map(id => path.join(dir, id, id + '.jsonl'))
+          : names.filter(name => CODEX_ID_RE.test(name)).map(name => path.join(dir, name));
+        let explained = false;
+        for (const file of files) {
+          if (!before.delete(file) || force) dirty.add(file);
+          if (dirty.has(file)) explained = true;
+        }
+        // An otherwise unexplained leaf event can be a missed append. Names
+        // alone cannot identify its writer. Check this one leaf in that case.
+        if (!explained && !before.size) for (const file of files) dirty.add(file);
+      }
+      for (const file of before) { known.delete(file); cache.delete(file); }
+    };
+    for (const [dir, depth] of reported) await visit(dir, depth);
+    if (refused.size) { refused.clear(); fullScanNeeded = true; }
+  };
+
   // Brings `known` up to date and returns the stats taken this pass: everything
   // on a full walk, only the reported files otherwise.
   const refreshKnown = async () => {
     const stats = new Map();
+    if (changedDirs.size && !fullScanNeeded && !rootsUnwatched && watchers.length) await reconcileDirs();
     if (fullScanNeeded || rootsUnwatched || !watchers.length) {
+      dirStamps.clear();
+      changedDirs.clear();
       fullScanNeeded = false;
       folderRefused = false;
       dirty.clear();
+      waiting.clear();
       arrived.clear();
       const next = new Map();
       for (let rank = 0; rank < codexRoots.length; rank += 1) await walkCodexRoot(next, stats, rank);
@@ -681,11 +757,12 @@ function createProviderHistory(options = {}) {
     const pending = [...dirty];
     dirty.clear();
     for (const file of pending) {
+      waiting.delete(file);
       const entry = entryForPath(file);
       if (!entry) continue;
       const stat = await fsp.stat(file).catch((error) => (gone(error) ? null : undefined));
       // There, but it would not answer for a moment: its row stays, and it is asked again.
-      if (stat === undefined) { dirty.add(file); fileRefused = true; continue; }
+      if (stat === undefined) { silent.add(file); waiting.add(file); fileRefused = true; continue; }
       if (!stat || !stat.isFile()) { known.delete(file); cache.delete(file); continue; }
       known.set(file, entry);
       stats.set(file, stat);
@@ -708,17 +785,24 @@ function createProviderHistory(options = {}) {
   // by Harbor's own sidecar. A conversation written to in the last
   // GEMINI_GRACE_MS is given the benefit of the doubt, so a session just typed
   // into never flickers out of the rail while agy writes those files.
+  let nextLookMs = null; // when a row changes because time passed
+  // On copies: the cached row is the transcript's own facts and stays that. The answer: when
+  // one of them changes by itself.
   const overlayGemini = async (rows) => {
-    if (!geminiMetas.length || !rows.some((row) => row.provider === 'gemini')) return;
+    let due = null;
+    if (!geminiMetas.length || !rows.some((row) => row.provider === 'gemini')) return null;
     const fresh = new Set();
     for (let i = 0; i < rows.length; i += 1) {
       if (rows[i].provider !== 'gemini') continue;
-      // A copy: the cached row is the transcript's own facts and stays that.
       const row = { ...rows[i] };
       rows[i] = row;
-      const index = known.get(row.path)?.storeIndex;
+      // A named log can be asked about before its first listing.
+      const index = (known.get(row.path) || entryForPath(row.path))?.storeIndex;
       if (index == null) continue;
-      if (!fresh.has(index)) { fresh.add(index); await geminiMetas[index].refresh().catch(() => {}); }
+      if (!fresh.has(index)) {
+        fresh.add(index);
+        try { if ((await geminiMetas[index].refresh())?.owed) sideRefused = true; } catch { sideRefused = true; }
+      }
       const facts = geminiMetas[index].factsFor(row.id);
       if (!row.cwd && facts.cwd) {
         row.cwd = facts.cwd;
@@ -727,20 +811,56 @@ function createProviderHistory(options = {}) {
       const remembered = Boolean(durableMetadata?.[row.id]);
       const recent = now() - (row.lastWriteMs || 0) < GEMINI_GRACE_MS;
       row.headless = !(facts.interactive || remembered || recent);
-      if (facts.parentId) row.delegatedBy = facts.parentId;
+      if (recent && !facts.interactive && !remembered) due = Math.min(due ?? Infinity, row.lastWriteMs + GEMINI_GRACE_MS);
+      if (facts.parentId) { row.delegatedBy = facts.parentId; row.nativeParent = facts.parentId; }
     }
+    return due;
   };
 
-  const listSessions = async ({ knownCwds } = {}) => {
+  // Small files beside the logs that change a row. A program that holds its file open writes
+  // to it without Windows telling anybody, so they are asked for (about ten stats).
+  let sidesSeen = null;
+  const sideFiles = () => [...codexRoots.map((item) => path.join(homeOf(item), 'session_index.jsonl')), ...geminiMetas.flatMap((meta) => meta.files || []), metadataFile];
+  const sideStamp = () => sideFiles().map((file) => { try { const stat = fs.statSync(file); return `${stat.size}:${stat.mtimeMs}`; } catch { return '-'; } }).join('|');
+
+  // What was saved, without asking one file.
+  let seeded = false;
+  const seed = () => {
+    if (seeded) return;
+    seeded = true;
+    for (const { path: file, size, mtimeMs, facts, format } of saved?.rows() || []) {
+      const entry = entryForPath(file);
+      if (!entry) continue; // of a home that is not in the settings now: it may come back
+      kept.add(file);
+      known.set(file, entry);
+      cache.set(file, { size, mtimeMs, row: rowOf(file, entry, { size, mtimeMs }, facts) });
+      if (format !== FACTS_FORMAT) pendingMigration.set(file, entry);
+    }
+  };
+  const listSaved = ({ knownCwds } = {}) => list(knownCwds, async () => new Map());
+  const listSessions = ({ knownCwds } = {}) => {
+    // It takes what was reported so far with it: no second listing for that.
+    clearTimeout(changedTimer);
+    changedSinceMs = null;
+    return list(knownCwds, refreshKnown);
+  };
+  const list = async (knownCwds, look) => {
     const rows = [];
+    seed();
     await loadMetadata(true);
-    if (watchersStarted && geminiWatched.some((on) => !on)) armGeminiWatchers();
+    const sides = sideStamp();
+    sidesDue = false;
+    if (watchersStarted && geminiWatched.some((on) => !on)) {
+      armGeminiWatchers();
+      // There, and it would not be watched: walked at every listing, by itself.
+      geminiStores.forEach(({ root }, at) => { if (!geminiWatched[at] && !missing(root)) arrived.add(geminiRankBase + at); });
+    }
     // A root with no folder above it has nothing to report it: look for it.
     if (watchersStarted && awaited.length) {
       const there = await Promise.all(awaited.map((dir) => fsp.stat(dir).then(() => true, () => false)));
       if (there.some(Boolean)) armWatchers();
     }
-    const fresh = await refreshKnown();
+    const fresh = await look();
     // Reverse the cwd munge from cwds Harbor already knows (claude history,
     // codex session_meta, live workspaces): a cursor transcript itself never
     // records its cwd. An unmatched project dir still lists, labeled by its
@@ -753,37 +873,22 @@ function createProviderHistory(options = {}) {
     const archived = [...known.values()].some((entry) => entry.archived);
     const active = archived ? new Set([...known.values()].filter((entry) => !entry.archived).map((entry) => entry.id)) : null;
     for (const [file, entry] of [...known].sort(listingOrder)) {
-      if (file.endsWith('.jsonl.zst') && known.has(file.slice(0, -4))) continue;
-      if (entry.archived && active.has(entry.id)) continue;
-      const flag = entry.archived ? { archived: true } : null;
       let stat = fresh.get(file);
-      const hit = cache.get(file);
-      if (!stat && hit) {
-        // Unchanged since it was last read: the cached row, with the keeper
-        // metadata applied exactly as a cache hit in rowFor applies it.
-        const metadata = durableMetadata?.[entry.id] || {};
-        rows.push({
-          ...hit.row,
-          cwd: hit.row.cwd || metadata.cwd || null,
-          profileId: hit.row.profileId || metadata.profileId || null,
-          configHome: hit.row.configHome || metadata.configHome || null,
-          ...flag,
-        });
+      if ((file.endsWith('.jsonl.zst') && known.has(file.slice(0, -4))) || (entry.archived && active.has(entry.id))) {
+        // Behind another copy: what was read of it before it changed must not come back
+        // when that copy goes.
+        const held = cache.get(file);
+        if (stat && held && (held.size !== stat.size || held.mtimeMs !== stat.mtimeMs)) cache.delete(file);
         continue;
       }
+      const hit = cache.get(file);
+      // Unchanged since it was last read.
+      if (!stat && hit) { rows.push(placed(hit.row, entry, unmunge)); continue; }
       if (!stat) stat = await fsp.stat(file).catch(() => null);
       if (!stat) { known.delete(file); cache.delete(file); continue; }
-      const row = await rowFor(file, entry.provider, {
-        id: entry.id,
-        stat,
-        cwdHint: entry.provider === 'cursor' ? unmunge.get(entry.projectHint) || null : null,
-        projectHint: entry.projectHint,
-        profileId: entry.profileId,
-        configHome: entry.configHome,
-      });
-      rows.push(flag ? { ...row, ...flag } : row);
+      rows.push(placed(await rowFor(file, entry, stat), entry, unmunge));
     }
-    await overlayGemini(rows);
+    nextLookMs = await overlayGemini(rows);
     const nativeByHome = new Map();
     for (const item of codexRoots) nativeByHome.set(homeOf(item), await titlesFor(homeOf(item)));
     for (const row of rows) {
@@ -792,7 +897,7 @@ function createProviderHistory(options = {}) {
       const title = entry && nativeByHome.get(homeOf(codexRoots[entry.rank]))?.get(row.id);
       if (title) row.title = title;
     }
-    await saveStoredFacts(new Set(rows.map((row) => row.path)));
+    saveLearned();
     listed = true;
     metaById.clear();
     for (const row of rows) {
@@ -805,8 +910,12 @@ function createProviderHistory(options = {}) {
       if (row.configHome) meta.configHome = row.configHome;
       metaById.set(row.id, meta);
     }
-    filesOwed(fileRefused);
+    sidesSeen = sides;
+    // One of them that would not answer is still to be read, whatever its size and time.
+    sidesOwed(sideRefused);
+    filesOwed(fileRefused || waiting.size > 0);
     fileRefused = false;
+    sideRefused = false;
     if (folderRefused !== null) walkOwed(folderRefused);
     folderRefused = null;
     return rows;
@@ -845,7 +954,7 @@ function createProviderHistory(options = {}) {
       const { root } = rootInfo(item);
       const home = homeOf(item);
       const archive = archiveOf(item);
-      if (!homesWatched.has(home) && !missing(home) && watchDir(home, { onEvent: noteHomeEvent, forget: () => homesWatched.delete(home) })) homesWatched.add(home);
+      if (!homesWatched.has(home) && !missing(home) && watchDir(home, { onEvent: noteHomeEvent(home), forget: () => homesWatched.delete(home) })) homesWatched.add(home);
       if (!codexWatched.has(root) && !missing(root) && watchDir(root, { recursive: true, onEvent: noteCodexEvent(root), forget: () => codexWatched.delete(root) })) { codexWatched.add(root); arrived.add(rank); }
       if (!codexWatched.has(archive) && fs.existsSync(archive) && watchDir(archive, { onEvent: noteArchiveEvent(archive), forget: () => codexWatched.delete(archive) })) { codexWatched.add(archive); arrived.add(rank); }
     }
@@ -858,12 +967,14 @@ function createProviderHistory(options = {}) {
     }
     countRoots();
   };
-  // Watched only while the cursor folder is not there: its parent says when it is.
+  // Its parent can also report a replacement while the old watch is still alive.
   let cursorParentWatched = false;
-  const noteCursorParentEvent = (filename) => {
-    if (cursorWatched || (filename != null && relParts(filename)[0] !== path.basename(cursorRoot))) return false;
+  const noteCursorParentEvent = (filename, type) => {
+    if (!filename) { fullScanNeeded = true; return; }
+    if (relParts(filename)[0] !== path.basename(cursorRoot)) return false;
+    if (type === 'rename') rootWatches.get(cursorRoot)?.();
+    if (cursorWatched) return false;
     armCursorWatcher();
-    return cursorWatched;
   };
   // Also when the folder goes away later. Never for a provider that has closed: a listing
   // that was waiting for the disk while it closed armed three watches nobody could end.
@@ -871,7 +982,7 @@ function createProviderHistory(options = {}) {
     if (!watchersStarted) return;
     armCursorWatcher();
     armCodexWatchers();
-    if (!cursorWatched && !cursorParentWatched && missing(cursorRoot) && !missing(path.dirname(cursorRoot))) {
+    if (!cursorParentWatched && !missing(path.dirname(cursorRoot))) {
       cursorParentWatched = watchDir(path.dirname(cursorRoot), { onEvent: noteCursorParentEvent, forget: () => { cursorParentWatched = false; } });
     }
   };
@@ -890,7 +1001,7 @@ function createProviderHistory(options = {}) {
   const start = () => {
     watchersStarted = true;
     // A FIXED FEW watchers (a codex root, its home, its archive if there is one;
-    // cursor's one, or its parent while it is not there). A per-project watcher
+    // cursor's root and its parent). A per-project watcher
     // set was the first design and it exhausted inotify instances (fs.watch =
     // one instance each; ~50 cursor projects pushed a single app past the 128
     // default alongside the desktop's ~90, and the e2e harness daemon's reads
@@ -906,27 +1017,24 @@ function createProviderHistory(options = {}) {
     if (unarmed()) rearm();
   };
 
+  const readAgain = async (file, entry) => {
+    const hit = cache.get(file);
+    if (!hit) return false;
+    // Under the size and time it is known by: one that has grown since is read again anyway.
+    const facts = await extractRowFacts(file, entry.provider);
+    learn(file, entry, hit, facts);
+    cache.set(file, { ...hit, row: rowOf(file, entry, hit, facts) });
+    return true;
+  };
   const migrateEntries = async (limit = 8) => {
     let changed = 0; let attempted = 0;
-    for (const [file, provider] of pendingMigration) {
+    for (const waiting of [pendingMigration, unsavedFacts]) for (const [file, entry] of waiting) {
       if (attempted++ >= limit) break;
-      pendingMigration.delete(file);
-      const stored = storedFacts?.[file]; if (!stored) continue;
-      try {
-        if (!COMPATIBLE_FACTS.has(stored.format)) {
-          // Other reader fingerprints (including mixed checkout line endings)
-          // refresh the whole head, but only after boot and one batch at a time.
-          stored.facts = storableFacts(await extractRowFacts(file, provider));
-        } else if (provider === 'codex') {
-          const meta = await readCodexRolloutMeta(file);
-          stored.facts.lineage = meta?.lineage || null;
-          stored.facts.isInternalSession = meta?.lineage?.kind === 'guardian';
-        }
-        stored.format = FACTS_FORMAT; storedFactsDirty = true; cache.delete(file); changed++;
-      } catch { /* unreadable metadata remains unknown until the file changes */ }
+      try { if (await readAgain(file, entry)) changed++; } catch (error) { if (held(error)) heldBack.set(file, [waiting, entry]); }
+      waiting.delete(file);
     }
-    if (!pendingMigration.size) await saveStoredFacts(new Set(Object.keys(storedFacts || {})));
-    return { changed, remaining: pendingMigration.size };
+    saveLearned();
+    return { changed, remaining: pendingMigration.size + unsavedFacts.size };
   };
   const startBackgroundMigration = () => {
     if (migrationClosed || migrationTimer) return;
@@ -937,15 +1045,26 @@ function createProviderHistory(options = {}) {
         changed ||= result.changed > 0;
         if (migrationClosed) return;
         if (result.remaining) migrationTimer = setTimeout(step, 100);
-        else { migrationTimer = null; if (changed) emitter.emit('changed'); }
+        else {
+          migrationTimer = null;
+          if (changed) { changed = false; emitter.emit('changed'); }
+          if (!heldBack.size) { heldTries = 0; return; }
+          // Those that would not be read just now: again in a minute, then ever later.
+          migrationTimer = setTimeout(() => {
+            for (const [file, [waiting, entry]] of heldBack) waiting.set(file, entry);
+            heldBack.clear();
+            step();
+          }, Math.min(3_600_000, (options.migrateAgainMs ?? 60_000) * 2 ** heldTries));
+          heldTries += 1;
+          migrationTimer.unref?.();
+        }
       } catch { migrationTimer = null; }
     };
     migrationTimer = setTimeout(step, 0);
   };
-  // Settles when what was learned is on the disk.
   const close = () => {
-    clearTimeout(factsSaveTimer); factsSaveTimer = null;
     filesOwed(false);
+    sidesOwed(false);
     walkOwed(false);
     migrationClosed = true; clearTimeout(migrationTimer);
     clearTimeout(rearmTimer); rearmTimer = null;
@@ -953,16 +1072,69 @@ function createProviderHistory(options = {}) {
     watchersStarted = false;
     for (const watcher of watchers.splice(0)) watcher.close();
     geminiWatched.fill(false);
+    rootWatches.clear();
     codexWatched.clear();
     homesWatched.clear();
     cursorWatched = false;
     cursorParentWatched = false;
     awaited = [];
-    return writeStoredFacts();
   };
 
   return {
-    emitter, listSessions, metaFor, codexLogs, start, close, migrateEntries, startBackgroundMigration,
+    hold(value) {
+      holding = value;
+      if (holding) { clearTimeout(changedTimer); changedSinceMs = null; }
+    },
+    pendingNames: () => dirty.size + changedDirs.size,
+    invalidate() { fullScanNeeded = true; },
+    emitter, listSaved, listSessions, metaFor, codexLogs, start, close, migrateEntries, startBackgroundMigration,
+    nextLookMs: () => nextLookMs,
+    // Something was reported and not looked at yet.
+    isDue: () => dirty.size > 0 || changedDirs.size > 0 || arrived.size > 0 || fullScanNeeded || sidesDue || sidesSeen !== sideStamp()
+      || awaited.some((dir) => !missing(dir)) || geminiStores.some(({ root }, at) => !geminiWatched[at] && !missing(root)),
+    // A log the watch named and no listing has taken yet, as a row that says nothing.
+    reported: (id) => { for (const file of dirty) if (file.includes(id)) { const entry = entryForPath(file); if (entry?.id === id) return { id, path: file, provider: entry.provider }; } return null; },
+    // One session as its file is now, without a listing. `was`: its row so far, which knows
+    // what no log says. null when the file is not there any more: a listing finds out more.
+    askNow: async (was) => {
+      const file = was.path;
+      const entry = known.get(file) || entryForPath(file);
+      if (!entry) return null;
+      const stat = await fsp.stat(file).catch((error) => (gone(error) ? null : undefined));
+      if (stat === null) { dirty.add(file); return null; } // also when nobody reported it
+      if (stat === undefined) { silent.add(file); waiting.add(file); filesOwed(true); return { ...was, unread: true }; }
+      waiting.delete(file);
+      if (pendingMigration.has(file) || heldBack.has(file)) {
+        try { await readAgain(file, entry); } catch (error) { if (held(error)) return { ...was, unread: true }; }
+        pendingMigration.delete(file);
+        heldBack.delete(file);
+      }
+      const row = placed(await rowFor(file, entry, stat), entry, new Map());
+      if (silent.has(file)) filesOwed(true);
+      if (!row.cwd && was.cwd) Object.assign(row, { cwd: was.cwd, project: was.project });
+      const title = row.provider === 'codex' && !row.isInternalSession && titlesByHome.get(homeOf(codexRoots[entry.rank]))?.titles.get(row.id);
+      if (title) row.title = title;
+      const rows = [row];
+      await overlayGemini(rows);
+      saveLearned();
+      return rows[0];
+    },
+    // The database is another file now (repaired from a copy, or the real one again): what
+    // it does not hold as we know it is read again behind the rows, and saved.
+    reseed: () => {
+      kept.clear();
+      const same = new Set();
+      for (const row of saved?.rows() || []) {
+        if (!entryForPath(row.path)) continue;
+        kept.add(row.path);
+        const held = cache.get(row.path);
+        if (held && held.size === row.size && held.mtimeMs === row.mtimeMs && row.format === FACTS_FORMAT) same.add(row.path);
+      }
+      for (const [file, entry] of known) if (cache.has(file) && !same.has(file)) unsavedFacts.set(file, entry);
+      if (unsavedFacts.size) startBackgroundMigration();
+    },
+    sizeOf: (file) => cache.get(file)?.size ?? null,
+    rankOf: (file) => known.get(file)?.rank ?? 0,
     rememberedLinkFor: async id => (await loadMetadata(true))[id] || null,
     rememberKeeperIdentity,
     rememberLink: rememberKeeperIdentity,
@@ -985,4 +1157,4 @@ function mergeProviderKeeperRows(historyRows, livePanes) {
   });
 }
 
-module.exports = { createProviderHistory, formatLocal, mungeCwd, mergeProviderKeeperRows };
+module.exports = { FACTS_FORMAT, createProviderHistory, formatLocal, mungeCwd, mergeProviderKeeperRows };

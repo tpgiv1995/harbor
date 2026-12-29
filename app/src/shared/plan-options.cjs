@@ -39,7 +39,8 @@ function planMoveReason(session, header) {
   if (subSessionReadOnly(session)) return 'Machine-made sessions are read-only here.';
   if (!session.isLive || !session.paneId || /^(pane|live):/.test(session.id || '')) return 'Open a running conversation before changing its plan.';
   const cue = runStateCue(session, null, header);
-  if (cue?.kind !== 'ready' || header?.working !== false) return 'Wait until this session is idle before changing its plan.';
+  // Moving ends the program and all it still runs, a server that counts as no work included.
+  if (cue?.kind !== 'ready' || header?.working !== false || session.background?.outstanding?.length) return 'Wait until this session is idle before changing its plan.';
   return '';
 }
 module.exports = { providerPlans, selectedPlan, showPlanChoice, planName, planMoveReason };

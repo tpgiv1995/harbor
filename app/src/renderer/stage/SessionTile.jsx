@@ -23,6 +23,8 @@ import { CopySessionId } from './CopySessionId.jsx';
 import { MuteBell } from './MuteBell.jsx';
 import RenameField, { PencilIcon } from '../RenameField.jsx';
 import { runStateCue } from '../../shared/session-run-state.cjs';
+import { QUIET_MS, quietSince, railStatus } from '../sidebar/rail-status.cjs';
+import { pulse } from '../pulse.js';
 import { createPortal } from 'react-dom';
 
 const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max', ultra: 'ultra', persistent: 'persistent' };
@@ -245,6 +247,16 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   const terminalDialogs = useTerminalDialogs();
   const awaitingAnswer = pendingAsk && !pendingAsk.answered || terminalDialogs.has(session.id);
   const runState = runStateCue(session, pane, awaitingAnswer ? { ...header, blocked: true } : header);
+  // Green turns to the grey ring an hour after the last word, when nothing else redraws the window.
+  const sinceMs = quietSince(session);
+  const light = railStatus({ runState, attention, dormant: session.dormant, sinceMs });
+  const [, turnGrey] = useState(0);
+  const greyAt = light.kind === 'ready' && !light.unseen && sinceMs ? sinceMs + QUIET_MS : null;
+  useEffect(() => {
+    if (!greyAt) return undefined;
+    const timer = setTimeout(() => turnGrey((n) => n + 1), Math.max(0, greyAt - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [greyAt]);
   const lastPrompt = useMemo(() => { for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].kind === 'user' && !blocks[i].queued && !blocks[i].steer) return blocks[i]; return null; }, [blocks]);
   // The live clock and token count belong to the task in flight (the header's
   // `turn`, which also starts on a turn another session's message or a
@@ -387,18 +399,16 @@ export const SessionTile = memo(forwardRef(function SessionTile({
         {/* The session: its state as a dot (ready has no word of its own), its whole name, what it is doing, and the
             buttons, which a small window shows under the pointer. Selection is shown by the window's edge. */}
         <div className="wh-meta">
-          {runState ? (
-            <span
-              className={`runstate runstate-${runState.kind}`}
-              role="status"
-              title={runState.tooltip ? undefined : quiet || runState.label}
-              aria-label={quiet || runState.ariaLabel}
-              tabIndex={runState.tooltip ? 0 : undefined}
-              {...tipHandlers}
-            >
-              <span className="runstate-dot" aria-hidden="true" />
-            </span>
-          ) : null}
+          <span
+            className={`runstate runstate-${light.kind}`}
+            role="status"
+            title={runState?.tooltip ? undefined : quiet || light.label}
+            aria-label={quiet || (light.kind === 'blocked' || light.kind === 'running' ? runState?.ariaLabel : null) || light.label}
+            tabIndex={runState?.tooltip ? 0 : undefined}
+            {...tipHandlers}
+          >
+            <span ref={light.kind === 'running' ? pulse : undefined} className="runstate-dot" aria-hidden="true" />
+          </span>
           {taskTip && runState?.tooltip ? createPortal(<div role="tooltip" className="background-task-tip" style={{ left: Math.min(taskTip.left, window.innerWidth - 370), top: taskTip.bottom + 6 }}>{runState.tooltip}</div>, document.body) : null}
           {renaming ? (
             <div className="ti ti-editing">

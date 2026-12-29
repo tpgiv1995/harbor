@@ -198,6 +198,7 @@ function createLaunchActions(options = {}) {
       // liveOk from the caller means ownership is already settled (adopt-on-send
       // has just verified and killed the owner). Otherwise prove it here.
       const proven = liveOk || await isSessionUnowned(id);
+      if (options.isReadOnly?.(id)) throw new Error('Delegated agents are read-only.');
       const argv = buildResumeArgv({ id, detectedHome, profiles, liveOk: proven, resumePrompt });
       const paneId = await new Promise((resolve, reject) => {
         const resume = scriptExecArgs(CLAUDE_SESSIONS, argv);
@@ -225,6 +226,7 @@ function createLaunchActions(options = {}) {
     if (!provider || provider === 'claude') throw new TypeError('resumeProviderSession is codex/cursor/gemini only');
     if (!cwd) throw new TypeError(`resuming a ${provider} session requires its working folder`);
     if (!id) throw new TypeError('resumeProviderSession requires id');
+    if (options.isReadOnly?.(id)) throw new Error('Delegated agents are read-only.');
     // A deleted project dir makes execFile throw a misleading binary ENOENT
     // (live-caught 2026-07-24: a cursor session whose repo was since removed).
     if (!require('node:fs').existsSync(cwd)) {

@@ -41,7 +41,9 @@ resumes it through Harbor's session daemon.
 
 The rail supports search, date and project filters, sorting and folding. It
 combines several Claude accounts and shows their usage/reset times. The title
-bar includes a system memory/commit meter and provider CLI update notices.
+bar includes a system memory/commit meter and says when a newer version of
+Harbor or of a provider CLI is out. For that it asks GitHub and the CLIs' own
+registries a few times a day; `HARBOR_NO_UPDATE_CHECK=1` turns it off.
 Session workflow strips open phase inspectors when run records exist. On
 Windows, the taskbar badge draws attention to open sessions needing a response
 or with an unseen completion.

@@ -1,6 +1,7 @@
 'use strict';
 
 const { Worker } = require('node:worker_threads');
+const { isDeepStrictEqual } = require('node:util');
 const path = require('node:path');
 const fsp = require('node:fs/promises');
 const { acquireStoreLock, saveUnderLock } = require('../store-lock.js');
@@ -201,7 +202,9 @@ function dispatchesFor(task, parentCwd) {
 function dispatchFor(task, parentCwd) {
   return dispatchesFor(task, parentCwd)[0] || null;
 }
-function linkDispatches(parents, providerRows) {
+// Ownership can change as candidate parents are removed. Only the grammar and
+// root lookup are invariant across these passes. Never reuse a claim or child.
+function createDispatchPass(providerRows) {
   const roots = providerRows.filter((r) => r.provider === 'codex' && r.lineage?.kind === 'exec' && !r.lineage.parentThreadId);
   const rootsByCwd = new Map();
   for (const row of roots) {
@@ -210,9 +213,21 @@ function linkDispatches(parents, providerRows) {
     rootsByCwd.get(key).push(row);
   }
   const byId = new Map(providerRows.map((r) => [r.id, r]));
+  const parsed = new Map();
+  const commands = (task, cwd) => {
+    const held = parsed.get(task);
+    if (held && held.cwd === cwd) return held.items;
+    const items = dispatchesFor(task, cwd);
+    parsed.set(task, { cwd, items });
+    return items;
+  };
+  return { rootsByCwd, byId, commands };
+}
+function linkDispatches(parents, providerRows, pass = createDispatchPass(providerRows)) {
+  const { rootsByCwd, byId, commands } = pass;
   const claimed = new Map(); const dispatches = [];
   for (const parent of parents) for (const task of parent.background?.tasks || []) {
-    for (const dispatch of dispatchesFor(task, parent.cwd)) dispatches.push({ ...dispatch, parentId: parent.id });
+    for (const dispatch of commands(task, parent.cwd)) dispatches.push({ ...dispatch, parentId: parent.id });
   }
   dispatches.sort((a, b) => a.startedMs - b.startedMs || a.id.localeCompare(b.id));
   // Exact identities: a resumed id, or the thread id `codex exec --json`
@@ -395,6 +410,9 @@ function delegationSummaries(groups, now = Date.now(), liveIds = null) {
 // One worker and one coalesced flight, triggered by the bridge's existing
 // watchers. No new polling, no process-table reads, no per-row meta requests.
 function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClass = Worker } = {}) {
+  const workerRow = row => ({ id: row.id, provider: row.provider, path: row.path, cwd: row.cwd, project: row.project, title: row.title,
+    model: row.model, lineage: row.lineage, delegatedBy: row.delegatedBy, lastActive: row.lastActive, lastWriteMs: row.lastWriteMs,
+    ...(row.provider === 'codex' ? { firstPrompt: row.firstPrompt } : null) });
   let worker = null; let pending = null; let closed = false;
   let sentRows = null; let linkUpdates = {}; let sentIds = new Set();
   let rowsFor = null; let rowsById = new Map();
@@ -439,9 +457,7 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
     if (sentRows !== latestRows) {
       // What the worker reads, and nothing else: each refresh copies 22,000 of these across.
       // A prompt names a linked Codex helper; no other row's is ever looked at.
-      rows = latestRows.filter(usable).map((row) => ({ id: row.id, provider: row.provider, path: row.path, cwd: row.cwd, project: row.project, title: row.title,
-        model: row.model, lineage: row.lineage, delegatedBy: row.delegatedBy, lastActive: row.lastActive, lastWriteMs: row.lastWriteMs,
-        ...(row.provider === 'codex' ? { firstPrompt: row.firstPrompt } : null) }));
+      rows = latestRows.filter(usable).map(workerRow);
       sentIds = new Set(rows.map((row) => row.id));
     }
     worker.postMessage({ rows, linkUpdates, liveIds: latestLiveIds, ownerOptions, cacheFile });
@@ -449,6 +465,10 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
   }));
   let latestRows = []; let latestLiveIds = [];
   return { scan(rows, liveIds = []) { latestRows = rows; latestLiveIds = liveIds; return scan(); },
+    // A targeted lookup replaces facts in place, without a new list.
+    replacing(before, after) {
+      if (sentRows && !isDeepStrictEqual(workerRow(before), workerRow(after))) sentRows = null;
+    },
     updateLinks(updates) { Object.assign(linkUpdates, updates); },
     // What was read since the last save is written before the thread goes, so the next
     // start does not read it again. Bounded: a stuck worker never holds up a quit.
@@ -464,4 +484,4 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
       }).then(() => leaving.terminate());
     } };
 }
-module.exports = { RECENT_WINDOW_MS, FRESH_WINDOW_MS, RECENT_DONE_MS, QUIET_MS, canonicalCwd, shellWords, dispatchFor, linkDispatches, agentState, buildDelegationGroups, ageDelegationGroups, delegationSummaries, createDelegationIndex, readDelegationLinks, mergeDelegationLinks };
+module.exports = { RECENT_WINDOW_MS, FRESH_WINDOW_MS, RECENT_DONE_MS, QUIET_MS, canonicalCwd, shellWords, dispatchFor, createDispatchPass, linkDispatches, agentState, buildDelegationGroups, ageDelegationGroups, delegationSummaries, createDelegationIndex, readDelegationLinks, mergeDelegationLinks };

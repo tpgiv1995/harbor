@@ -496,9 +496,11 @@ function createTerminalBridge(options = {}) {
   const returnToLiveBottom = async (paneId) => {
     if (closed || !client?.sendInput) return;
     if (!LIVE_BOTTOM_AGENTS.has(paneAgent(paneId))) return;
-    if (externalControl.has(paneId)) return;
-    if (controlHolds.get(paneId)) return;
     try {
+      const { sidebar } = options;
+      if (sidebar && (!await sidebar.sure({ paneId }) || sidebar.isDelegatedPane(paneId))) return;
+      if (closed || !LIVE_BOTTOM_AGENTS.has(paneAgent(paneId))) return;
+      if (externalControl.has(paneId) || controlHolds.get(paneId)) return;
       await client.sendInput(paneId, { text: LIVE_BOTTOM_KEY });
     } catch { /* the session ended; there is no screen left to re-follow */ }
   };

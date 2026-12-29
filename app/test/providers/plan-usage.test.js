@@ -186,3 +186,201 @@ test('a Claude plan read with a Keychain login on another plan says so on its ro
   assert.equal(claude.signInNotice, note);
   assert.equal(claude.unavailable, false);
 });
+
+function meterFixture(t, time = NOW, livePanes = () => []) {
+  const { root, put } = fixture(t);
+  const logs = [], stats = [], opened = [];
+  const counted = {
+    ...io,
+    stat(file, ...args) {
+      if (file.endsWith('.jsonl')) stats.push(file);
+      return io.stat(file, ...args);
+    },
+    open(file, ...args) { opened.push(file); return io.open(file, ...args); },
+  };
+  function write(name, pct, age, hint = false) {
+    const relative = '.codex/' + name;
+    const file = path.join(root, relative);
+    put(relative, event({ ...limits, primary: { ...limits.primary, used_percent: pct } }, time - age));
+    const at = new Date(time - age);
+    fs.utimesSync(file, at, at);
+    if (hint) logs.push({ file, mtimeMs: at.getTime() });
+    return file;
+  }
+  const provider = createPlanUsageProvider({ home: root, env: { HARBOR_NO_USAGE_FETCH: '1' },
+    io: counted, now: () => time, codexLogs: () => logs, livePanes });
+  return { root, provider, stats, opened, write, logs, counted, advance(ms) { time += ms; } };
+}
+
+test('Team, rail and menu share one read of the newest eight, including a resumed old log', async t => {
+  const f = meterFixture(t);
+  for (let i = 0; i < 200; i++) f.write('sessions/2025/01/01/rollout-' + i + '.jsonl', 3, 86400000);
+  const expected = [];
+  for (let i = 0; i < 8; i++) {
+    expected.push(f.write('sessions/2026/10/01/rollout-' + i + '.jsonl', 10 + i, 30000 + 1000 * i, true));
+  }
+  f.write('sessions/2026/10/01/rollout-stale.jsonl', 2, 700000);
+  f.write('sessions/2026/10/01/rollout-packed.jsonl.zst', 99, 1, true);
+  f.write('archived_sessions/rollout-archive.jsonl', 98, 2, true);
+  f.write('sessions/2026/10/01/other.jsonl', 97, 3, true);
+  expected.unshift(f.write('sessions/2025/01/01/rollout-resumed.jsonl', 76, 5000, true));
+  const oracle = await readRolloutSample(path.join(f.root, '.codex'), io, NOW);
+  const [a, b, all] = await Promise.all([f.provider.getCodexPlans(), f.provider.getCodexPlans(), f.provider.getPlans()]);
+  const menu = all.plans.find(p => p.provider === 'codex');
+  const { home, ...rail } = a[0];
+  assert.equal(home, path.join(f.root, '.codex'));
+  assert.deepEqual(a, b);
+  assert.deepEqual(rail, menu);
+  assert.deepEqual(menu.windows, oracle.windows);
+  assert.equal(menu.windows[0].usedPct, 76);
+  assert.deepEqual([f.stats.length, f.opened.length], [10, 8]);
+  assert.deepEqual(f.opened, expected.slice(0, 8));
+});
+
+test('offline fallback walks once per fifteen minutes and the original windows age between walks', async t => {
+  const f = meterFixture(t);
+  f.write('sessions/2025/01/01/rollout-old.jsonl', 45, 800000);
+  const read = async () => (await f.provider.getCodexPlans())[0];
+  const first = await read();
+  assert.equal(first.stale, true);
+  assert.equal(first.windows[0].usedPct, 45);
+  assert.match(first.reason, /disabled/);
+  f.advance(700000);
+  const held = await read();
+  assert.equal(held.updatedAt, first.updatedAt);
+  assert.equal(held.windows[0].rolled, true);
+  assert.equal(f.stats.length, 1);
+  f.advance(200000);
+  await read();
+  assert.equal(f.stats.length, 2);
+});
+
+test('a refresh just after local midnight also checks the day before yesterday', async t => {
+  const f = meterFixture(t, new Date(2026, 9, 1, 0, 3).getTime());
+  f.write('sessions/2026/09/29/rollout-old.jsonl', 87, 20000);
+  f.write('sessions/2026/09/30/rollout-other.jsonl', 19, 610000);
+  f.write('sessions/2026/09/28/rollout-older.jsonl', 20, 900000);
+  const [plan] = await f.provider.getCodexPlans();
+  assert.equal(plan.windows[0].usedPct, 87);
+  assert.equal(f.opened.length, 2);
+  assert.equal(f.stats.length, 2);
+});
+
+test('each home contributes its eight newest eligible rail paths plus live logs, with no age cutoff', async t => {
+  const f = meterFixture(t, NOW, () => [{ agent_session: 'open' }]);
+  const held = [];
+  for (let i = 0; i < 10; i++) {
+    const file = f.write('sessions/2025/02/01/rollout-' + i + '.jsonl', 20 + i, (10 - i) * 1000);
+    held.push(file);
+    f.logs.push({ file, mtimeMs: NOW - 86400000 - i * 1000, sessionId: i === 9 ? 'open' : String(i) });
+  }
+  // More recent entries from another home or an ineligible store take no slots here.
+  f.write('archived_sessions/rollout-archive.jsonl', 99, 100, true);
+  f.write('sessions/2025/02/01/rollout-packed.jsonl.zst', 98, 100, true);
+  const other = path.join(f.root, '.codex-second', 'sessions', '2025', '02', '01', 'rollout-other.jsonl');
+  fs.mkdirSync(path.dirname(other), { recursive: true });
+  fs.writeFileSync(other, event(limits));
+  f.logs.push({ file: other, mtimeMs: NOW - 1234567 });
+  const plans = await f.provider.getCodexPlans();
+  const planFor = name => plans.find(p => path.basename(p.home) === name);
+  assert.equal(planFor('.codex').windows[0].usedPct, 29);
+  assert.equal(planFor('.codex-second').windows[0].usedPct, 53);
+  assert.deepEqual(f.stats.slice().sort(), [...held.slice(0, 8), held[9], other].sort());
+  assert.deepEqual(f.opened.filter(file => file !== other), [held[9], ...held.slice(1, 8).reverse()]);
+  await f.provider.getCodexPlans();
+  assert.equal(f.opened.length, 9);
+});
+
+test('a cached tail survives falling below eighth place only while it remains a candidate', async t => {
+  const f = meterFixture(t);
+  const first = f.write('sessions/2025/08/20/rollout-first.jsonl', 21, 60000, true);
+  const read = () => f.provider.getCodexPlans();
+  await read();
+  const others = Array.from({ length: 8 }, (_, i) =>
+    f.write('sessions/2026/10/01/rollout-' + i + '.jsonl', 50, 1000 + i * 100));
+  await read();
+  fs.unlinkSync(others[0]);
+  await read();
+  assert.equal(f.opened.filter(file => file === first).length, 1);
+  const hint = f.logs.pop();
+  await read();
+  f.logs.push(hint);
+  await read();
+  assert.equal(f.opened.filter(file => file === first).length, 2);
+});
+
+test('replacement at equal size and time and a short read both require a new tail', async t => {
+  const f = meterFixture(t);
+  const file = f.write('sessions/2026/10/01/rollout-original.jsonl', 24, 2000);
+  const read = async () => (await f.provider.getCodexPlans())[0].windows[0].usedPct;
+  assert.equal(await read(), 24);
+  const replacement = f.write('replacement', 38, 2000);
+  fs.renameSync(replacement, file);
+  assert.equal(await read(), 38);
+  fs.appendFileSync(file, '\n' + event({ ...limits, primary: { ...limits.primary, used_percent: 71 } }, NOW));
+  const open = f.counted.open;
+  f.counted.open = async (...args) => {
+    const handle = await open(...args);
+    const readPart = handle.read.bind(handle);
+    handle.read = (buf, offset, size, pos) => readPart(buf, offset, size - 8, pos);
+    return handle;
+  };
+  await f.provider.getCodexPlans();
+  const attempts = f.opened.length;
+  f.counted.open = open;
+  assert.equal(await read(), 71);
+  assert.equal(await read(), 71);
+  assert.equal(f.opened.length - attempts, 1);
+});
+
+test('a successful retry in the full walk keeps the candidate until sign-in changes', async t => {
+  const f = meterFixture(t);
+  f.write('sessions/2026/10/01/rollout-retry.jsonl', 22, 1000);
+  const open = f.counted.open;
+  let attempts = 0;
+  f.counted.open = async (...args) => {
+    if (++attempts === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return open(...args);
+  };
+  const read = async () => (await f.provider.getCodexPlans())[0].windows[0].usedPct;
+  assert.equal(await read(), 22);
+  assert.equal(attempts, 2);
+  assert.equal(await read(), 22);
+  assert.equal(attempts, 2);
+  fs.writeFileSync(path.join(f.root, '.codex', 'auth.json'), JSON.stringify({ tokens: { account_id: 'second' } }));
+  assert.equal(await read(), 22);
+  assert.equal(attempts, 3);
+});
+
+test('offline discovery can find an unreported resume without reopening the stale tail', async t => {
+  const f = meterFixture(t);
+  f.write('sessions/2026/10/01/rollout-stale.jsonl', 15, 240000);
+  f.write('sessions/2025/07/01/rollout-silent.jsonl', 69, 60000);
+  const [plan] = await f.provider.getCodexPlans();
+  assert.equal(plan.windows[0].usedPct, 69);
+  assert.equal(plan.stale, false);
+  assert.equal(plan.reason, null);
+  assert.equal(f.opened.length, 2);
+});
+
+test('a newly shared sessions store cannot serve a retained fallback', async t => {
+  const f = meterFixture(t);
+  f.write('sessions/2025/01/01/rollout-private.jsonl', 67, 800000);
+  assert.equal((await f.provider.getCodexPlans())[0].windows[0].usedPct, 67);
+  const second = path.join(f.root, '.codex-second');
+  fs.mkdirSync(second);
+  fs.symlinkSync(path.join(f.root, '.codex', 'sessions'), path.join(second, 'sessions'), 'junction');
+  const both = await f.provider.getCodexPlans();
+  assert.deepEqual(both.map(p => p.windows), [[], []]);
+  assert.equal(f.opened.length, 1);
+});
+
+test('a live resume can beat a still-fresh sample before the rail hears the write', async t => {
+  const f = meterFixture(t, NOW, () => [{ agent_session: { value: 'open' } }]);
+  f.write('sessions/2026/10/01/rollout-current.jsonl', 31, 90000);
+  const file = f.write('sessions/2025/08/20/rollout-resumed.jsonl', 62, 5000);
+  f.logs.push({ file, sessionId: 'open', mtimeMs: NOW - 86400000 });
+  const [plan] = await f.provider.getCodexPlans();
+  assert.equal(plan.windows[0].usedPct, 62);
+  assert.equal(f.stats.length, 2);
+});

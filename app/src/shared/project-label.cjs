@@ -11,7 +11,7 @@
 // for one folder, because the sessiond adapter labelled its workspaces with the
 // raw cwd while the history index labelled the same folder `project`.
 //
-// This is that one rule. providers/history-index.js, main/index.js and
+// This is that one rule. providers/history-catalog.js, main/index.js and
 // server/compose.js all delegate here; the history rows define the groups, so
 // every producer has to agree with THIS, not with a reasonable-looking variant.
 //

@@ -8,6 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { cleanDaemonEnv } = require('../../../bin/harbor-bin.cjs');
 const { createHistoryIndex } = require('../../src/main/providers/history-index.js');
+const { projectLabelForCwd } = require('../../src/shared/project-label.cjs');
 
 const ROOT = path.resolve(__dirname, '../../..');
 
@@ -17,8 +18,6 @@ test('Node index paths derive from the configured home and Windows cwd labels ro
   const config = path.join(home, 'config.json');
   const projectsDir = path.join(home, 'Claude Data', 'projects');
   const cacheDir = path.join(home, 'Harbor Cache');
-  // An empty index root is readable. A missing configured root is an error.
-  fs.mkdirSync(projectsDir, { recursive: true });
   fs.writeFileSync(config, JSON.stringify({
     paths: { projectsDir, cacheDir },
     profiles: [],
@@ -26,7 +25,10 @@ test('Node index paths derive from the configured home and Windows cwd labels ro
   const index = createHistoryIndex({ home, projectsDir, cacheDir });
   // A username with a SPACE in it is the point of this fixture, not whose it is.
   // Only a foreign Windows path gets the origin prefix on a POSIX host.
-  assert.equal(index.projectLabel('C:\\Users\\Ada Lovelace\\dev\\harbor'), process.platform === 'win32' ? 'dev/harbor' : 'win: dev/harbor');
+  assert.equal(projectLabelForCwd('C:\\Users\\Ada Lovelace\\dev\\harbor', home), process.platform === 'win32' ? 'dev/harbor' : 'win: dev/harbor');
+  // An empty index root is readable. A missing configured root is an error.
+  assert.throws(() => index.run(['emit', '--all']), /no folder/);
+  fs.mkdirSync(projectsDir, { recursive: true });
   assert.equal(index.run(['emit', '--all']), '');
 });
 

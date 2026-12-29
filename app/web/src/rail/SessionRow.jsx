@@ -1,4 +1,6 @@
 import { runStateCue } from '../../../src/shared/session-run-state.cjs';
+import { quietSince, railStatus } from '../../../src/renderer/sidebar/rail-status.cjs';
+import { pulse } from '../../../src/renderer/pulse.js';
 import React from 'react';
 import { ProjectIcon } from './ProjectIcon.jsx';
 import { formatRelative } from './format.js';
@@ -12,6 +14,8 @@ export function SessionRow({
   const needsAnswer = cue?.kind === 'blocked';
   const working = cue?.kind === 'running';
   const title = session.childTitle || session.title;
+  // What was looked at is known to the computer alone, so here an hour of quiet is enough for grey.
+  const light = railStatus({ runState: cue, dormant: session.dormant, sinceMs: quietSince(session) });
 
   return (
     <button
@@ -25,11 +29,11 @@ export function SessionRow({
       onClick={() => onSelect(session)}
     >
       <ProjectIcon label={row.project?.label || session.project} url={iconUrl} />
-      <span className={`session-dot${session.isLive ? ' live' : ''}${working ? ' working' : ''}${needsAnswer ? ' blocked' : ''}${cue?.kind === 'background' ? ' background' : ''}`} aria-hidden="true" />
+      <span ref={light.kind === 'running' ? pulse : undefined} className={`session-dot ${light.kind}`} aria-hidden="true" />
       {/* ONE encoding of state per row. This said it three times at once: the
           dot, the word "Idle" under the title, and an "Idle" pill on the
           right, so the loudest thing on a row was the least useful fact about
-          it. The dot carries live/blocked, the pill carries only a state worth
+          it. The dot carries the state, the pill carries only a state worth
           acting on, and the meta line is left for the time. */}
       <span className="session-body">
         <span className="session-title">{title}</span>

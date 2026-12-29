@@ -256,6 +256,7 @@ function createTakeoverOwner(options = {}) {
     const { pid, ownerGone } = await probeSessionOwner(sessionId);
     if (ownerGone) return { pid, ownerGone: true };
 
+    if (options.isReadOnly?.(sessionId)) throw new Error('Delegated agents are read-only.');
     assertSignalsAllowed(pid);
     if (platform?.killProcess) {
       const result = await platform.killProcess(pid, 'SIGTERM');

@@ -246,6 +246,7 @@ test('the header shows only reported context, and plain status words', async () 
   assert.equal(statusFact({ session: { isLive: true, paneId: 'p' }, header: { blocked: true } }).label, 'Waiting on you');
   assert.equal(statusFact({ session: { isLive: true, paneId: 'p' }, header: { working: true }, meter: '1m 12s · ↓ 2.4k' }).label, 'Working 1m 12s · ↓ 2.4k');
   assert.equal(statusFact({ session: { isLive: true, paneId: 'p' }, header: { lastWriteMs: now - 12 * 60_000 }, now }).label, 'Idle 12m 00s');
+  assert.deepEqual([12, 59, 61].map((min) => statusFact({ session: { isLive: true, paneId: 'p' }, header: { lastWriteMs: now - min * 60_000 }, now }).kind), ['idle', 'idle', 'quiet'], 'green for an hour, then the grey ring');
   assert.equal(statusFact({ session: { isLive: false }, header: null, now }).label, 'Not running');
   assert.equal(statusFact({ session: { isLive: true, paneId: 'p', agentStatus: 'working' }, header: { working: true, stale: true }, now }).label, 'Last seen working', 'a cached header never claims the session is working now');
 });

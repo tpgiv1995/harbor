@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const {
   createIconGenerator,
-  projectsFromIndex,
+  projectsFromSessions,
   promptFor,
   scheduleIconGen,
 } = require('../../src/main/providers/icon-gen.js');
@@ -72,7 +72,7 @@ function generator(files, overrides = {}) {
     home: HOME,
     platform: 'win32',
     cacheDir: files.cacheDir,
-    indexFile: files.indexFile,
+    listSessions: () => (fs.existsSync(files.indexFile) ? Object.values(JSON.parse(fs.readFileSync(files.indexFile, 'utf8')).files) : []),
     stateFile: files.stateFile,
     iconsDir: files.iconsDir,
     keyFiles: [files.keyFile],
@@ -312,17 +312,6 @@ test('the automatic scheduler runs once after startup and again daily', async ()
   assert.equal(handle.unrefCalls, 2);
 });
 
-test('one session resumed under several config homes is still one session', () => {
-  const projects = projectsFromIndex({
-    files: {
-      a: { id: 'same-session', cwd: 'C:\\dev\\thing', start: '2026-08-10T00:00:00Z', last: '2026-08-10T01:00:00Z' },
-      b: { id: 'same-session', cwd: 'C:\\dev\\thing', start: '2026-08-10T00:00:00Z', last: '2026-08-10T01:00:00Z' },
-    },
-  }, { home: HOME, platform: 'win32' });
-
-  assert.deepEqual(projects.map((p) => [p.label, p.sessions]), [['thing', 1]]);
-});
-
 test('the prompt describes the house style and never asks for lettering', () => {
   const prompt = promptFor('Loss-Run-Mapper');
   assert.match(prompt, /Loss Run Mapper/u, 'separators become words, not hyphens read aloud');
@@ -331,11 +320,11 @@ test('the prompt describes the house style and never asks for lettering', () => 
 });
 
 test('an orchestration worktree never becomes an icon candidate', () => {
-  const index = { v: 2, files: {
-    a: { id: 'a', cwd: 'C:\\dev\\.orch\\batch-7', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
-    b: { id: 'b', cwd: 'C:\\dev\\misc-ad-hoc\\.orch\\b1-foundation', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
-    c: { id: 'c', cwd: 'C:\\dev\\harbor', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
-  } };
-  const labels = projectsFromIndex(index, { home: HOME, platform: 'win32' }).map((p) => p.label);
+  const sessions = [
+    { id: 'a', cwd: 'C:\\dev\\.orch\\batch-7', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
+    { id: 'b', cwd: 'C:\\dev\\misc-ad-hoc\\.orch\\b1-foundation', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
+    { id: 'c', cwd: 'C:\\dev\\harbor', start: '2026-08-10T00:00:00Z', last: '2026-08-10T02:00:00Z' },
+  ];
+  const labels = projectsFromSessions(sessions, { home: HOME, platform: 'win32' }).map((p) => p.label);
   assert.deepEqual(labels, ['harbor']);
 });

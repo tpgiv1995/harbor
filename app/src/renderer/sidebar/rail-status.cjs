@@ -1,36 +1,37 @@
 'use strict';
 
-// ONE STATUS LIGHT PER RAIL ROW (2026-10-06). One status spot with a color
-// per status, and a different mark for not running than for dormant. A row
-// used to carry two dots: the run state before the provider logo, and a
-// "needs your look" dot before the title
-// (renderer/stage/unseen-completions.cjs), and the
-// "finished" dot was the same blue as "working". This decides the ONE state
-// the light shows, in the order to act on them: an answer owed,
-// then work in flight, then a finished turn not yet seen, then a session
-// that is merely ready, then one Harbor put to sleep, then nothing running.
-// The project header's count (`.pg-attn`) still counts blocked and finished.
+// THE FOUR STATUS LIGHTS (2026-12-29), the same in the list, a window's header, the title bar, the search and on
+// the phone. In the order to act on them:
+//   blocked  gold: it asks a question or wants a permission
+//   running  blue: it works, or waits for its own helpers, jobs and watchers (session-run-state.cjs says which count)
+//   ready    green: it finished and waits for the next message
+//   asleep   a grey ring: closed, put to sleep, or seen and quiet for over an hour
+// Before this a session that had sat for hours was green because its program still ran, "finished" was violet and
+// background work a second, paler blue. What the light does not say, the words on it do. `unseen` marks a row that
+// finished since it was last looked at, in every state: its name stands out like unread mail.
 
-function railStatus({ runState = null, attention = null, dormant = false } = {}) {
-  // A session outside Harbor keeps its own colour and says where it runs.
-  if (runState?.where) {
-    const label = { blocked: 'Waiting on your answer', running: 'Working', ready: 'Ready' }[runState.kind];
-    return { kind: runState.kind, label: `${label} ${runState.where}`, detail: null };
-  }
-  if (runState?.kind === 'blocked' || attention === 'blocked') {
-    return { kind: 'blocked', label: 'Waiting on your answer' };
-  }
+const QUIET_MS = 60 * 60 * 1000;
+// When the session last did something, by its own record.
+const quietSince = (session) => Math.max(session?.lastActiveMs || 0, session?.background?.lastTurnEndMs || 0) || null;
+
+function railStatus({ runState = null, attention = null, dormant = false, sinceMs = null, now = Date.now() } = {}) {
+  const where = runState?.where ? ` ${runState.where}` : '';
+  const unseen = attention === 'finished';
+  const light = (kind, label, detail = null) => ({ kind, label, detail, unseen });
+  if (runState?.kind === 'blocked' || attention === 'blocked') return light('blocked', `Waiting on your answer${where}`);
   if (runState?.kind === 'running') {
-    const verb = String(runState.label || '').trim();
-    return { kind: 'running', label: verb && verb.toLowerCase() !== 'working' ? `Working: ${verb}` : 'Working' };
+    const verb = where ? '' : String(runState.label || '').trim();
+    return light('running', verb && verb.toLowerCase() !== 'working' ? `Working: ${verb}` : `Working${where}`);
   }
-  if (runState?.kind === 'background') {
-    return { kind: 'background', label: `Running in the background: ${runState.label}`, detail: runState.tooltip || null };
+  if (runState?.kind === 'background') return light('running', `Working in the background: ${runState.label}`, runState.tooltip || null);
+  const news = 'Finished since you last looked';
+  if (runState?.kind === 'ready') {
+    if (unseen) return light('ready', `${news}${where}`);
+    if (sinceMs && now - sinceMs >= QUIET_MS) return light('asleep', `Quiet for over an hour${where}`);
+    return light('ready', `Ready${where}`);
   }
-  if (attention === 'finished') return { kind: 'finished', label: 'Finished since you last looked' };
-  if (runState?.kind === 'ready') return { kind: 'ready', label: 'Ready' };
-  if (dormant) return { kind: 'dormant', label: 'Asleep: Harbor ended it after it sat idle. Open it to resume.' };
-  return { kind: 'stopped', label: 'Not running' };
+  const off = dormant ? 'Asleep: Harbor ended it after it sat idle. Open it to resume.' : 'Not running';
+  return light('asleep', off, unseen ? news : null);
 }
 
-module.exports = { railStatus };
+module.exports = { QUIET_MS, quietSince, railStatus };

@@ -13,10 +13,41 @@ function sessionLiveOwned(session, pane, header, now = Date.now()) {
   if (alive != null) return alive;
   return Boolean(evidence.lastWriteMs && now - evidence.lastWriteMs < 3 * 60 * 1000);
 }
+// WHAT COUNTS AS WORK ONCE THE TURN IS OVER (2026-12-29): what the session will be woken by. A blue light for a
+// session that is done is as wrong as a green one for a session that waits for its helpers, so three things do not
+// count: a command that never ends by itself (a server, a log being followed, the session's own watcher, whose jobs
+// stand beside it), a job whose end nobody will hear of any more, and a last answer that did not come.
+// "Started in an earlier turn" is not the test: a rebuild was still awaited 37 minutes and six turns later.
+const NEVER_ENDS = [
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|preview|watch)\b/i,
+  /\b(?:vite|astro|next|nuxt|ng|webpack)\s+(?:dev|serve|start|preview)\b/i,
+  /\bvite(?:\.js)?["']?\s*(?:$|[>|]|--(?!version|help))/i,
+  /\b(?:nodemon|http-server|live-server|uvicorn|gunicorn)\b|\bnpx\s+serve\b|\bflask\s+run\b|\brails\s+s(?:erver)?\b|\bphp\s+-S\b|\bhttp\.server\b/i,
+  /\bdocker[ -]compose\s+up\b(?!.*\s(?:-d|--detach|--wait)\b)/i,
+  /\btail\s+(?:\S+\s+)*?(?:-\w*[fF]\w*|--follow\S*)(?=\s|$)[^|]*$/,
+  /\bGet-Content\b[^|]*\s-Wait\b[^|]*$/i,
+  /\s--watch\b(?!=false)/,
+  /\bwatch\.mjs["']?\s+wait\b/,
+];
+const HOUR = 60 * 60 * 1000;
+const HEARD_OF = { command: 9 * HOUR, mcp: HOUR }; // for a command, the sleep rule's own limit (daemon/dormancy.js)
+const LAST_ANSWER_MS = 10 * 60 * 1000;
+// The last thing a command line does is what keeps it running.
+function neverEnds(task) {
+  if (task?.kind !== 'command') return false;
+  const last = String(task.command || '').split(/&&|\|\||;|\n/).map((part) => part.trim()).filter(Boolean).pop() || '';
+  return !/^timeout\s/.test(last) && NEVER_ENDS.some((rule) => rule.test(last));
+}
+function awaitedTasks(background, now = Date.now()) {
+  return (background?.outstanding || []).filter((task) => !task.standing && !(now - task.startedMs > HEARD_OF[task.kind]));
+}
+function awaitsWork(background, now = Date.now()) {
+  if (!background) return false;
+  return awaitedTasks(background, now).length > 0
+    || Boolean(background.awaitingFinal && !(now - background.lastSignalMs > LAST_ANSWER_MS));
+}
 function backgroundBusy(session, header, pane, now = Date.now()) {
-  const background = session?.background;
-  return Boolean(sessionLiveOwned(session, pane, header, now) && background
-    && (background.outstanding?.length || background.awaitingFinal));
+  return awaitsWork(session?.background, now) && sessionLiveOwned(session, pane, header, now);
 }
 // A Claude session that runs in a window of its own, outside Harbor, says what it
 // is doing itself: { status, waitingFor }. It can only be answered where it runs.
@@ -37,7 +68,7 @@ function runStateCue(session = {}, pane, header, now = Date.now()) {
     return { kind: 'running', label: verb, ariaLabel: `running: ${verb}` };
   }
   if (alive && backgroundBusy(session, header, pane, now)) {
-    const tasks = session.background.outstanding || [];
+    const tasks = awaitedTasks(session.background, now);
     const agents = tasks.filter((t) => t.delegated || t.kind === 'agent').length;
     const label = agents ? `waiting on ${agents} agent${agents === 1 ? '' : 's'}`
       : tasks.length && tasks.every((t) => t.kind === 'monitor') ? 'watching'
@@ -47,4 +78,4 @@ function runStateCue(session = {}, pane, header, now = Date.now()) {
   }
   return alive ? { kind: 'ready', label: 'ready', ariaLabel: 'ready' } : null;
 }
-module.exports = { processAliveFromEvidence, sessionLiveOwned, backgroundBusy, runStateCue };
+module.exports = { processAliveFromEvidence, sessionLiveOwned, neverEnds, awaitsWork, backgroundBusy, runStateCue };

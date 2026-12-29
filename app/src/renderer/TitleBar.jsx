@@ -335,6 +335,12 @@ function pendingList(state) {
     .filter((p) => p && isNewerVersion(p.latest, p.installed) && !(p.dismissed || []).includes(p.latest));
 }
 
+// Harbor's own newer version, unless it was skipped (main/providers/harbor-release.js).
+function newHarbor(state) {
+  const harbor = state?.harbor;
+  return harbor && !harbor.skipped && isNewerVersion(harbor.latest, harbor.installed) ? harbor : null;
+}
+
 // Providers with a recent successful install still worth reviewing. Config drift
 // usually shows on the CLI's FIRST RUN after an update, hours later, so the chip
 // must stay reachable for a few days after an install, otherwise the compare and
@@ -620,6 +626,65 @@ function ProviderRow({ provider, onChanged }) {
   );
 }
 
+// Harbor itself, first in the list. It has no Install: the download page names the
+// file for each system and what the system will warn of.
+function HarborRow({ harbor, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const newer = isNewerVersion(harbor.latest, harbor.installed);
+  const skip = async () => {
+    setError('');
+    try {
+      const answer = await window.harbor.cliUpdates.dismiss({ provider: 'harbor', version: harbor.latest });
+      if (!answer?.ok) setError(answer?.reason || 'could not skip this version');
+    } catch (failed) { setError(String(failed?.message || failed)); }
+    onChanged?.();
+  };
+  return (
+    <div className={`upd-row upd-harbor${newer && !harbor.skipped ? ' pending' : ''}`}>
+      <div className="upd-row-head">
+        <span className="upd-name">Harbor</span>
+        <span className="upd-versions">
+          <span className="upd-from">{harbor.installed}</span>
+          {newer ? <><span className="upd-arrow" aria-hidden="true">{'→'}</span><span className={`upd-to${harbor.skipped ? '' : ' new'}`}>{harbor.latest}</span></> : null}
+        </span>
+      </div>
+      {harbor.error ? <div className="upd-note-error">{harbor.error}</div> : null}
+      {!newer && harbor.latest && !harbor.error ? <div className="upd-uptodate">up to date</div> : null}
+      {newer ? (
+        <>
+          <div className="upd-uptodate">
+            {harbor.skipped ? `${harbor.latest} is available, skipped.`
+              : harbor.fromSource ? 'This copy runs from its source folder: get the new code with git pull, then run npm ci and npm run build in app, and restart Harbor.'
+                : 'Install it over this one. Your sessions, notes and settings stay.'}
+          </div>
+          <div className="upd-actions">
+            <a className="upd-btn primary" href={harbor.url} target="_blank" rel="noopener noreferrer">{harbor.fromSource ? 'Open release page' : 'Open download page'}</a>
+            {harbor.skipped ? null : <button type="button" className="upd-btn" onClick={skip}>Skip this version</button>}
+            {harbor.sections?.length ? (
+              <button type="button" className={`upd-btn upd-notes-toggle${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? 'Hide what’s new' : 'What’s new'}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+      {newer && open ? (
+        <div className="upd-notes">
+          {harbor.sections.map((section) => (
+            <div className="upd-section" key={section.version}>
+              <div className="upd-section-title">{section.version}</div>
+              {section.lines.length ? section.lines.map((line) => <div className="upd-line" key={line}><div className="upd-line-text">{line}</div></div>)
+                : <div className="upd-empty">The release page has the list.</div>}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {error ? <div className="upd-note-error" role="alert">{error}</div> : null}
+    </div>
+  );
+}
+
 function UpdatesChip({ report }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
@@ -651,7 +716,9 @@ function UpdatesChip({ report }) {
   // The chip shows for a pending update OR for a recent install still worth a
   // config review, so the compare and restore controls do not disappear the
   // instant an install succeeds (2026-09-03).
-  const visible = pending.length > 0 || reviewable.length > 0;
+  const harbor = newHarbor(state);
+  const count = pending.length + (harbor ? 1 : 0);
+  const visible = count > 0 || reviewable.length > 0;
   useEffect(() => { if (!visible) setOpen(false); }, [visible]);
 
   const toggle = () => {
@@ -674,7 +741,7 @@ function UpdatesChip({ report }) {
   };
 
   useEffect(() => {
-    report({ count: pending.length, reviewOnly: visible && !pending.length, checking, checked: state?.checkedAt,
+    report({ count, reviewOnly: visible && !count, checking, checked: state?.checkedAt,
       open: () => chipRef.current?.click(), check: checkNow });
   }, [state, checking, report]);
   if (!visible) return null;
@@ -683,10 +750,12 @@ function UpdatesChip({ report }) {
     .filter(Boolean);
   // Amber and a count while an update is pending; a quiet "review" once nothing
   // is pending but a recent install can still be checked for config drift.
-  const reviewOnly = pending.length === 0;
+  const reviewOnly = count === 0;
+  const onlyHarbor = harbor && count === 1;
   const chipTitle = reviewOnly
     ? 'A CLI was updated recently: review what it changed or restore its config here'
-    : 'A provider CLI has an update available (nothing installs until you click Install)';
+    : onlyHarbor ? `Harbor ${harbor.latest} is available. See what is new and where to get it.`
+      : `${harbor ? 'Harbor and a provider CLI have' : 'A provider CLI has'} an update available (nothing installs until you click Install)`;
 
   return (
     <>
@@ -700,22 +769,23 @@ function UpdatesChip({ report }) {
         aria-expanded={open}
       >
         <span className="updates-dot" aria-hidden="true" />
-        {reviewOnly ? 'review' : `${pending.length} ${pending.length === 1 ? 'update' : 'updates'}`}
+        {reviewOnly ? 'review' : onlyHarbor ? `Harbor ${harbor.latest} is out` : `${count} ${count === 1 ? 'update' : 'updates'}`}
       </button>
       {open ? createPortal(
         <>
-          <button type="button" tabIndex={-1} className="menu-backdrop" aria-label="Close CLI updates" onClick={() => setOpen(false)} />
-          <div className="updates-menu" style={pos ? { top: pos.top, left: pos.left } : undefined} aria-label="CLI updates">
+          <button type="button" tabIndex={-1} className="menu-backdrop" aria-label="Close updates" onClick={() => setOpen(false)} />
+          <div className="updates-menu" style={pos ? { top: pos.top, left: pos.left } : undefined} aria-label="Updates">
             <div className="updates-menu-head">
-              <span className="updates-menu-title">CLI updates</span>
+              <span className="updates-menu-title">Updates</span>
               <span className="updates-checked">{`checked ${relAgo(state?.checkedAt)}`}</span>
               <button type="button" className="upd-btn" disabled={checking} onClick={checkNow}>
                 {checking ? 'Checking…' : 'Check now'}
               </button>
             </div>
             <div className="updates-note">
-              Harbor never installs a CLI update on its own. Read what changes first.
+              Nothing installs on its own. Read what changes first.
             </div>
+            {state?.harbor ? <HarborRow harbor={state.harbor} onChanged={refresh} /> : null}
             {rows.map((provider) => (
               <ProviderRow key={provider.id} provider={provider} onChanged={refresh} />
             ))}

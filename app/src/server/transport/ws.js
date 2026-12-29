@@ -397,7 +397,7 @@ function createSelfOriginHostsCache({
 
 function createWebSocketTransport({
   server, router, token, tailnetAuth = null, path = '/ws',
-  queueLimit = 256, queueMaxBytes, onClientGone = null,
+  queueLimit = 256, queueMaxBytes, onClientConnected = null, onClientGone = null,
   heartbeatMs = HEARTBEAT_MS, logger = console, selfOriginHosts = [],
   // Live getter: called on each upgrade (result TTL-cached below). compose.js
   // passes one that re-runs MagicDNS discovery so a server that booted before
@@ -534,6 +534,7 @@ function createWebSocketTransport({
       if (deliverPush && !deliverPush(clientId, channel, args)) return;
       enqueue(channel, { type: 'push', channel, args }, coalesceKey(channel, args));
     });
+    onClientConnected?.(clientId);
     // ONE teardown path for every way a client can leave: a clean close, a
     // dropped socket, and a heartbeat timeout (which calls terminate(), and
     // terminate emits 'close'). Anything this client acquired is released here.
