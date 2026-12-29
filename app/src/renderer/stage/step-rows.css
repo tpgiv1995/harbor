@@ -15,21 +15,27 @@
 .conv-step button:hover, .conv-earlier button:hover { text-decoration: underline; }
 .conv-step-text { color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
-/* A message's time stands on its own last line, so it costs no line of the window. The words leave room for it at
-   their end (--clock, Conversation.jsx); a message that ends in code, a table or a picture gives it a line below.
-   Copy and Quote take the time's place while the pointer is on the message or a key reaches them. */
-.conv-user:has(+ .conv-turn-meta) > .conv-user-text:last-child > :is(.md-p:last-child, .md-list:last-child > li:last-child)::after,
-.conv-user.command:has(+ .conv-turn-meta) > .conv-user-text:last-child::after,
-.conv-assistant > :is(.md-p:nth-last-child(2), .md-list:nth-last-child(2) > li:last-child)::after {
-  content: ''; display: inline-block; width: var(--clock, 0); height: 1px;
-}
-.conv-user:has(+ .conv-turn-meta):not(.command, :has(> .conv-user-text:last-child > :is(.md-p, .md-list):last-child)) { padding-bottom: 28px; }
-.conv-assistant:not(:has(> :is(.md-p, .md-list):nth-last-child(2))) { padding-bottom: 20px; }
-.conv-assistant > :nth-last-child(2) { margin-bottom: 0; }
-.conv-reply-foot { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 20px; min-width: 40px; justify-content: flex-end; }
+/* A message's time stands under it: at the left under what the agent wrote, at the right under the person's own.
+   Copy and Quote take its place while the pointer is on the message or a key reaches them, so nothing moves.
+   A message that came without a time gets no empty line: its buttons stand at the end of its words. */
+.conv-reply-foot { position: relative; z-index: 1; display: flex; align-items: center; width: max-content; min-width: 40px; height: 18px; }
+.conv-assistant:has(> .conv-reply-foot:not(.bare)) { padding-bottom: 0; }
+.conv-assistant > :nth-last-child(2), .conv-assistant > .md-list:nth-last-child(2) > li:last-child { margin-bottom: 0; }
 .conv-turn-meta { position: relative; }
-.conv-turn-meta:not(.peer) { display: flex; align-items: center; justify-content: flex-end; min-width: 40px; height: 20px; margin: calc(-30px - var(--conv-gap)) 10px 10px 0; }
-.conv-tools { position: absolute; z-index: 1; right: 0; bottom: 0; display: flex; gap: 2px; height: 20px; opacity: 0; pointer-events: none; }
+.conv-turn-meta:not(.peer) { display: flex; align-items: center; justify-content: flex-end; min-width: 40px; height: 18px; margin: calc(1px - var(--conv-gap)) 16px 0 0; padding: 0; }
+.conv-user:has(+ .conv-turn-meta.bare) > .conv-user-text:last-child > .md-p:last-child::after,
+.conv-user:has(+ .conv-turn-meta.bare) > .conv-user-text:last-child > .md-list:last-child > li:last-child::after,
+.conv-user.command:has(+ .conv-turn-meta.bare) > .conv-user-text:last-child::after,
+.conv-assistant:has(> .conv-reply-foot.bare) > .md-p:nth-last-child(2)::after,
+.conv-assistant:has(> .conv-reply-foot.bare) > .md-list:nth-last-child(2) > li:last-child::after {
+  content: ''; display: inline-block; width: 48px; height: 1px;
+}
+.conv-user:has(+ .conv-turn-meta.bare):not(.command, :has(> .conv-user-text:last-child > :is(.md-p, .md-list):last-child)) { padding-bottom: var(--mine-foot, 29px); }
+.conv-assistant:has(> .conv-reply-foot.bare):not(:has(> :is(.md-p, .md-list):nth-last-child(2))) { padding-bottom: 22px; }
+.conv-reply-foot.bare { position: absolute; right: var(--bubble-in); bottom: 2px; height: 20px; }
+.conv-turn-meta.bare { height: 20px; margin: calc(-29px - var(--conv-gap)) 19px 9px 0; }
+.conv-tools { position: absolute; z-index: 1; inset: 0 0 0 auto; display: flex; align-items: center; gap: 2px; opacity: 0; pointer-events: none; }
+.conv-reply-foot:not(.bare) .conv-tools { inset: 0 auto 0 -2px; }
 .conv-tool { display: grid; place-items: center; width: 19px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-soft); cursor: pointer; }
 .conv-tool:hover { background: rgba(255, 255, 255, 0.1); color: var(--tx); }
 .conv-tool.done { color: var(--live); }
@@ -73,14 +79,13 @@
 /* The way to the "New since you looked" line stands left of Latest, which keeps its place. */
 @container win (max-width: 420px) { .conv-jump-more { display: none; } }
 @container win (max-width: 200px) { .conv-jump-since:not(:last-child) > span { display: none; } }
-.conv-act-group.thought .conv-act-group-summary { color: var(--sub) }
-/* One or two windows: the text is a size larger and stops before a line gets too long to follow. */
+.conv-act-group.thought .conv-act-group-summary { color: var(--step-sub) }
+/* One or two windows: a message stops before a line gets too long to follow. In small windows the edge is narrower.
+   styles.css loads after this file, so a rule here that changes one of its own names the window too. */
 @container win (min-width: 660px) {
-  .conv { padding: 12px 16px; }
-  .conv-body { --conv-gap: 9px; }
-  .conv-user, .conv-assistant { font-size: 13.5px; line-height: 21px; }
-  .conv-assistant > :is(.md-p, .md-list) { max-width: 92%; }
-  .conv-act-group-toggle, .conv-act :is(.conv-act-said, .conv-act-verb, .conv-act-chip) { font-size: 12px; }
+  .win2 .conv { padding: 12px; }
+  .win2 .conv-assistant { max-width: 86%; }
+  .win2 .conv-user { max-width: 72%; }
 }
-@container win (max-width: 377px) { .conv { padding-inline: 11px; } .conv-body { --conv-gap: 5px; } }
+@container win (max-width: 377px) { .win2 .conv { padding-inline: 5px; } }
 .conv-working-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

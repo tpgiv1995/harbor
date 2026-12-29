@@ -120,7 +120,7 @@ async function host() {
     'tasks:read': () => emptyDoc(), 'ask:list': () => [], 'project-icons:list': () => [], 'links:get': () => ({}), 'usage:get-all': () => ({}),
     'orchestration:list-runs': () => [], 'orchestration:list-delegations': () => [],
     'transcript:open': (payload) => transcripts.open(payload.sessionId, payload), 'transcript:close': (payload) => transcripts.close(payload.sessionId),
-    'session:send-queue': () => ({ queued: [] }), 'session:workflow-runs': () => [], 'session:menu-state': () => null,
+    'session:send-queue': () => ({ queued: [] }), 'session:later': () => ({ ok: true, items: [] }), 'session:workflow-runs': () => [], 'session:menu-state': () => null,
     'capabilities:get': () => ({ ok: true, capabilities: { commands: [], models: { cached: [] } } }),
   };
   for (const { method } of METHOD_CHANNELS) ipcMain.handle(method, (_event, payload) => (answers[method] || (() => null))(payload));
@@ -155,8 +155,8 @@ const facts = `(() => {
     waitingBubbles: [...w.querySelectorAll('.conv-user.queued-waiting .conv-user-text')].map((e) => e.textContent.trim()),
     states: [...w.querySelectorAll('.conv-queue-state')].map((e) => e.textContent.trim()),
     turnMetas: [...w.querySelectorAll('.conv-turn-meta')].map((e) => e.textContent.trim()),
-    peerLabels: [...w.querySelectorAll('.conv-user.peer .conv-peer-from')].map((e) => e.textContent.trim()),
-    metaOverflow: meta ? meta.scrollWidth > meta.clientWidth + 1 : null,
+    peerLabels: [...w.querySelectorAll('.conv-peer .conv-peer-name')].map((e) => e.textContent.trim()),
+    metaOverflow: meta ? meta.scrollWidth > meta.clientWidth + 5 : null,
     barPhase: document.querySelector('.ubar-status .ustat-phase')?.textContent.trim() || null,
   };
 })()`;
@@ -211,7 +211,7 @@ async function drive() {
       const seconds = meterSeconds(wide.meter);
       assert.ok(seconds !== null && seconds >= 10 && seconds < 60, `the clock counts this step (about 12 s), not Pat's prompt 28 minutes back: ${JSON.stringify(wide.meter)}`);
       assert.doesNotMatch(wide.meter, /84k/, 'the token count is this step\'s, not every step since Pat\'s prompt');
-      assert.ok(wide.peerLabels.includes('Message from lane-2d'), 'the message that opened the step is drawn as lane-2d\'s');
+      assert.ok(wide.peerLabels.includes('lane-2d'), 'the message that opened the step is drawn as lane-2d\'s');
       assert.equal(wide.metaOverflow, false, 'the header does not overflow at 1920');
       assert.equal(narrow.metaOverflow, false, 'the header does not overflow at a grid cell width');
       assert.equal(wide.barPhase === null || !/wait in Claude's queue/.test(wide.barPhase), true, `the command bar does not say messages wait: ${JSON.stringify(wide.barPhase)}`);

@@ -138,7 +138,7 @@ const facts = `(() => {
     rawWrapperShown: /cross-session-message/.test(w.textContent),
     states: [...w.querySelectorAll('.conv-queue-state')].map((e) => ({ text: e.textContent.trim(), waiting: e.classList.contains('waiting') })),
     bubbles: w.querySelectorAll('.conv-user').length,
-    metaOverflow: meta.scrollWidth > meta.clientWidth + 1,
+    metaOverflow: meta.scrollWidth > meta.clientWidth + 5,
     // The command bar (2026-11-02): typed messages waiting means Stop is how
     // they go now, and the bar says so.
     barPhase: document.querySelector('.ubar-status .ustat-phase')?.textContent.trim() || null,

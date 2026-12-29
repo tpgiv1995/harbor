@@ -19,7 +19,7 @@
   /* The chat never slides sideways; what is wide (a table, code) scrolls inside itself. */
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  padding: 15px;
+  padding: 15px 8px;
   /* A short conversation used to sit at the TOP of a 694px scroller holding
      512px of content, leaving 170px of nothing between the newest message and
      the composer: measured at 430x873. Every chat surface people know puts the
@@ -34,11 +34,10 @@
    assistant blocks and three tool rows read as one undifferentiated column and
    the only cue that a new turn had started was the repeated CLAUDE label. */
 .conv-body {
+  --conv-gap: 10px;
   display: flex;
   flex-direction: column;
-  /* Tool rows sit 10px apart; a reply block adds 4px of its own, so it is 14px
-     below whatever came before. */
-  gap: 10px;
+  gap: var(--conv-gap);
   /* `margin-top: auto` rather than `justify-content: flex-end` on the scroller:
      flex-end on an overflowing scroll container pushes content out through the
      TOP, where it cannot be scrolled back to. With auto margin, an overflowing
@@ -80,18 +79,19 @@
 
 .conv-user {
   align-self: flex-end;
-  max-width: 92%;
-  padding: 10px 14px;
-  border: 1px solid var(--ln);
-  border-radius: 16px 16px 5px 16px;
-  background: rgb(255 255 255 / 6%);
-  color: var(--tx);
+  max-width: 88%;
+  padding: 10px 16px;
+  border: 1px solid var(--mine-ln);
+  border-radius: 22px;
+  background: var(--mine);
+  color: var(--mine-tx);
   font-size: 15px;
   word-break: break-word;
 }
 
+.conv-user a, .conv-user a:visited { color: var(--mine-link); }
+
 .conv-user.command {
-  color: var(--sub);
   font-family: var(--font-mono);
   font-size: 13px;
 }
@@ -100,43 +100,39 @@
   margin: 0;
 }
 
-/* When a prompt or reply was written, in the phone's own time zone (2026-11-16, as on the desktop). Under a prompt
-   it stands on the prompt's own last line, which leaves room for it (--clock); a prompt that ends in code, a table
-   or a picture gives it a line below. A reply has it as a quiet line under it. The full date is in its title. */
-.conv-user:has(+ .conv-time-row) > .conv-user-text:last-child > :is(.md-p:last-child, .md-list:last-child > li:last-child)::after,
-.conv-user.command:has(+ .conv-time-row) > .conv-user-text:last-child::after {
-  content: ''; display: inline-block; width: var(--clock, 0); height: 1px;
-}
-.conv-user:has(+ .conv-time-row):not(.command, :has(> .conv-user-text:last-child > :is(.md-p, .md-list):last-child)) { padding-bottom: 30px; }
-.conv-time-row {
-  align-self: flex-end;
-  display: flex;
-  align-items: center;
-  height: 20px;
-  /* Back up over the gap between rows and the prompt's own foot, then hand the same room back. */
-  margin: calc(-31px - 10px) 14px 11px 0;
-  pointer-events: none;
-}
+/* When a prompt or reply was written, in the phone's own time zone (2026-11-16, as on the desktop). It stands under the
+   message: at the left under what the agent wrote, at the right under the person's own. The full date is in its title. */
+.conv-time-row { align-self: flex-end; height: 18px; margin: calc(1px - var(--conv-gap)) 17px 0 0; }
 .conv-time {
-  color: var(--fnt);
-  font: 500 11px var(--font-ui);
+  display: block;
+  width: max-content;
+  color: var(--step);
+  font: 400 12px/18px var(--font-ui);
   white-space: nowrap;
 }
-.conv-time-reply {
-  display: block;
-  margin-top: var(--space-1);
-}
+.conv-assistant:has(> .conv-time-reply) { padding-bottom: 0; }
+.conv-assistant:has(> .conv-time-reply) > :nth-last-child(2),
+.conv-assistant:has(> .conv-time-reply) > .md-list:nth-last-child(2) > li:last-child { margin-bottom: 0; }
 
+/* What the agent wrote: plain text on the page. */
 .conv-assistant {
-  align-self: stretch;
+  position: relative;
+  align-self: flex-start;
+  width: fit-content;
   max-width: 100%;
-  margin-top: var(--space-1);
-  padding: 0 var(--space-1);
+  padding: 2px var(--bubble-in);
   color: var(--tx);
   font-size: 15px;
   line-height: 1.5;
   word-break: break-word;
 }
+
+/* What another session wrote is a named line, never a bubble on the person's side (PeerMessage.jsx). */
+.conv-peer { padding-inline: var(--bubble-in); }
+.conv-peer-head { min-height: var(--touch-min); margin: -10px 0; font-size: 14px; }
+.conv-peer-body { font-size: 14px; }
+.conv-peer-time { font-size: 11px; }
+.conv-peer-head .conv-act-caret { width: 13px; height: 13px; }
 
 /* Links: Chromium and Safari use their own dark blue without a rule, which
    cannot be read here (2026-12-25; the desktop's rule is in styles.css). */
@@ -385,7 +381,7 @@ a, a:visited {
 .conv-act {
   position: relative;
   align-self: stretch;
-  padding: 0 var(--space-1);
+  padding: 0 var(--bubble-in);
   font-size: 13px;
 }
 
@@ -495,11 +491,11 @@ a, a:visited {
   max-width: 100%;
   min-height: var(--touch-min);
   margin: -10px 0;
-  padding: 0 var(--space-1);
+  padding: 0 var(--bubble-in);
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--sub);
+  color: var(--step);
   font-size: 13px;
   text-align: left;
 }
@@ -547,9 +543,16 @@ a, a:visited {
 }
 
 /* What a turn does and did stands under its text, at the same left edge. */
-.turn-work, .turn-checklist, .turn-made { padding-inline: var(--space-1); }
-.turn-work, .turn-checklist { font: 400 13px/20px var(--font-ui); color: var(--sub); }
+.turn-work, .turn-checklist, .turn-made { padding-inline: var(--bubble-in); }
+.turn-work, .turn-checklist { font: 400 13px/20px var(--font-ui); color: var(--step); }
 .turn-work small { font-size: 12px; }
+/* The line runs on from the time under the answer; both are larger here than on the desktop, so there is less room beside it. */
+.turn-work.timed { margin-top: calc(-20px - var(--conv-gap)); }
+.turn-work.timed .turn-totals { font-size: 12px; }
+@container work (width < 475px) {
+  .timed .turn-totals:not(.more) > :nth-child(n+2 of [data-part]) { display: none; }
+  .timed .turn-totals:has(> :nth-child(2 of [data-part])) .totals-more { display: flex; }
+}
 
 /* The "Latest" pill (Conversation.jsx). A zero-height sticky dock at the end of
    the scroller, so it rides the bottom of the visible conversation while the

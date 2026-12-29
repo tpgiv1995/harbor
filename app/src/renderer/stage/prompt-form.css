@@ -7,13 +7,13 @@
   min-height: 0;
   max-height: 72%;
   flex: 0 1 auto;
-  border-top: 1px solid var(--ln);
-  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid rgb(var(--wait-rgb) / 60%);
+  background: var(--ask-ground);
   color: var(--tx);
   font: 400 12.5px/1.45 var(--font-ui);
 }
 .prompt-eyebrow { flex: 0 0 auto; color: var(--ac2, var(--ac)); font: 600 11px var(--font-ui); }
-.permission-prompt .prompt-eyebrow { color: var(--warn); }
+.permission-prompt .prompt-eyebrow { color: var(--wait); }
 .prompt-detail { min-height: 38px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .prompt-detail p { margin: 0 0 8px; }
 .prompt-detail pre { margin: 6px 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: rgb(0 0 0 / 18%); border-radius: 6px; font: 400 12px/1.45 var(--font-mono); }
@@ -64,4 +64,10 @@
   .prompt-form { gap: 6px; padding: 7px 12px 9px; }
   .prompt-form .prompt-option { font-size: 12px; padding: 5px 8px; }
   .permission-denial { padding-left: 0; }
+}
+@container win (max-height: 260px) {
+  .prompt-form { gap: 4px; padding-block: 5px 6px; }
+  .prompt-detail { min-height: 24px; }
+  .prompt-form .prompt-option { min-height: 26px; padding-block: 1px; }
+  .prompt-form .prompt-hints { display: none; }
 }

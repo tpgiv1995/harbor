@@ -155,7 +155,7 @@
 
 /* Session facts in the strip (2026-10-11): context, status, cache.
    Colours follow the desktop rail (rail-status.cjs): working = accent blue,
-   waiting on you = white, idle and ready = live green, not running = grey.
+   waiting on you = gold, idle and ready = live green, not running = grey.
    Static on purpose: Harbor status lights never animate. */
 .hdr-meta {
   flex: 0 0 auto;
@@ -216,8 +216,8 @@
 }
 .hdr-status-working { color: var(--ac2); }
 .hdr-status-working::before { background: var(--ac); }
-.hdr-status-blocked { color: var(--warn); }
-.hdr-status-blocked::before { background: var(--warn); }
+.hdr-status-blocked { color: var(--wait); }
+.hdr-status-blocked::before { background: var(--wait); }
 .hdr-status-idle::before { background: var(--live); }
 .hdr-status-off { color: var(--fnt); }
 .hdr-status-background { color: var(--background-work); }
@@ -394,21 +394,21 @@
   gap: 8px;
   margin: 0 12px 8px;
   padding: 2px 4px 2px 12px;
-  border: 1px solid var(--raised-rim);
+  border: 1px solid var(--wait);
   border-radius: var(--radius-pill);
-  background: var(--raised-solid);
+  background: var(--ask-ground);
 }
 
 .app-shell[data-typing="true"] .question-dock:not(:focus-within) > :not(.question-fold) {
   display: none;
 }
 
-.question-fold-badge { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.question-fold-badge { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--wait); }
 .question-fold-text {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--warn-text);
+  color: var(--wait);
   font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;

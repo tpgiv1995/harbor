@@ -125,9 +125,8 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(0);
   const [error, setError] = useState(null);
-  // A short question is a strip of answers on the desktop; "More" opens the whole form (own answer, note, chat).
+  // A short question is a strip on the desktop: its answers, one's own, a note and the chat, all in sight.
   const quick = attachments ? quickQuestion(questions) : null;
-  const [whole, setWhole] = useState(false);
   const replying = useQuestionReply(ask?.sessionId);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -138,7 +137,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
 
   // A different question set (a new batch under the same session) starts a
   // fresh form; the same set keeps every pick, text and note.
-  useEffect(() => { setState(initialForm(questions)); setError(null); setBusy(false); setWhole(false); }, [ask?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setState(initialForm(questions)); setError(null); setBusy(false); }, [ask?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const gotoMissing = useCallback(() => {
     const first = st.missing[0];
@@ -207,11 +206,11 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
-    if (action.type === 'pick') { if (quick && !whole) press(action.option); else dispatch(action); }
+    if (action.type === 'pick') { if (quick) press(action.option); else dispatch(action); }
     else if (action.type === 'submit') submit();
     else if (action.type === 'goto-missing') gotoMissing();
     else if (action.type === 'blur') target.blur();
-  }, [questions, state, dispatch, submit, gotoMissing, quick, whole, press]);
+  }, [questions, state, dispatch, submit, gotoMissing, quick, press]);
 
   if (!ask || !questions.length) return null;
   const skipped = st.missing.length + st.skipped;
@@ -220,11 +219,12 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
     Claude asked {questions.length} question{questions.length === 1 ? '' : 's'} <button type="button" onClick={() => replyStore.show(ask.sessionId)}>Show</button>
   </div>;
 
-  const strip = quick && !whole;
+  const mine = quick ? entryFor(state, 0) : null;
+  const chat = () => { replyStore.arm(ask); onChat?.(); };
   return (
     <div
       ref={rootRef}
-      className={`ask askf${strip ? ' quick' : ''}${selected ? ' sel' : ''}`}
+      className={`ask askf${quick ? ' quick' : ''}${selected ? ' sel' : ''}`}
       data-ask-form="hook"
       onDragOver={attachments ? event => { event.preventDefault(); event.stopPropagation(); } : undefined}
       onDrop={attachments ? event => { event.preventDefault(); event.stopPropagation(); attachFiles(event, Array.from(event.dataTransfer?.files || [])); } : undefined}
@@ -236,15 +236,26 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
       onKeyDown={onKeyDown}
       onClick={(event) => event.stopPropagation()}
     >
-      {strip ? <>
-        <p className="askf-q-text">{quick.question}</p>
+      {quick ? <>
+        <p className={`askf-q-text${quick.question.length > 120 ? ' long' : ''}`}>{quick.question}</p>
         <div className="askf-quick" role="group" aria-label="Answers">
           {quick.options.map((option) => <button key={option.index} type="button" className="askf-press" data-askf-row={`0:${option.index}`}
-            disabled={busy} aria-pressed={entryFor(state, 0).picks.includes(option.index)}
+            disabled={busy || saving > 0} aria-pressed={mine.picks.includes(option.index)}
             title={option.description || undefined} onClick={() => press(option.index)}>
             <b>{option.label}</b>{option.description ? <span className="askf-opt-desc">{option.description}</span> : null}
           </button>)}
-          <button type="button" className="askf-more" title="Your own answer, a note, or chat about it" onClick={() => setWhole(true)}>More</button>
+        </div>
+        {mine.noteOpen ? <textarea className="askf-note" data-askf-field="note" rows={2} autoFocus value={mine.note}
+          placeholder="A note that goes with your answer" onChange={(event) => dispatch({ type: 'note', q: 0, value: event.target.value })} /> : null}
+        <div className="askf-own">
+          <label className="askf-own-text">
+            <input type="text" className="askf-text" data-askf-field="text" placeholder="Or type your own answer" aria-label="Your own answer" value={mine.text}
+              onChange={(event) => dispatch({ type: 'text', q: 0, value: event.target.value })}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && mine.text.trim()) { event.preventDefault(); submit(); } }} />
+            {mine.text.trim() || mine.note.trim() ? <button type="button" className="askf-send" disabled={busy || saving > 0} onClick={submit}>{busy ? 'Sending…' : 'Send'}</button> : null}
+          </label>
+          <button type="button" className={`askf-quiet${mine.noteOpen || mine.note ? ' on' : ''}`} onClick={() => dispatch({ type: 'noteOpen', q: 0, open: !mine.noteOpen })}>{mine.note && !mine.noteOpen ? 'Note added' : 'Add a note'}</button>
+          <button type="button" className="askf-quiet" disabled={busy || saving > 0} title="Chat about this before you answer" onClick={chat}>Chat about this</button>
         </div>
         {error ? <span className="askf-err" role="alert">{error}</span> : null}
       </> : <>
@@ -257,8 +268,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
             return <span key={i} className={`askf-dot${done ? ' on' : ''}${state.focus === i ? ' cur' : ''}`} title={q.header || `Question ${i + 1}`} />;
           })}
         </span>
-        <button type="button" className="askf-chat" disabled={busy || saving > 0} onClick={() => { replyStore.arm(ask); onChat?.(); }}>Chat about this</button>
-        {quick ? <button type="button" className="askf-quiet" onClick={() => setWhole(false)}>Less</button> : null}
+        <button type="button" className="askf-chat" disabled={busy || saving > 0} onClick={chat}>Chat about this</button>
       </header>
       {!attachments && questions.length > 1 ? <nav className="askf-stepper" aria-label="Question navigation">
         <button type="button" disabled={state.focus === 0} onClick={() => { const next = state.focus - 1; dispatch({ type: 'focus', q: next }); blockRefs.current[next]?.scrollIntoView({ block: 'nearest' }); }}>Previous</button>

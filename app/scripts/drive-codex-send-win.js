@@ -21,7 +21,10 @@
 //
 // Then two image sends, one from the phone (no clipboard) and one from the
 // desktop: each must reach Codex as an ATTACHED image (an image item in the
-// session's rollout), not as a path for the model to read.
+// session's rollout), not as a path for the model to read, and Harbor's delivery
+// check must know it for the picture it sent (2026-12-28: Codex records a temp
+// copy of its own, and every picture send read "could not confirm"; the sends
+// here go to a pane id, which has no such check, so it is asked for by name).
 // Against pre-fix code the desktop scenario proves nothing: that code pressed
 // Alt+V, Codex read the REAL system clipboard, and attached whatever image was
 // on it (seen 2026-10-29). The fixed code never touches the clipboard for Codex.
@@ -134,7 +137,7 @@ function writeTinyPng(file) {
   return file;
 }
 
-// Every rollout record of this session that carries the marker and an image.
+// The rollout holding a record of this session with the marker and an image.
 function attachedImage(marker) {
   const files = [];
   const walk = (dir) => {
@@ -144,8 +147,8 @@ function attachedImage(marker) {
       else if (entry.name.endsWith('.jsonl')) files.push(full);
     }
   };
-  try { walk(path.join(codexHome, 'sessions')); } catch { return false; }
-  return files.some((file) => fs.readFileSync(file, 'utf8').split('\n')
+  try { walk(path.join(codexHome, 'sessions')); } catch { return null; }
+  return files.find((file) => fs.readFileSync(file, 'utf8').split('\n')
     .some((line) => line.includes(marker) && /"input_image"|"local_images":\["|"images":\["/.test(line)));
 }
 
@@ -379,10 +382,15 @@ async function main() {
     else if (!took || rescued) failures.push(`${scenario.name}: Harbor said sent, but Codex did not submit it`);
     if (copies > 1) failures.push(`${scenario.name}: ${copies} copies submitted, expected 1`);
     if (scenario.image && took) {
-      let attached = false;
+      let attached = null;
       try { attached = await until(async () => attachedImage(marker), 10_000, 'no image record'); } catch { /* reported */ }
-      console.log(`  image attached: ${attached}`);
+      console.log(`  image attached: ${Boolean(attached)}`);
       if (!attached) failures.push(`${scenario.name}: the image was not attached`);
+      else {
+        const confirmed = await send.confirmDelivery('proof', scenario.text(marker), { prepared: { path: attached, preSize: 0 }, timeoutMs: 4000, images: 1, paths: [IMAGE] }).catch((error) => error.message);
+        console.log(`  delivery confirmed: ${confirmed}`);
+        if (confirmed !== true) failures.push(`${scenario.name}: ${confirmed}`);
+      }
     }
   }
   if (clipped.length) failures.push(`the clipboard was used for a Codex image (${clipped.length} time(s))`);

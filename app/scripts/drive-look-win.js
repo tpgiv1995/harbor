@@ -14,6 +14,7 @@
 //   node scripts/drive-look-win.js --out <dir> [--scenes s1,s2] [--sizes pat,max,mock,wide]
 // Scenes: windows (0,1,2,6,11,16 windows at each size), rail (hidden, widest, long titles),
 // states (run states, stop, queued, attachments, slash, question), menus, surfaces,
+// answers (sessions that wait: marked, every way to answer in sight, and each one sent through the hook's files),
 // quote (Copy and Quote under a prompt and under a reply; the clipboard is stood in for, never written),
 // since (the way to "New since you looked": watched, missed, another program in front, above, below, and
 // 500 new messages in a real session file).
@@ -300,6 +301,8 @@ async function main() {
     HARBOR_CLI_UPDATES_FILE: path.join(tmp, 'cli-updates.json'),
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  const askDir = path.join(tmp, 'asks');
+  if (SCENES.includes('answers')) Object.assign(env, { HARBOR_ASK_DIR: askDir, HARBOR_E2E_ASK_OWN_ALL: '1' });
   const renderer = arg('renderer', null);
   if (renderer) env.VITE_DEV_SERVER_URL = require('node:url').pathToFileURL(path.resolve(renderer)).href;
   const antiThrottle = SCENES.includes('gpu') ? ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'] : [];
@@ -498,7 +501,7 @@ async function main() {
           const without = read(); off.remove(); having.forEach((h, i) => { if (h !== without[i]) out.push(parts[i].className + ' moved: ' + h + ' instead of ' + without[i]); });
           const tools = [...document.querySelectorAll('.win2 .conv-tools')].filter((el) => el.offsetParent);
           const words = new Map(); for (const body of document.querySelectorAll('.win2 .conv-body')) { const rects = [], walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); let n;
-            while ((n = walk.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.conv-reply-foot, .conv-turn-meta')) continue; const range = document.createRange(); range.selectNodeContents(n); for (const q of range.getClientRects()) if (q.width) rects.push([q, n.data.trim().slice(-30)]); } words.set(body, rects); }
+            while ((n = walk.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.conv-reply-foot, .conv-turn-meta, .turn-clock')) continue; const range = document.createRange(); range.selectNodeContents(n); for (const q of range.getClientRects()) if (q.width) rects.push([q, n.data.trim().slice(-30)]); } words.set(body, rects); }
           for (const el of tools) { const win = el.closest('.conv').getBoundingClientRect(); const mine = [...el.children].map((b) => b.getBoundingClientRect());
             const l = Math.min(...mine.map((r) => r.left)), r = Math.max(...mine.map((q) => q.right)), t = Math.min(...mine.map((q) => q.top)), b = Math.max(...mine.map((q) => q.bottom));
             if (l < win.left || r > win.right) out.push('buttons outside their window: ' + [l, r, win.left, win.right].map(near).join(' '));
@@ -509,6 +512,37 @@ async function main() {
         for (const line of found.out) problems.push(`${label}/${count}: ${line}`);
       };
       for (const sizeName of SIZES) for (const count of [1, 2, 6, 11, 16]) await room(sizeName, SIZE_TABLE[sizeName], count);
+      // How a message ends (2026-12-28): its time stands under it, whatever the last line is and however long: under what
+      // the agent wrote at the words' left edge, under the person's own at one distance from the bubble's right edge.
+      // A short command keeps clear of its Copy button.
+      const ends = async (label, size, count) => {
+        const picture = await cdp.eval("(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 500; const x = c.getContext('2d'); x.fillStyle = '#37649e'; x.fillRect(0, 0, 900, 500); return c.toDataURL('image/png'); })()");
+        const ts = new Date(Date.now() - 400000).toISOString(), talk = [], add = (kind, text, more) => talk.push({ key: `end-${talk.length}`, kind, text, ts, ...more });
+        const line = 'one line after another until the time has no more room beside it and has to go below';
+        for (let n = 4; n <= line.length; n += 5) for (const kind of ['assistant', 'user']) { add(kind, `Two things:\n\n- short\n- ${line.slice(0, n).trim()}`); add(kind, line.slice(0, n).trim()); }
+        for (const kind of ['assistant', 'user']) add(kind, 'Run:\n\n```bash\nnpm run build\n```');
+        add('assistant', '', { images: [{ dataUri: picture, mediaType: 'image/png' }] });
+        // A finished answer: what it took runs on from its time, on one line.
+        add('user', 'go', { turnMeta: { outputTokens: 123000, durationMs: 2385000 } }); add('action', '', { verb: 'Edit', chip: 'a.js', status: 'ok', changes: [{ path: 'C:/x/a.js', added: 1, removed: 0 }] }); add('assistant', 'All of it is done.');
+        await show(count, size, { blocks: { 0: talk } });
+        const found = await cdp.eval(`(async () => { const out = [], body = document.querySelector('.win2[data-session-id="look-01"] .conv-body');
+          await Promise.all([...body.querySelectorAll('.conv-img')].map((i) => i.decode().catch(() => {})));
+          const words = (root) => { const rects = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n;
+            while ((n = walk.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.conv-reply-foot, .conv-turn-meta, .md-code-copy, .turn-clock')) continue; const range = document.createRange(); range.selectNodeContents(n); for (const q of range.getClientRects()) if (q.width) rects.push([q, n.data.trim().slice(-30)]); } return rects; };
+          const on = (r, list, what) => { for (const [q, said] of list) if (q.left < r.right - 0.5 && q.right > r.left + 0.5 && q.top < r.bottom - 3 && q.bottom > r.top + 3) out.push(what + ' on the words ' + said); };
+          const all = words(body), times = [...body.querySelectorAll('.conv-time')]; for (const t of times) on(t.getBoundingClientRect(), all, 'time');
+          for (const b of body.querySelectorAll('.md-code-copy')) { const pre = b.parentElement.querySelector('.md-code'); if (pre.scrollWidth <= pre.clientWidth) on(b.getBoundingClientRect(), words(pre), 'Copy'); }
+          for (const t of times) { const r = t.getBoundingClientRect(), reply = t.closest('.conv-assistant'), over = reply || t.closest('.conv-turn-meta').previousElementSibling, m = over.getBoundingClientRect();
+            const inset = reply ? r.left - m.left - parseFloat(getComputedStyle(over).paddingLeft) : m.right - r.right - 16; if (Math.abs(inset) > 0.6) out.push('a time is ' + inset.toFixed(1) + ' px off its edge, under ' + over.innerText.trim().slice(-30));
+            const words = reply ? reply.querySelector('.conv-reply-foot').previousElementSibling.getBoundingClientRect().bottom : m.bottom; if (r.top < words - 0.5 || r.top > words + 9) out.push('a time is ' + (r.top - words).toFixed(1) + ' px below its message, not right under it'); }
+          const took = body.querySelector('.turn-work.timed'), its = took?.previousElementSibling.querySelector('.conv-time').getBoundingClientRect(), first = took?.querySelector('[data-part]').getBoundingClientRect();
+          if (!took) out.push('no line under the finished answer'); else if (took.querySelector('.turn-clock').offsetWidth && (Math.abs((first.top + first.bottom - its.top - its.bottom) / 2) > 0.6 || first.left < its.right + 4 || first.left > its.right + 14)) out.push('what it took stands ' + (first.left - its.right).toFixed(1) + ' px after its time and not on its line');
+          return { times: times.length, out }; })()`);
+        step(`message ends: ${label}/${count}: ${found.times} times, ${found.out.length} faults ${found.out[0] || ''}`);
+        if (found.times < 60) problems.push(`${label}/${count}: only ${found.times} times to measure`);
+        for (const line of found.out) problems.push(`${label}/${count}: ${line}`);
+      };
+      for (const sizeName of SIZES) for (const count of [1, 2, 6, 11, 16]) await ends(sizeName, SIZE_TABLE[sizeName], count);
       const near = async (name, prompt) => {
         const box = await boxOf(`document.querySelector('.win2[data-session-id="look-01"] .conv')`), at = await boxOf(prompt);
         await pointer('mouseWheel', box, { deltaX: 0, deltaY: at.y - box.y }); await sleep(600);
@@ -601,6 +635,61 @@ async function main() {
         await click(`${real} .conv-jump-since`); await sleep(1500); step(`since: pressed: ${JSON.stringify(await look(COPY))}`); await cdp.shot('since-copy-there');
       }
       await cdp.eval('delete document.hasFocus; 0');
+    }
+    if (SCENES.includes('answers')) {
+      // A session that waits (2026-12-28): its window has the gold edge and says so in its header, and every way to answer
+      // is in sight without another press, however long the question and however small the window. One window of each kind.
+      const short = { question: 'Which price line should the page show?', header: 'Price', multiSelect: false, options: [{ index: 0, label: 'With the price' }, { index: 1, label: 'Without it' }] };
+      const long = { question: 'To record the demos by themselves and keep what was said, two of the tools need new permissions. The first one would be able to change the settings of a meeting, which is how it switches the recording on. The second one would be able to read what was said in the meetings of one person. Both would be limited to that one account, and both can be taken back at any time. Should these be turned on?', header: 'Permissions', multiSelect: false,
+        options: [{ index: 0, label: 'Yes, both (Recommended)', description: 'The demos record by themselves, and the text is there the next morning. Guests are told so on the page and in the invitation.' }, { index: 1, label: 'Recording only', description: 'The demos record by themselves and nothing else is kept.' }, { index: 2, label: 'Neither', description: 'Somebody presses Record.' }] };
+      const asks = [['look-01', [long]], ['look-02', [short]], ['look-03', [short, long]]].map(([sessionId, questions]) => ({ id: `ask-${sessionId}`, sessionId, kind: 'ask', answered: false, questions }));
+      asks.push({ id: 'ask-look-04', sessionId: 'look-04', kind: 'permission', answered: false, prompt: { toolName: 'Edit', displayTool: 'Edit file', persistent: { label: 'Yes, and allow edits this session' }, toolInput: { file_path: 'src/list.js', old_string: 'send(next);', new_string: 'send(delta);' } } });
+      const sizes = { user: { width: 1870, height: 1116, scale: 1.369 }, ...Object.fromEntries(SIZES.filter((name) => name !== 'pat').map((name) => [name, SIZE_TABLE[name]])) };
+      for (const [name, size] of Object.entries(sizes)) for (const count of [1, 2, 6, 11, 16]) {
+        const open = asks.slice(0, count);
+        await show(count, size, { header: Object.fromEntries(open.map((_, i) => [i, { blocked: true }])) });
+        await cdp.eval(`window.__setAsksForTest(${JSON.stringify(open)})`); await sleep(400);
+        const found = await cdp.eval(`(() => { const out = [], gold = getComputedStyle(document.documentElement).getPropertyValue('--wait-rgb').trim().split(' ').join(', '); const all = [...document.querySelectorAll('.win2.needs-you')];
+          for (const w of all) { const say = (t) => out.push(w.dataset.sessionId + ' ' + t), W = w.getBoundingClientRect(), verb = w.querySelector('.runstate-verb'), line = w.querySelector('.wh-meta').getBoundingClientRect(), card = w.querySelector('.ask, .prompt-form');
+            if (!getComputedStyle(w).borderTopColor.includes(gold)) say('has no gold edge');
+            if (!verb || verb.scrollWidth > verb.clientWidth + 1 || verb.getBoundingClientRect().top > line.bottom - 6) say('does not say that it waits');
+            if (!card) { say('shows no question'); continue; } const C = card.getBoundingClientRect();
+            for (const b of card.querySelectorAll('.askf-press, .askf-own .askf-text, .askf-own .askf-quiet, .askf-primary, .prompt-option')) { const q = b.getBoundingClientRect(), on = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+              if (q.width < 20 || q.bottom > Math.min(W.bottom, C.bottom) + 0.5 || q.right > C.right + 0.5 || !(b === on || b.contains(on))) say('not in sight: ' + (b.innerText || b.placeholder).trim().slice(0, 30)); } }
+          return { all: all.length, out }; })()`);
+        step(`answers in sight: ${name}/${count}: ${found.all} waiting, ${found.out.length} faults ${found.out[0] || ''}`);
+        if (found.all !== open.length) problems.push(`${name}/${count}: ${found.all} windows marked, not ${open.length}`);
+        for (const line of found.out) problems.push(`${name}/${count}: ${line}`);
+        if (name === 'user') await cdp.shot(`answers-${count}`);
+      }
+      await cdp.eval('window.__setAsksForTest([])');
+      // And each way sends: through the hook's own files, with the pointer and the keyboard.
+      const proto = require('../src/shared/ask-protocol.cjs');
+      fs.mkdirSync(askDir, { recursive: true });
+      await show(1, SIZE_TABLE.mock);
+      const id = await cdp.eval("document.querySelector('.win2:not(.slot)').dataset.sessionId");
+      const type = async (name) => { for (const event of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type: event, key: name, code: name === 'Enter' ? name : `Digit${name}`, windowsVirtualKeyCode: name === 'Enter' ? 13 : name.charCodeAt(0), ...(event === 'keyDown' ? { text: name === 'Enter' ? '\r' : name } : {}) }); };
+      const on = async (label) => { const at = await cdp.eval(`(() => { const el = [...document.querySelectorAll('.askf.quick button')].find((b) => b.innerText.trim().startsWith(${JSON.stringify(label)})); const q = el.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; })()`); for (const event of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type: event, ...at, button: 'left', clickCount: 1 }); await sleep(200); };
+      const write = async (field, text) => { await cdp.eval(`document.querySelector('.askf.quick ${field}').focus()`); await cdp.send('Input.insertText', { text }); await sleep(150); };
+      const ways = [
+        ['a press', () => on('Without it'), 'Without it'],
+        ['a note, then a press', async () => { await on('Add a note'); await write('.askf-note', 'for now'); await on('With the price'); }, 'With the price', 'for now'],
+        ['own words and Enter', async () => { await write('.askf-text', 'Ask again in January'); await type('Enter'); }, 'Ask again in January'],
+        ['own words and Send', async () => { await write('.askf-text', 'Not yet'); await on('Send'); }, 'Not yet'],
+        ['a number', async () => { await cdp.eval("document.querySelector('[data-ask-form]').focus()"); await type('2'); }, 'Without it'],
+      ];
+      for (const [n, [way, act, answer, note]] of ways.entries()) {
+        const files = proto.filesFor(askDir, `look-one-${n}`);
+        proto.writeJsonAtomic(files.request, { v: 1, id: `look-one-${n}`, at: Date.now(), hookPid: process.pid, sessionId: id, transcriptPath: null, cwd: APP_DIR, toolUseId: `look-one-${n}`, toolInput: { questions: [short] } });
+        await waitFor(cdp, "Boolean(document.querySelector('.win2.needs-you .askf.quick'))", 'the question', 12000); await sleep(200);
+        await act();
+        let got = null; for (let i = 0; i < 20 && !got; i += 1) { await sleep(150); got = proto.readJson(files.answer); }
+        const said = got?.answers?.[short.question], noted = got?.annotations?.[short.question]?.notes;
+        step(`answers sent: ${way}: ${JSON.stringify(said)}${noted ? `, note ${JSON.stringify(noted)}` : ''}`);
+        if (said !== answer || noted !== note) problems.push(`${way} sent ${JSON.stringify(got)}`);
+        for (const file of Object.values(files)) fs.rmSync(file, { force: true });
+        await waitFor(cdp, "!document.querySelector('.win2.needs-you, .askf')", 'the question to go', 12000);
+      }
     }
     if (SCENES.includes('cards')) {
       const size = SIZE_TABLE.mock;

@@ -74,7 +74,7 @@ import { appPreferences, subscribePreferences, applyPreferences, rememberedTheme
 const {
   loadSeenStore, seedSeenStore, markSeen, attentionFor, badgeCounts, needsYouIds,
 } = unseenCompletions;
-const { planTaskbarBadge, createTaskbarBadgeScheduler } = taskbarBadge;
+const { TASKBAR_BADGE_COLORS, planTaskbarBadge, createTaskbarBadgeScheduler } = taskbarBadge;
 // One scheduler for the renderer's lifetime: it remembers what the taskbar
 // shows and which change is on its way (taskbar-badge.cjs).
 const updateTaskbarBadge = createTaskbarBadgeScheduler({
@@ -83,9 +83,6 @@ const updateTaskbarBadge = createTaskbarBadgeScheduler({
 });
 const { createChain, chainTick, chainSendResult } = handoffChainLib;
 const { isOrchestrationCwd } = sidebarModelShared;
-
-// The tokens from styles.css, disc then figure: --warn for a session that waits, --ac for a finished one.
-const TASKBAR_BADGE_COLORS = { amber: ['#f6f7ff', '#0b0c0f'], accent: ['#437ffe', '#ffffff'] };
 
 function renderTaskbarBadge(plan) {
   if (plan.kind === 'clear') return { dataUrl: null, description: plan.description };

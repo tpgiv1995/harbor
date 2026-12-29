@@ -11,10 +11,10 @@ const path = require('node:path');
 const EDGE = '─'.repeat(80);
 const PEER = (name, text) => `<cross-session-message hop-chain="ab12" from-name="${name}">\n${text}\n</cross-session-message>`;
 
-function fakeClaude(dir, { waiting = [], draft = '', hint = true, history = 'an older prompt' } = {}) {
+function fakeClaude(dir, { waiting = [], draft = '', hint = true, history = 'an older prompt', wordless = [] } = {}) {
   const file = path.join(dir, `transcript-${Math.random().toString(36).slice(2)}.jsonl`);
   let clock = Date.parse('2026-12-25T10:00:00Z');
-  const record = (operation, content) => fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date(clock += 1000).toISOString(), sessionId: 's', ...(content === undefined ? {} : { content }) })}\n`);
+  const record = (operation, content) => fs.appendFileSync(file, `${JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date(clock += 1000).toISOString(), sessionId: 's', ...(content === undefined || wordless.includes(content) ? {} : { content }) })}\n`);
   fs.writeFileSync(file, '');
   const cli = {
     file,

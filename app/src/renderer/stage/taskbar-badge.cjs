@@ -2,6 +2,10 @@
 
 const MAX_LABEL_COUNT = 9;
 
+// Disc, then figure: a session that waits for an answer is gold, as everywhere in Harbor (--wait in styles.css); a
+// finished one is the app's own blue (--ac).
+const TASKBAR_BADGE_COLORS = { amber: ['#ffc93c', '#0b0c0f'], accent: ['#437ffe', '#ffffff'] };
+
 function normalizedCount(value) {
   return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }
@@ -78,4 +82,4 @@ function createTaskbarBadgeScheduler({
   };
 }
 
-module.exports = { MAX_LABEL_COUNT, planTaskbarBadge, taskbarBadgeKey, createTaskbarBadgeScheduler };
+module.exports = { MAX_LABEL_COUNT, TASKBAR_BADGE_COLORS, planTaskbarBadge, taskbarBadgeKey, createTaskbarBadgeScheduler };

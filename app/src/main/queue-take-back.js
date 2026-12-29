@@ -81,6 +81,8 @@ function waitingQueue(records) {
       mine: !inbox, // what Up would hand back
       from: inbox ? item.block?.peerFrom || null : TYPED_FROM_RE.exec(item.key)?.[1]?.trim() || null,
       picture: !inbox && CHIP_RE.test(item.key),
+      // Queued without its words (providers/sent-words.js): what Harbor typed.
+      unsaid: item.textless ? item.block?.text || '' : null,
     };
   });
 }
@@ -136,6 +138,13 @@ async function takeBackFromClaude({ file, look, press, sleep, pictures = () => n
   if (!boxEmpty(first.box)) return refuse('There is unsent text in Claude\'s own prompt box (see the >_ terminal). Send or clear it first. Nothing was taken back');
   if (!EDIT_HINT_RE.test(shown) && !hasSendNowRow(first.box)) return refuse('Claude\'s screen shows no message waiting, so nothing was pressed. It may have just read it');
 
+  // Claude can hand such a message back without its words too. They are used only
+  // if the box then shows exactly them (boxShows), like any others.
+  const unsaid = mine.filter((item) => item.unsaid !== null).map((item) => item.unsaid);
+  const handedBack = (records) => {
+    let n = 0;
+    return records.map((r) => (typeof r.content === 'string' ? r.content : unsaid[n++] ?? ''));
+  };
   const uncertain = 'Harbor pressed Up but cannot confirm what came back, so it cleared nothing. Look at the >_ terminal before you send anything';
   let popped = [];
   let read = 0; // messages of mine Claude took while this ran
@@ -145,7 +154,7 @@ async function takeBackFromClaude({ file, look, press, sleep, pictures = () => n
     for (let waited = 0; waited < APPEAR_MS; waited += STEP_MS) {
       await sleep(STEP_MS);
       const { records } = await readQueueRecords(file, before.end);
-      popped = records.filter((r) => r.type === 'queue-operation' && (r.operation === 'popAll' || r.operation === 'popOne')).map((r) => String(r.content ?? ''));
+      popped = handedBack(records.filter((r) => r.type === 'queue-operation' && (r.operation === 'popAll' || r.operation === 'popOne')));
       read = records.filter((r) => r.type === 'queue-operation' && (r.operation === 'remove' || r.operation === 'dequeue')
         && (!r.content || mine.some((item) => item.key === String(r.content).replace(/\s+/g, ' ').trim()))).length;
       box = (await look()).box;

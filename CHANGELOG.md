@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.2 (2026-12-28)
+
+- **You can see at a glance who wrote what.** Your messages stand in a soft grey pill on the right, the agent's are plain text on the window, and the steps between them are quieter. The phone app shows them the same way.
+- **On the phone, a message from another session no longer looks like one you wrote.** It is one line with that session's name, and a tap opens it.
+- **Session names have room.** A window's header is two lines: the project with the model, the context and the cache timer at its right, then the session's name, which no longer wraps, with what the session is doing. In a small window the buttons appear when the pointer is on the header. A green dot alone says ready, and a clearer line parts the header from the conversation. The message box shows more of the name too.
+- **A draft to paste stands on a neutral dark ground** in place of the blue one.
+- **You can see which session needs you.** Its window has a gold border, its header says so in full, and its project in the list, the top bar and the taskbar number are the same gold. The question stands on a panel of its own. The phone app uses the same gold in its list, its header and around the question.
+- **Every way to answer is in sight.** The answers, a field for your own, a note and "Chat about this" show at once, with no More button, and a long question scrolls instead of pushing the answers out of a small window.
+- **A message's time has one place.** It stands under the message, at the left for the agent's and at the right for yours, and no longer covers words. After a finished answer the same line goes on with how long it took. The phone app shows it the same way.
+- **"Could not confirm the message reached the session" no longer appears for messages that arrived.** It showed when a message reached Claude just as it began a turn or while it was compacting, and for every picture sent to a current Codex.
+- **A message waiting for Claude shows in its window from the start,** also when Claude has not written its words down yet.
+
 ## 0.4.1 (2026-12-28)
 
 - **A draft you will paste somewhere looks like the message it is,** not like code: normal type, whole lines, real bullets. Its Copy button keeps the formatting in Teams, Outlook and Word. It works for drafts already in your conversations.

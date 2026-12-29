@@ -11,9 +11,9 @@
   max-height: calc(var(--app-h, 100dvh) * 0.5);
   margin: 0;
   padding: 12px;
-  border: 1px solid var(--raised-rim);
+  border: 1px solid var(--wait);
   border-radius: 16px;
-  background: var(--raised);
+  background: var(--ask-ground);
   /* The WHOLE card scrolls inside its cap, explanation and choices together:
      with only the option list scrolling, a long explanation took the whole
      cap and the list was left zero pixels tall, so no answer could be reached
@@ -34,14 +34,14 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--warn);
+  background: var(--wait);
 }
 
 .ask-eyebrow {
   flex: 1 1 auto;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--warn-text);
+  color: var(--wait);
 }
 
 .ask-count {

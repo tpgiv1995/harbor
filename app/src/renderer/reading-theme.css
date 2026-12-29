@@ -14,6 +14,10 @@
   --sub: #c2c2c2;
   --fnt: #a0a0a0;
   --text-soft: #dedede;
+  --mine-foot: 28px;
+  --step: var(--text-soft);
+  --step-sub: var(--sub);
+  --bubble-in: 0px;
   --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --glass-win: #212121;
   --glass-panel: #1b1b1b;
@@ -43,11 +47,16 @@
 
 :root[data-harbor-theme="reading"] .conv { padding: 28px 32px 36px; }
 :root[data-harbor-theme="reading"] .conv-body { --conv-gap: 24px; width: 100%; max-width: none; }
-:root[data-harbor-theme="reading"] .conv-turn-meta:not(.peer) { height: 25px; margin: calc(-37px - var(--conv-gap)) 14px 12px 0; }
+:root[data-harbor-theme="reading"] .conv-turn-meta.bare { height: 25px; margin: calc(-37px - var(--conv-gap)) 18px 12px 0; }
 :root[data-harbor-theme="reading"] .conv-body > * { min-width: 0; }
-:root[data-harbor-theme="reading"] .conv-assistant { max-width: 100%; font-size: 15px; line-height: 1.7; }
+:root[data-harbor-theme="reading"] .conv-assistant { align-self: stretch; width: auto; max-width: 100%; padding: 0; font-size: 15px; line-height: 1.7; }
+:root[data-harbor-theme="reading"] .conv-assistant:has(> .conv-reply-foot.bare):not(:has(> .md-p:nth-last-child(2))):not(:has(> .md-list:nth-last-child(2))) { padding-bottom: 20px; }
+:root[data-harbor-theme="reading"] .conv-assistant > .conv-reply-foot.bare { bottom: 0; }
+:root[data-harbor-theme="reading"] .conv-body > .conv-act,
+:root[data-harbor-theme="reading"] .conv-body > .conv-act-group { margin-block: 0; }
 :root[data-harbor-theme="reading"] .conv-assistant-who { margin-bottom: 12px; font-size: 11px; letter-spacing: 0; text-transform: none; }
 :root[data-harbor-theme="reading"] .conv-user {
+  margin-top: 0;
   max-width: 88%;
   padding: 12px 18px;
   border: 0;
@@ -57,7 +66,7 @@
   font-size: 15px;
   line-height: 1.65;
 }
-:root[data-harbor-theme="reading"] .conv-user.command { font-size: 13px; }
+:root[data-harbor-theme="reading"] .conv-user.command { font-size: 13px; color: var(--text-soft); }
 :root[data-harbor-theme="reading"] .md-p { margin-bottom: 16px; }
 /* Scoping raises specificity, so the last paragraph keeps the base sheet's
    zero bottom margin explicitly (a one-line user bubble otherwise sits on
@@ -98,6 +107,12 @@
 :root[data-harbor-theme="reading"] .conv-act-code { font-size: 12px; background: #181818; }
 
 :root[data-harbor-theme="reading"] .ubar-input { font-size: 15px; line-height: 24px; max-height: min(40vh, 218px); }
+
+@container win (min-width: 660px) {
+  :root[data-harbor-theme="reading"] .conv-user { max-width: 88%; }
+  :root[data-harbor-theme="reading"] .conv-assistant > .md-p,
+  :root[data-harbor-theme="reading"] .conv-assistant > .md-list { max-width: 92%; }
+}
 
 /* Keep dense multi-window layouts legible without spending their width on gutters. */
 @container win (max-width: 600px) {

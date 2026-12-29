@@ -85,7 +85,22 @@
      an answer is white, a warning too, and only a plan or a project brings its color. */
   --sel: #437ffe;
   --sel-rgb: 67 127 254;
+  /* A conversation (2026-12-28, after Gemini's desktop app): what the person wrote is a soft grey pill on the right,
+     a see-through white so it stands out alike at the light and the dark end of a window. What the agent wrote is
+     plain text on the window. The steps between them are quieter than both and start on the same line as the words
+     (--bubble-in). */
+  --mine: rgb(255 255 255 / 6%);
+  --mine-ln: transparent;
+  --mine-tx: var(--tx);
+  --mine-link: var(--ac2);
+  --step: #969eb1;
+  --step-sub: #969eb1;
+  --bubble-in: 10px;
   --live: #24b27c;
+  /* A session waits for the person, and nothing else: the window's edge, its header, the rail, the top bar, the taskbar. */
+  --wait: #ffc93c;
+  --wait-rgb: 255 201 60;
+  --ask-ground: #262a33;
   --warn: #f6f7ff;
   --warn-rgb: 246 247 255;
   /* Status-light colours that must not collide with working blue (--ac) or a
@@ -112,7 +127,7 @@
   /* Slate's materials, solid: rgba(48,51,62,.66) to rgba(26,28,34,.56) for a
      window, rgba(17,18,23,.55) for a panel, rgba(15,16,20,.45) for the rail,
      each over #0b0c0f. */
-  --glass-win: linear-gradient(150deg, #23262e, #13151a);
+  --glass-win: linear-gradient(150deg, #1d1f25, #111216);
   --glass-panel: #0e0f13;
   --glass-rail: #0d0e11;
 
@@ -1815,6 +1830,16 @@ img.rm-b { object-fit: contain; }
 .slot-btn { white-space: nowrap; }
 .slot-btn:hover { background: rgba(255, 255, 255, 0.09); }
 
+/* A session that waits for the person has a gold edge and stands undimmed, selected or not. */
+.win2.needs-you,
+.win2.needs-you.sel,
+.win2.needs-you.rest {
+  filter: none;
+  border-color: var(--wait);
+  box-shadow: 0 0 0 1px var(--wait);
+}
+.win2.needs-you::after { display: none; }
+
 /* Window-level accent while a session is mid-turn. Selected AND mid-turn keeps
    the selection ring; the accent underline above is its working signal. */
 .win2.working:not(.sel) {
@@ -1866,7 +1891,7 @@ img.rm-b { object-fit: contain; }
 /* Denser conversation rows at density, so room is not wasted: the padding is
    tuned for a full-width window and eats most of a
    558px cell. */
-.grid4[data-grid-cols="4"] .conv { padding: 10px 12px; }
+.grid4[data-grid-cols="4"] .conv { padding-block: 10px; }
 
 /* 4-up on this laptop lands here (~510px cells): squeeze a touch more so the
    header is a tight two lines and the conversation gets the rest. */
@@ -1902,7 +1927,7 @@ img.rm-b { object-fit: contain; }
 
 .runstate-running { color: var(--ac); }
 .runstate-ready { color: var(--live); }
-.runstate-blocked { color: var(--warn); }
+.runstate-blocked { color: var(--wait); }
 
 .runstate-dot {
   width: 7px;
@@ -1913,7 +1938,7 @@ img.rm-b { object-fit: contain; }
 
 .runstate-running .runstate-dot { background: var(--ac); }
 .runstate-ready .runstate-dot { background: var(--live); }
-.runstate-blocked .runstate-dot { background: var(--warn); }
+.runstate-blocked .runstate-dot { background: var(--wait); }
 
 .runstate-verb {
   min-width: 0;
@@ -2127,9 +2152,9 @@ img.rm-b { object-fit: contain; }
 }
 
 /* ── Conversation surface ── */
-.conv { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 9px 14px 10px }
+.conv { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 9px 8px 10px }
 
-.conv-body { --conv-gap: 7px; display: flex; flex-direction: column; gap: var(--conv-gap) }
+.conv-body { --conv-gap: 9px; display: flex; flex-direction: column; gap: var(--conv-gap) }
 
 .conv-empty {
   margin: auto;
@@ -2210,19 +2235,20 @@ img.rm-b { object-fit: contain; }
 .conv-user {
   align-self: flex-end;
   max-width: 88%;
-  padding: 9px 13px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 15px 15px 5px 15px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 8px 15px;
+  border: 1px solid var(--mine-ln);
+  border-radius: 20px;
+  background: var(--mine);
   font-size: 12.5px;
   line-height: 20px;
-  color: var(--tx);
+  color: var(--mine-tx);
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
 
-.conv-user.command { font-weight: 600; color: var(--text-soft) }
+.conv-user:not(:first-child) { margin-top: 12px }
+.conv-user a, .conv-user a:visited { color: var(--mine-link) }
+.conv-user.command { font-weight: 600 }
 
 .conv-user-text {
   display: block;
@@ -2245,8 +2271,8 @@ img.rm-b { object-fit: contain; }
 }
 .conv-queue-state {
   align-self: flex-end;
-  margin-top: -4px;
-  padding-right: 4px;
+  margin-top: calc(0px - var(--conv-gap));
+  padding-right: 16px;
   font-size: 10.5px;
   line-height: 1.4;
   color: var(--fnt);
@@ -2290,20 +2316,22 @@ img.rm-b { object-fit: contain; }
   cursor: default;
 }
 
-/* When a message was sent, in its bubble's last line (step-rows.css). */
-.conv-turn-meta { align-self: flex-end; margin-top: -2px; padding-right: 4px; font: 500 10px var(--font-ui); color: var(--sub) }
+/* When a message was sent, under its bubble (step-rows.css). */
+.conv-turn-meta { align-self: flex-end; margin-top: -2px; padding-right: 4px; font: 400 11px var(--font-ui); color: var(--step) }
 
 /* When a prompt or reply was written, in the machine's time zone (2026-11-16).
    Under a prompt it leads the turn line; under a reply it is its own quiet line.
    The hover title carries the full date and zone. */
-.conv-time { color: var(--sub); white-space: nowrap; cursor: default }
-.conv-time-reply { font: 500 10px var(--font-ui) }
+.conv-time { color: var(--step); white-space: nowrap; cursor: default }
+.conv-time-reply { font: 400 11px var(--font-ui) }
 
 .conv-images {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
+  /* The widest a picture is drawn (.conv-img): without it the bubble takes the picture's own size. */
+  max-width: 360px;
 }
 
 .conv-user:not(.command) .conv-images:first-child,
@@ -2358,7 +2386,17 @@ img.rm-b { object-fit: contain; }
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
 }
 
-.conv-assistant { position: relative; font-size: 12.5px; line-height: 20px; color: var(--tx); overflow-wrap: break-word }
+.conv-assistant {
+  position: relative;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px var(--bubble-in);
+}
+/* What stands between the messages. */
+.conv-body > :is(.conv-act, .conv-act-group, .conv-peer, .turn-work, .turn-checklist) { margin-inline: var(--bubble-in) }
+.conv-body > :is(.conv-act, .conv-act-group) { margin-block: -2px }
+.conv-assistant { font-size: 12.5px; line-height: 20px; color: var(--tx); overflow-wrap: break-word }
 
 /* Every link the app draws, wherever it stands: without a rule Chromium uses its
    own dark blue, which cannot be read on these surfaces (2026-12-25). */
@@ -2413,6 +2451,8 @@ a:hover { text-decoration-color: currentColor; }
 
 .md-code-wrap .md-code {
   margin: 0;
+  /* A bubble is as wide as its words, so a short command keeps the button's room beside it. */
+  padding-right: 62px;
 }
 
 .md-code-copy {
@@ -2465,11 +2505,11 @@ a:hover { text-decoration-color: currentColor; }
 .conv-act-verb { flex: 0 0 auto; font-size: 11px }
 
 /* Keep a step on one line. The description takes precedence over the command. */
-.conv-act-main { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; column-gap: 6px; color: var(--text-soft) }
+.conv-act-main { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; column-gap: 6px; color: var(--step) }
 
 .conv-act-said { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px }
 
-.conv-act-main .conv-act-chip { flex: 0 1 auto; color: var(--sub) }
+.conv-act-main .conv-act-chip { flex: 0 1 auto; color: var(--step-sub) }
 
 .conv-act-chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--font-ui) }
 
@@ -2516,7 +2556,7 @@ a:hover { text-decoration-color: currentColor; }
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--text-soft);
+  color: var(--step);
   font: 400 11px var(--font-ui);
   text-align: left;
   cursor: pointer;
@@ -2696,7 +2736,7 @@ a:hover { text-decoration-color: currentColor; }
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 230px;
+  max-width: min(420px, 30cqw);
   height: 32px;
   padding: 0 8px;
   border: 0;
@@ -2864,13 +2904,14 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 62%;
+  /* In a small window the question may take all but the header and a line or two of the conversation. */
+  max-height: max(62%, min(100% - 84px, 260px));
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 9px 14px 11px;
-  border-top: 1px solid var(--ln);
-  background: rgba(255, 255, 255, 0.025);
+  border-top: 1px solid rgb(var(--wait-rgb) / 60%);
+  background: var(--ask-ground);
 }
 /* The card takes keyboard focus so the keys work without a click; the ring
    shows only for keyboard focus, never after a mouse click. */
@@ -3394,8 +3435,8 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 }
 
 .pg-attn.blocked {
-  background: color-mix(in srgb, var(--warn) 24%, transparent);
-  color: var(--warn);
+  background: var(--wait);
+  color: var(--bg);
 }
 
 .compose-attachments {
@@ -9566,36 +9607,65 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
    question on one sheet, options as rows, a preview pane for the option under the
    pointer, free text, a note that never blocks, a skip, and a Submit that is never dead. */
 .askf { gap: 8px }
-/* The strip: the question, its answers as buttons, and the way to the whole form. With room for them (a window
-   380px tall or more) every answer stands on its own line with what it means; otherwise that is in its tooltip. */
-.askf.quick { gap: 6px; }
-.askf-quick { display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; overflow-y: auto; }
-.askf-press, .askf-more {
+/* One question with a few short answers: the question, its answers as buttons, and one line for an answer of one's own,
+   a note and the chat. All of it is in sight at once (2026-12-28); in a small window a long question scrolls instead.
+   With room for them (a window 380px tall or more) every answer stands on its own line with what it means; otherwise
+   that is in its tooltip. */
+.askf.quick { gap: 7px; }
+.askf.quick .askf-q-text { flex: 0 999 auto; min-height: 1lh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 26%) transparent; }
+.askf.quick .askf-q-text.long { min-height: 3lh; }
+.askf-quick { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 6px; min-height: 0; overflow-y: auto; }
+.askf-own { flex: none; display: flex; align-items: center; gap: 4px; }
+.askf-own-text { position: relative; flex: 1 1 120px; min-width: 0; display: flex; }
+.askf-own .askf-text { flex: 1; min-width: 0; height: 28px; padding-block: 0; font-size: 11.5px; }
+.askf-own-text:has(.askf-send) .askf-text { padding-right: 52px; }
+.askf-send { position: absolute; right: 3px; top: 3px; height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--btn); color: var(--on-ac); font: 600 11px var(--font-ui); cursor: pointer; }
+.askf-send:hover:not(:disabled) { background: var(--btn-hover); }
+.askf-own .askf-quiet { flex: none; height: 28px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+.askf.quick .askf-note { flex: none; }
+.askf-press {
   max-width: 100%; padding: 5px 10px; border: 1px solid var(--ln); border-radius: 8px; background: rgba(255, 255, 255, 0.06);
   color: var(--tx); font: 500 11px/1.35 var(--font-ui); text-align: left; cursor: pointer;
 }
 .askf-press b { font-weight: 600; }
 .askf-press .askf-opt-desc { display: none; }
 .askf-press:hover:not(:disabled) { border-color: rgb(var(--ac-rgb) / 55%); background: rgb(var(--ac-rgb) / 20%); }
-.askf-press:focus-visible, .askf-more:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+.askf-press:focus-visible, .askf-send:focus-visible, .askf-own .askf-quiet:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
 .askf-press[aria-pressed="true"] { border-color: var(--ac); background: rgb(var(--ac-rgb) / 26%); }
 .askf-press:disabled { cursor: default; opacity: 0.6; }
-.askf-more { border-color: transparent; background: none; color: var(--sub); }
-.askf-more:hover { background: var(--surface-2); color: var(--tx); }
 @container win (min-height: 380px) and (min-width: 344px) {
   .askf-quick:has(.askf-opt-desc) .askf-press { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; width: 100%; }
   .askf-quick:has(.askf-opt-desc) .askf-opt-desc { display: inline; flex: 1 1 200px; }
 }
+@container win (max-height: 380px) {
+  .askf.quick .askf-q-text { line-height: 1.3; }
+  .askf-hints { display: none; }
+}
+/* No room for a conversation beside what is asked (sixteen windows): anything but a short question has the window to
+   itself. */
+@container win (max-height: 260px) {
+  .win2.needs-you:not(:has(> .quick > .askf-q-text:not(.long))) > .conv { flex: 0 0 0; min-height: 0; padding-block: 0; overflow: hidden; }
+  .win2:not(:has(> .quick > .askf-q-text:not(.long))) > :is(.ask, .prompt-form) { flex: 1 1 auto; max-height: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 26%) transparent; }
+  .askf-quick { flex: none; overflow: visible; }
+  .askf.quick .askf-q-text { flex-grow: 1; }
+}
 @container win (max-width: 359px) {
   .ask { padding: 6px 10px 8px; }
   .askf-quick { gap: 4px; }
-  .askf-press, .askf-more { padding: 4px 7px; font-size: 10.5px; }
+  .askf-press { padding: 4px 7px; font-size: 10.5px; }
+  .askf-own .askf-quiet { padding: 0 5px; font-size: 10.5px; }
+}
+@container win (max-width: 270px) {
+  .askf-own { flex-wrap: wrap; }
+  .askf-own-text { flex-basis: 100%; }
 }
 @container win (max-height: 200px) {
   .ask { gap: 5px; max-height: none; padding-block: 5px 6px; }
   .askf .askf-q-text { font-size: 11.5px; line-height: 1.3; }
-  .askf.quick .askf-q-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .askf-press, .askf-more { padding-block: 2px; }
+  .askf.quick .askf-q-text.long { min-height: 1lh; }
+  .askf-press { padding-block: 2px; }
+  .askf-own .askf-text, .askf-own .askf-quiet { height: 22px; }
+  .askf-send { top: 2px; height: 18px; }
 }
 
 .askf-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
@@ -9740,7 +9810,7 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .runstate-background, .delegation-state.state-background { color: #75b9e8; }
 .runstate-background .runstate-dot { background: currentColor; }
 .sr-d.background { background: #75b9e8; }
-.sr-d.blocked { background: var(--warn); }
+.sr-d.blocked { background: var(--wait); }
 .sr-d.running { background: var(--ac); }
 /* The rail row's ONE status light (sidebar/rail-status.cjs, 2026-10-06): a
    finished turn you have not looked at, and a session Harbor put to sleep,

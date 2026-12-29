@@ -61,12 +61,15 @@
   --ac2: #79a6ff;
   --ac-rgb: 67 127 254;
   /* One meaning for each color, the desktop's: blue works or is selected, green is ready, violet is finished and
-     not yet seen, white waits for an answer, rose is trouble. No yellow, amber or orange is Harbor's own choice;
-     only a plan or a project brings its color. */
+     not yet seen, gold waits for the person and nothing else, rose is trouble. No other yellow, amber or orange is
+     Harbor's own choice; only a plan or a project brings its color. */
   --sel: #437ffe;
   --sel-rgb: 67 127 254;
   --live: #24b27c;
   --live-rgb: 36 178 124;
+  --wait: #ffc93c;
+  --wait-rgb: 255 201 60;
+  --ask-ground: #262a33;
   --warn: #f6f7ff;
   --warn-text: #f6f7ff;
   --warn-rgb: 246 247 255;
@@ -76,6 +79,14 @@
   --finished: #a98bff;
   --dormant: #8d96b5;
   --background-work: #79a6ff;
+  /* Who wrote a message: the desktop's own values (test/web/message-bubbles.test.js keeps the two alike). */
+  --mine: rgb(255 255 255 / 6%);
+  --mine-ln: transparent;
+  --mine-tx: var(--tx);
+  --mine-link: var(--ac2);
+  --step: #969eb1;
+  --step-sub: #969eb1;
+  --bubble-in: 8px;
   --ln: rgb(255 255 255 / 10%);
   --ln2: rgb(255 255 255 / 18%);
   --font-ui: 'Schibsted Grotesk', Inter, system-ui, sans-serif;

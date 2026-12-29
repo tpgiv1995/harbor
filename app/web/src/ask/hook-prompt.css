@@ -1,10 +1,10 @@
 /* Visible height, never vh: see .ask-card in ask.css (2026-10-21). */
 .phone-hook-prompt { min-height: 0; flex-shrink: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); display: flex; flex-direction: column; }
-.phone-hook-prompt .askf { display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); margin: 0; padding: 12px; gap: 8px; border: 1px solid var(--raised-rim); border-radius: 16px; background: var(--raised); color: var(--tx); font: 400 14px var(--font-ui); }
+.phone-hook-prompt .askf { display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--app-h, 100dvh) * 0.5); margin: 0; padding: 12px; gap: 8px; border: 1px solid var(--wait); border-radius: 16px; background: var(--ask-ground); color: var(--tx); font: 400 14px var(--font-ui); }
 .phone-hook-prompt .askf-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .phone-hook-prompt .askf-head, .phone-hook-prompt .askf-foot { flex-shrink: 0; }
 .phone-hook-prompt .askf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.phone-hook-prompt .askf-eyebrow { font-size: 12px; font-weight: 600; }
+.phone-hook-prompt .askf-eyebrow { color: var(--wait); font-size: 12px; font-weight: 600; }
 .phone-hook-prompt .askf-progress { display: none; }
 .phone-hook-prompt .askf-foot { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .phone-hook-prompt .askf-q-head, .phone-hook-prompt .askf-q-foot { display: flex; align-items: center; gap: 8px; }
@@ -39,4 +39,5 @@
 /* The cards shared with the desktop have no frame of their own: there they stand at the foot of a window. Here they
    stand over the message box, so they get one. */
 .question-dock :is(.prompt-form, .model-switch-card, .gemini-setup-card) { padding: 12px 14px; border: 1px solid var(--raised-rim); border-radius: 16px; background: var(--raised); }
+.question-dock :is(.prompt-form, .model-switch-card) { border-color: var(--wait); background: var(--ask-ground); }
 .question-dock :is(.model-switch-card, .gemini-setup-card) { margin: 10px; }

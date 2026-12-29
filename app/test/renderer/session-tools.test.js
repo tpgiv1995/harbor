@@ -212,6 +212,29 @@ test('a prompt can be copied and quoted too, a waiting one and a command include
   assert.doesNotMatch(picture, /Copy this message|Quote this/);
 });
 
+test('what a finished answer took runs on from the time under it', () => {
+  const turn = (changes) => draw('stage/Conversation.jsx', 'Conversation', { sessionId: 'example', blocks: [
+    { key: 'b0', kind: 'user', text: 'Go', ts: '2026-12-27T20:00:00Z', turnMeta: { durationMs: 83000, outputTokens: 601 } },
+    { key: 'b1', kind: 'action', verb: 'Edit', chip: 'a', status: 'ok', ts: '2026-12-27T20:01:00Z', changes },
+    { key: 'b2', kind: 'assistant', text: 'Done', ts: '2026-12-27T20:01:23Z' },
+  ] });
+  const html = turn([{ path: 'C:/x/a.js' }]);
+  assert.match(html, /"conv-reply-foot"[^]*<time[^>]*>([^<]+)<\/time>[^]*"turn-work timed[^]*"turn-clock" aria-hidden="true">\1<\/span>[^]*601 tokens/);
+  // The time stands under the answer itself, never in a line that only shows room for it.
+  assert.equal(html.split('<time').length - 1, 2);
+});
+
+test('one short question shows every way to answer at once', () => {
+  const html = draw('stage/AskForm.jsx', 'AskForm', { ask: { id: 'a', sessionId: 's', questions: [{ question: 'Which one?', header: 'Pick', multiSelect: false, options: [{ label: 'This' }, { label: 'That' }] }] }, onAnswer() {} });
+  for (const part of ['This', 'That', 'Or type your own answer', 'Add a note', 'Chat about this']) assert.ok(html.includes(part), part);
+  assert.doesNotMatch(html, />More</);
+});
+
+test('an answer without a time gets no line for one', () => {
+  const html = draw('stage/Conversation.jsx', 'Conversation', { sessionId: 'example', onQuote() {}, blocks: [{ key: 'b0', kind: 'assistant', text: 'Answer' }] });
+  assert.match(html, /"conv-reply-foot bare"/);
+});
+
 test('tabular figures stay off the new text, input and container styles', () => {
   const sheets = ['panel/panel.css', 'panel/preview.css', 'sharing.css', 'stage/later.css', 'stage/peer-message.css',
     'stage/step-rows.css', 'stage/queue-list.css', 'jump/jump.css', 'review/review.css', 'side/side.css', 'needs/needs-tray.css', 'styles.css'];

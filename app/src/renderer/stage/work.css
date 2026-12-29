@@ -1,11 +1,11 @@
-.turn-work, .turn-checklist { font: 11px/18px var(--font-ui); color: var(--text-soft); min-width: 0; max-width: 100%; align-self: stretch }
+.turn-work, .turn-checklist { font: 11px/18px var(--font-ui); color: var(--step); min-width: 0; align-self: stretch }
 .turn-work { container: work / inline-size; }
 :is(.turn-work, .turn-checklist) summary { cursor: pointer; display: flex; align-items: baseline; gap: 3px; list-style: none; }
 :is(.turn-work, .turn-checklist) summary::-webkit-details-marker { display: none; }
 :is(.turn-work, .turn-checklist) summary > svg { align-self: flex-start; margin-top: 2px; }
 :is(.turn-work, .turn-checklist) details[open] > summary > svg, .turn-checklist[open] > summary > svg { transform: rotate(90deg); }
 .turn-work summary:hover, .turn-checklist summary:hover, .turn-work button:hover { color: var(--tx); }
-.live-work { display: flex; min-width: 0; align-items: center; gap: 8px }
+.live-work { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--text-soft) }
 .live-work > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-work small { color: var(--sub); font-size: 10px }
 .live-work small { margin-left: auto; white-space: nowrap; }
@@ -71,15 +71,33 @@
 .turn-totals.more button { white-space: normal; text-align: left; }
 .turn-result a { display: block; overflow-wrap: anywhere; padding: 3px 0; color: var(--tx); }
 @container work (width < 620px) {
-  .turn-totals:not(.more) > [data-part]:nth-child(n+5) { display: none; }
-  .turn-totals:has([data-part]:nth-child(5)) .totals-more { display: flex; }
+  .turn-totals:not(.more) > :nth-child(n+5 of [data-part]) { display: none; }
+  .turn-totals:has(> :nth-child(5 of [data-part])) .totals-more { display: flex; }
 }
 @container work (width < 475px) {
-  .turn-totals:not(.more) > [data-part]:nth-child(n+3) { display: none; }
-  .turn-totals:has([data-part]:nth-child(3)) .totals-more { display: flex; }
+  .turn-totals:not(.more) > :nth-child(n+3 of [data-part]) { display: none; }
+  .turn-totals:has(> :nth-child(3 of [data-part])) .totals-more { display: flex; }
 }
 @container work (width < 250px) {
-  .turn-totals:not(.more) > [data-part]:nth-child(n+2) { display: none; }
+  .turn-totals:not(.more) > :nth-child(n+2 of [data-part]) { display: none; }
   .turn-totals > .totals-more { display: flex; }
-  .turn-totals:not(.more) button:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .turn-totals:not(.more) > button:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+}
+/* After an answer this line runs on from the message's own time (Work.jsx). The room for it is an unseen copy. */
+.turn-work.timed { margin-top: calc(-19px - var(--conv-gap)); }
+.turn-clock { flex: none; margin-right: -15px; visibility: hidden; white-space: pre; }
+.turn-clock::after { content: ' · '; visibility: visible; }
+@container work (width < 325px) {
+  .timed .turn-totals:not(.more) > :nth-child(n+2 of [data-part]) { display: none; }
+  .timed .turn-totals:has(> :nth-child(2 of [data-part])) .totals-more { display: flex; }
+}
+@container work (width < 400px) {
+  .dated .turn-totals:not(.more) > :nth-child(n+2 of [data-part]) { display: none; }
+  .dated .turn-totals:has(> :nth-child(2 of [data-part])) .totals-more { display: flex; }
+  .dated .turn-totals:not(.more) > button:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+}
+/* No room for both: the time keeps its line and this one stands under it. */
+@container win (max-width: 260px) {
+  .turn-work.timed { margin-top: calc(-1px - var(--conv-gap)); }
+  .turn-clock { display: none; }
 }

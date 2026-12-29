@@ -177,8 +177,12 @@ async function main() {
   }
 
   // Looked at the way a visitor does: no sign-in.
-  const latest = await (await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'harbor-release' } })).json();
-  if (latest.tag_name !== tag) stop(`the download page still offers ${latest.tag_name}`);
+  // GitHub answers with the version before for some seconds after a release is opened.
+  const offered = async () => (await (await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'harbor-release' } })).json()).tag_name;
+  const patience = Date.now() + 120_000;
+  let latest = await offered();
+  while (latest !== tag && Date.now() < patience) { await wait(10_000); latest = await offered(); }
+  if (latest !== tag) stop(`the download page still offers ${latest}`);
   for (const name of wanted) {
     const answer = await fetch(`https://github.com/${repo}/releases/download/${tag}/${name}`, { method: 'HEAD' });
     if (!answer.ok) stop(`${name} cannot be downloaded (${answer.status})`);

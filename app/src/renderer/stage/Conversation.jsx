@@ -44,9 +44,6 @@ function MessageTime({ ts, className = 'conv-time', spent = null }) {
   return <time className={className} dateTime={time.iso} title={spent ? `${time.title} · ${spent}` : time.title} data-copy="skip">{time.label}</time>;
 }
 
-// How much room a message's last line keeps for its time, or for the two buttons that take its place (step-rows.css).
-const clock = (ts) => ({ '--clock': `${Math.round(Math.max(40, (messageTime(ts)?.label.length || 0) * 5.6)) + 8}px` });
-
 function ImageLightbox({ src, alt, onClose }) {
   const copyRun = useRef(0);
   const resetTimer = useRef(null);
@@ -186,7 +183,7 @@ const Block = memo(function Block({ block, onQuote, onImageLoad, day: _day, list
     const sent = messageTime(block.ts);
     return (
       <>
-      <div className={`conv-user${block.command ? ' command' : ''}${waiting ? ' queued-waiting' : ''}`} style={clock(block.ts)} data-anchor={block.key}>
+      <div className={`conv-user${block.command ? ' command' : ''}${waiting ? ' queued-waiting' : ''}`} data-anchor={block.key}>
         {/* Composed formatting reads back formatted (2026-07-26). A command
             block stays verbatim: `/compact` is a literal string the CLI parses,
             and markdown-rendering it would only misrepresent what was sent. */}
@@ -197,7 +194,7 @@ const Block = memo(function Block({ block, onQuote, onImageLoad, day: _day, list
         ) : null}
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
       </div>
-      {/* When it was sent (the machine's time zone), on the bubble's last line. What its task spent, tokens and
+      {/* When it was sent (the machine's time zone), under the bubble at its right. What its task spent, tokens and
           time, is in the time's own tooltip and in the line under the finished answer (Work.jsx). */}
       {sent || block.text ? (
         <div className={`conv-turn-meta${sent ? '' : ' bare'}`} data-anchor={`${block.key}:meta`} data-copy="skip">
@@ -212,10 +209,10 @@ const Block = memo(function Block({ block, onQuote, onImageLoad, day: _day, list
   }
   if (block.kind === 'assistant') {
     return (
-      <div className="conv-assistant" style={clock(block.ts)} data-anchor={block.key}>
+      <div className="conv-assistant" data-anchor={block.key}>
         {block.text ? <Markdown text={block.text} /> : null}
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
-        <div className="conv-reply-foot" data-copy="skip">
+        <div className={`conv-reply-foot${messageTime(block.ts) ? '' : ' bare'}`} data-copy="skip">
           <MessageTime ts={block.ts} className="conv-time conv-time-reply" />
           {block.text && <CopyMessage when={messageTime(block.ts)?.title} onQuote={onQuote ? () => onQuote(tools.quote(block.text)) : null} />}
         </div>

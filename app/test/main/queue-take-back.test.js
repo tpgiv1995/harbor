@@ -15,6 +15,7 @@ const { createSentPictures, takeBackFromClaude, readQueueRecords, waitingQueue, 
 const { createSessionSend, createLinkRegistry, composerBox } = require('../../src/main/session-send.js');
 const { noteQueuePop } = require('../../src/main/providers/queue-pop.js');
 const { TranscriptParser } = require('../../src/main/providers/transcript.js');
+const { sentWords } = require('../../src/main/providers/sent-words.js');
 
 const dir = fs.mkdtempSync(path.join(realTmpDir(), 'harbor-take-back-test-'));
 // The send log is written without being waited for: give it a moment, or it
@@ -52,6 +53,22 @@ test('every waiting message comes back whole, the box ends empty, and nothing is
   assert.equal(cli.box, '');
   assert.equal(cli.keys.filter((k) => k === '\x1b[A').length, 1);
   assert.ok(cli.keys.every((k) => k === '\x1b[A' || /^\x7f+$/.test(k)), 'only Up and backspaces');
+});
+
+// Claude queues a message without its words while its prompt hooks have not seen
+// it, and hands it back the same way (providers/sent-words.js).
+test('a message queued without its words comes back with the ones Harbor sent, or stays where it is', async () => {
+  sentWords.note('s', 'sent while it compacted', Date.parse('2026-12-25T10:00:00.900Z'));
+  const known = fakeClaude(dir, { waiting: ['sent while it compacted', 'and one more'], wordless: ['sent while it compacted'] });
+  const result = await run(known);
+  assert.deepEqual([result.ok, result.texts], [true, ['sent while it compacted', 'and one more']]);
+  assert.equal(known.box, '');
+
+  // Harbor's words are not what the box shows: nothing is cleared.
+  const other = fakeClaude(dir, { waiting: ['typed in the terminal'], wordless: ['typed in the terminal'] });
+  const refused = await run(other);
+  assert.deepEqual([refused.ok, refused.texts], [false, []]);
+  assert.equal(other.box, 'typed in the terminal');
 });
 
 test('a paste Claude wrapped comes back as the words typed', async () => {

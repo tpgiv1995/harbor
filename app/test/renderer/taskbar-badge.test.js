@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { planTaskbarBadge, createTaskbarBadgeScheduler } = require('../../src/renderer/stage/taskbar-badge.cjs');
+const { TASKBAR_BADGE_COLORS, planTaskbarBadge, createTaskbarBadgeScheduler } = require('../../src/renderer/stage/taskbar-badge.cjs');
 
 // A manual clock: timers fire only when the test advances time.
 function fakeClock() {
@@ -152,4 +152,15 @@ test('labels cap at 9+ while descriptions retain the full counts', () => {
 test('counts are normalized so malformed inputs cannot create a false badge', () => {
   assert.equal(planTaskbarBadge({ blocked: -2, finished: Number.NaN }).kind, 'clear');
   assert.equal(planTaskbarBadge({ blocked: 0, finished: 1.9 }).label, '1');
+});
+
+// 2026-12-28: for a day this badge was white with the rest of the look, and a waiting session was easy to miss.
+test('a session that waits for an answer is gold, on the taskbar as in the app, with a dark figure', () => {
+  const [disc, figure] = TASKBAR_BADGE_COLORS[planTaskbarBadge({ blocked: 1, finished: 3 }).kind];
+  const [r, g, b] = disc.match(/[0-9a-f]{2}/g).map((part) => parseInt(part, 16));
+  assert.ok(r > 230 && g > 170 && b < 80, disc);
+  assert.equal(figure, '#0b0c0f');
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../src/renderer/styles.css'), 'utf8');
+  assert.equal(/--wait:\s*(#[0-9a-f]{6});/.exec(css)?.[1], disc);
+  assert.equal(/--wait-rgb:\s*([\d ]+);/.exec(css)?.[1], `${r} ${g} ${b}`);
 });

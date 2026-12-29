@@ -461,6 +461,68 @@ const STATES = {
     console.log(`chat geometry: ${JSON.stringify(g)}`);
     await shot(page, '01-chat');
   },
+  // Who wrote what (2026-12-28): the person's messages blue on the right, the agent's in a faint bubble on the left, another
+  // session's as a named line. A message's time stands on its last line and never on the words, whatever that line is.
+  async bubbles(page, { fx }) {
+    await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+    const ts = new Date(minutesAgo(9)).toISOString();
+    const show = async (blocks) => { fx.transcriptEmitter.emit('update', { sessionId: LIVE_ID, replace: blocks.map((block, i) => ({ key: `b${i}`, ts, ...block })), header: headerFor(LIVE_ID) }); await page.waitForTimeout(500); };
+    const line = 'one line after another until the time has no more room beside it and has to go below';
+    const ends = [];
+    for (let n = 4; n <= line.length; n += 4) for (const kind of ['assistant', 'user']) ends.push({ kind, text: line.slice(0, n).trim() }, { kind, text: `Two things:\n\n- short\n- ${line.slice(0, n).trim()}` });
+    const kinds = [
+      { kind: 'user', text: 'What would you answer?' },
+      { kind: 'action', verb: 'Read', chip: 'notes.md', status: 'ok' },
+      { kind: 'assistant', text: 'I would send this:\n\n```message\nThanks for the file. Two things before it goes in:\n\n- the wage column is empty for four people\n- one dependent is listed twice\n```\n\n- **If they push back,** ask for the file from last month.' },
+      { kind: 'user', peer: true, peerFrom: 'reviewer', text: 'Round 3 review: the numbers hold on every path, and the empty wage column is the only thing left to ask about.' },
+      { kind: 'user', text: 'and what do i run?\n\n```\nnpm test\n```' },
+      { kind: 'assistant', text: 'Run:\n\n```bash\nnpm test\n```' },
+      { kind: 'assistant', text: '| Plan | Left |\n| --- | --- |\n| Personal | 44% |\n| Team | 12% |' },
+      { kind: 'assistant', text: '', images: [PHONE_IMAGE] },
+      { kind: 'user', text: 'see [the page](https://example.com/a), ok' },
+      { kind: 'assistant', text: 'Done.' },
+      { kind: 'user', text: 'go', turnMeta: { outputTokens: 123000, durationMs: 2385000 } },
+      { kind: 'action', verb: 'Edit', chip: 'a.js', status: 'ok', changes: [1, 2, 3].map((n) => ({ path: `C:/x/a${n}.js`, added: 1, removed: 0 })) },
+      { kind: 'assistant', text: 'All of it is done, and it is live.' },
+    ];
+    const measure = () => page.evaluate(() => {
+      const out = [], conv = document.querySelector('.conv'), body = conv.querySelector('.conv-body'), rects = [];
+      const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); let n;
+      while ((n = walk.nextNode())) { if (!n.data.trim() || n.parentElement.closest('.conv-time, .turn-clock')) continue; const range = document.createRange(); range.selectNodeContents(n); for (const q of range.getClientRects()) if (q.width) rects.push([q, n.data.trim().slice(-30)]); }
+      const times = [...body.querySelectorAll('.conv-time')];
+      for (const t of times) { const r = t.getBoundingClientRect(); for (const [q, said] of rects) if (q.left < r.right - 0.5 && q.right > r.left + 0.5 && q.top < r.bottom - 3 && q.bottom > r.top + 3) out.push(`the time on the words ${said}`); }
+      // Under the message: at the words' left edge for the agent, at one distance from the bubble's right edge for the person.
+      for (const t of times) {
+        const r = t.getBoundingClientRect(), reply = t.closest('.conv-assistant'), over = reply || t.closest('.conv-time-row').previousElementSibling, m = over.getBoundingClientRect();
+        const off = reply ? r.left - m.left - parseFloat(getComputedStyle(over).paddingLeft) : m.right - r.right - 17;
+        const words = reply ? t.previousElementSibling.getBoundingClientRect().bottom : m.bottom;
+        if (Math.abs(off) > 0.6 || r.top < words - 0.5 || r.top > words + 9) out.push(`a time is ${off.toFixed(1)} px off its edge and ${(r.top - words).toFixed(1)} px below ${over.innerText.trim().slice(-30)}`);
+      }
+      if (conv.scrollWidth > conv.clientWidth + 1) out.push('the conversation slides sideways');
+      for (const m of body.querySelectorAll('.conv-assistant, .conv-user')) { const r = m.getBoundingClientRect(), c = conv.getBoundingClientRect(); if (r.left < c.left || r.right > c.right) out.push('a message leaves the screen'); }
+      return { times: times.length, out };
+    });
+    for (const width of [PHONE.width, 390, 320]) {
+      await page.setViewportSize({ width, height: PHONE.height });
+      await show(ends);
+      const found = await measure();
+      console.log(`bubbles at ${width}: ${found.times} times, ${found.out.length} faults ${found.out[0] || ''}`);
+      assert.ok(found.times >= 80, `times to measure at ${width}: ${found.times}`);
+      assert.deepEqual(found.out, [], `messages at ${width}`);
+      await show(kinds);
+      assert.deepEqual((await measure()).out, [], `every kind of message at ${width}`);
+      await shot(page, `40-bubbles-${width}`);
+    }
+    await page.setViewportSize(PHONE);
+    assert.equal(await page.locator('.conv-user', { hasText: 'Round 3 review' }).count(), 0, "another session's message is not the person's");
+    // By touch, as a person would: the chat goes back to its latest message after any other scroll.
+    await touchScroll(page, 420);
+    await page.waitForTimeout(700);
+    await shot(page, '41-bubbles-top');
+    await page.locator('.conv-peer-head').tap();
+    await expect(page.locator('.conv-peer-body')).toContainText('the only thing left');
+    await shot(page, '42-another-session-open');
+  },
   async typingResize(page) {
     await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
     await page.locator('.composer-field .composer-input').click();
@@ -553,6 +615,53 @@ const STATES = {
     await page.waitForTimeout(1500);
     await expect(page.locator('.ask-card')).toBeVisible();
     await shot(page, '08-ask-card');
+  },
+  // A session that waits is gold wherever the phone says so (2026-12-28): in the list, in the header and on the card,
+  // whichever of the kinds it is: the question or the permission that comes through the hook, or the prompt read off
+  // the screen. Every answer can be reached inside the card.
+  async waiting(page) {
+    const proto = require('../src/shared/ask-protocol.cjs');
+    const dir = process.env.HARBOR_ASK_DIR, gold = 'rgb(255, 201, 60)';
+    const color = (selector, what) => page.locator(selector).first().evaluate((el, name) => getComputedStyle(el)[name], what);
+    const put = (id, kind, extra) => {
+      const files = proto.filesFor(dir, id, kind);
+      proto.writeJsonAtomic(proto.heartbeatPath(dir), { pid: process.pid, at: Date.now(), lanes: proto.LANES });
+      proto.writeJsonAtomic(files.claim, { pid: process.pid, at: Date.now() });
+      proto.writeJsonAtomic(files.request, { v: 1, id, ...(kind === 'ask' ? {} : { kind }), at: Date.now(), hookPid: process.pid, sessionId: ASK_ID, transcriptPath: null, cwd: 'C:/work', toolUseId: id, toolInput: {}, ...extra });
+      return () => Promise.all(Object.values(files).map((file) => fs.rm(file, { force: true })));
+    };
+    await page.getByRole('button', { name: 'Switch session' }).click();
+    await expect(page.locator('.session-browser')).toBeVisible();
+    await page.waitForTimeout(300);
+    for (const [selector, what] of [['.answer-section-label', 'color'], ['.answer-section-count', 'backgroundColor'], ['.session-dot.blocked', 'backgroundColor'], ['.session-badge.answer', 'color']]) assert.equal(await color(`.session-browser ${selector}`, what), gold, selector);
+    await shot(page, '21-waiting-list');
+    await page.locator('.session-browser').getByText('Kill and resume queued Claude sessions').first().click();
+    await expect(page.locator('.ask-card')).toBeVisible({ timeout: 5000 });
+    assert.equal(await color('.ask-card', 'borderTopColor'), gold, 'the card read off the screen');
+    assert.equal(await color('.hdr-status-blocked', 'color'), gold, 'the header');
+    await shot(page, '21-waiting-screen');
+    const options = [{ label: 'Yes, both (Recommended)', description: 'The demos record by themselves, and the text is there the next morning.' }, { label: 'Recording only', description: 'Nothing else is kept.' }, { label: 'Neither', description: 'Somebody presses Record.' }];
+    const kinds = [
+      ['question', 'ask', '.phone-hook-prompt .askf', '.askf-opt', { toolInput: { questions: [{ question: 'Should the demos record by themselves?', header: 'Demos', multiSelect: false, options }] } }],
+      ['permission', 'permission', '.phone-hook-prompt .prompt-form', '.prompt-option', { prompt: { toolName: 'Edit', displayTool: 'Edit file', persistent: { label: 'Yes, and allow edits this session' }, toolInput: { file_path: 'src/list.js', old_string: 'send(next);', new_string: 'send(delta);' } } }],
+    ];
+    for (const [name, kind, card, answers, extra] of kinds) {
+      const done = put(`phone-${name}`, kind, extra);
+      try {
+        await expect(page.locator(card)).toBeVisible({ timeout: 10000 });
+        await page.waitForTimeout(300);
+        await shot(page, `21-waiting-${name}`);
+        assert.equal(await color(card, 'borderTopColor'), gold, `the ${name} card`);
+        const box = await page.locator(card).boundingBox(), found = page.locator(`${card} ${answers}`);
+        assert.equal(await found.count(), 3, `the ${name} has its three answers`);
+        for (let i = 0; i < 3; i += 1) {
+          await found.nth(i).scrollIntoViewIfNeeded();
+          const at = await found.nth(i).boundingBox();
+          assert.ok(at.x >= box.x && at.x + at.width <= box.x + box.width + 0.5 && at.y + at.height <= box.y + box.height + 0.5, `${name}: answer ${i + 1} is inside the card`);
+        }
+      } finally { await done(); }
+      await expect(page.locator(card)).toBeHidden({ timeout: 10000 });
+    }
   },
   // The review's other P0: a question card plus the keyboard pushed the
   // composer under the keyboard even with the frame fixed.

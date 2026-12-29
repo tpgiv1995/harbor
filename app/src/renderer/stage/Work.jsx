@@ -3,8 +3,11 @@ import { TaskCard } from './TaskCard.jsx';
 import { FileName } from '../panel/FileName.jsx';
 import { Caret, StepRow, StepSource } from './StepRows.jsx';
 import { spell } from './turn-run.cjs';
+import messageTimes from './message-time.cjs';
 import './work.css';
 import './output-lines.css';
+
+const { messageTime } = messageTimes;
 
 // Keep large lists within reach of their own disclosure. Only mount the
 // next page when requested, so a single click cannot draw hundreds of steps.
@@ -86,7 +89,7 @@ export function Made({ files, open }) {
 }
 
 const count = (n, noun, end = '') => n ? n.toLocaleString() + ' ' + noun + (n === 1 ? '' : 's') + end : '';
-export function ResultLine({ result: r, onReview, onFile }) {
+export function ResultLine({ result: r, onReview, onFile, at = null }) {
   const [part, set] = useState(null);
   const [more, expand] = useState(false);
   const choose = (key) => set(part === key ? null : key);
@@ -97,7 +100,9 @@ export function ResultLine({ result: r, onReview, onFile }) {
     ['sources', count(r.sources.length, 'source')],
   ].filter(([, label]) => label);
   return <div className="turn-result" data-copy="skip">
-    <div className={'turn-totals' + (more ? ' more' : '')}>{pairs.map(([key, label]) => {
+    <div className={'turn-totals' + (more ? ' more' : '')}>
+      {at && <span className="turn-clock" aria-hidden="true">{at}</span>}
+      {pairs.map(([key, label]) => {
       const review = key === 'files' && onReview;
       return <button data-part={key} key={key} type="button" aria-expanded={review ? undefined : part === key}
         onClick={() => review ? onReview(r.since) : choose(key)}>{label}</button>;
@@ -120,8 +125,12 @@ export function Additions({ item, view, onFile, onReview }) {
   const files = rows.flatMap((b) => view.made.get(b.key) || []);
   const result = view.after.get(rows.at(-1).key);
   if (!files.length && !result) return null;
-  return <div className="turn-work" data-anchor={'result-' + rows[0].key}>
+  // What a finished answer took runs on from the time under it, on one line: "8:28 AM · 1 min 23 s". The time itself is
+  // the message's own (its buttons take its place), so this line only keeps the room for it.
+  const last = rows.at(-1);
+  const at = result && !files.length && last.kind === 'assistant' ? messageTime(last.ts)?.label : null;
+  return <div className={'turn-work' + (at ? ' timed' : '') + (at?.length > 8 ? ' dated' : '')} data-anchor={'result-' + rows[0].key}>
     {!!files.length && <Made files={[...new Set(files)]} open={onFile} />}
-    {result && <ResultLine result={result} onFile={onFile} onReview={onReview} />}
+    {result && <ResultLine result={result} at={at} onFile={onFile} onReview={onReview} />}
   </div>;
 }

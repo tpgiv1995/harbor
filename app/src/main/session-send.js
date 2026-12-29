@@ -28,6 +28,7 @@ const { mergeAsk, normalizeAsk, currentQuestionIndex, isReviewMenu, answeredFrom
 const { readCodexRolloutMeta } = require('./providers/provider-session-link.js');
 const { readTranscriptTailRecords } = require('./providers/transcript.js');
 const { isApiRequestRecordLine } = require('./providers/claude-request-records.js');
+const { isTextlessEnqueue, sentWords } = require('./providers/sent-words.js');
 const { planResumeNudge } = require('./resume-nudge.js');
 const { parseCodexMenu, rawCodexScreen, isNoneOfAbove } = require('./codex-screen.js');
 const { readCodexResumePermission } = require('./providers/codex-resume-settings.js');
@@ -1904,7 +1905,7 @@ function createSessionSend(deps) {
   const confirmDelivery = async (
     sessionId,
     text,
-    { timeoutMs, optional = false, prepared = null, images = 0, chips = null, paths = null } = {},
+    { timeoutMs, optional = false, prepared = null, images = 0, chips = null, paths = null, entered = null } = {},
   ) => {
     if (prepared?.skip) return true;
     if (process.env.HARBOR_SKIP_DELIVERY_CONFIRM === '1') return true;
@@ -1928,7 +1929,7 @@ function createSessionSend(deps) {
       try { preSize = (await fs.stat(transcriptPath)).size; } catch { preSize = 0; }
     }
     // Only a command confirms by its command tag; anything else is a message.
-    const fromTranscript = transcriptScanner(transcriptPath, preSize, text, images, { asCommand: optional && isSlashCommand(text), chips, paths });
+    const fromTranscript = transcriptScanner(transcriptPath, preSize, text, images, { asCommand: optional && isSlashCommand(text), chips, paths, entered });
     // Gemini: the transcript, or agy's prompt history (a queued message reaches
     // the transcript only when the running turn ends, merged with the others).
     const fromHistory = prepared?.history && !optional && !images ? geminiHistoryScanner(prepared.history, text) : null;
@@ -1975,7 +1976,39 @@ function createSessionSend(deps) {
   // been kept whole (an image) falls back to the old needle test.
   const recordText = (content) => (typeof content === 'string' ? content
     : Array.isArray(content) ? content.map((b) => (b && (b.type === 'text' || b.type === 'input_text') ? b.text || '' : '')).join('\n') : '');
-  const recordConfirms = (rec, line, needle, text, images = 0, { strict = false, chips = null, paths = null } = {}) => {
+  // CODEX KEEPS A COPY OF A PASTED PICTURE (0.177.3 and 0.180.0, 2026-12-28): it
+  // records its own temp file, codex-clipboard-<random>.<ext>, not the path
+  // Harbor pasted, so every picture send read unconfirmed. The copy is the same
+  // bytes, and only the same bytes count: `copies` holds the recorded files
+  // found equal to the sent one in the same place (findCodexCopies).
+  const CODEX_COPY_RE = /(?:^|[\\/])codex-clipboard-[^\\/]+$/i;
+  const codexRecordedPictures = (rec) => {
+    if (rec?.type === 'event_msg' && rec.payload?.type === 'user_message') {
+      return Array.isArray(rec.payload.local_images) ? rec.payload.local_images.map((one) => (typeof one === 'string' ? one : one?.path)) : [];
+    }
+    const items = rec?.type === 'response_item' && Array.isArray(rec.payload?.content) ? rec.payload.content : [];
+    return items.flatMap((item, n) => {
+      if (item?.type !== 'input_image') return [];
+      const head = items[n - 1]?.type === 'input_text' ? /^<image name=\[Image #\d+\] path="([^"]*)">$/.exec(String(items[n - 1].text).trim()) : null;
+      return [head ? head[1] : null];
+    });
+  };
+  const sameBytes = async (a, b) => {
+    const [x, y] = await Promise.all([fs.stat(a), fs.stat(b)]);
+    if (x.size !== y.size) return false;
+    const [one, two] = await Promise.all([fs.readFile(a), fs.readFile(b)]);
+    return one.equals(two);
+  };
+  const findCodexCopies = async (rec, paths, copies) => {
+    if (!Array.isArray(paths) || !paths.length) return;
+    const recorded = codexRecordedPictures(rec);
+    if (recorded.length !== paths.length) return;
+    for (const [n, file] of recorded.entries()) {
+      if (typeof file !== 'string' || !CODEX_COPY_RE.test(file) || copies.has(file)) continue;
+      try { if (await sameBytes(file, paths[n])) copies.set(file, paths[n]); } catch { /* unreadable: it proves nothing */ }
+    }
+  };
+  const recordConfirms = (rec, line, needle, text, images = 0, { strict = false, chips = null, paths = null, copies = null } = {}) => {
     const want = exactWords(text);
     // ONLY A RECOGNIZED DELIVERY RECORD, AND IT MUST BE THE MESSAGE (Sol's
     // review, rounds thirty-five and thirty-six). A peer's "Please continue
@@ -2033,24 +2066,17 @@ function createSessionSend(deps) {
     // path as Harbor pasted it, so the paths must be the sent ones, in order.
     const samePictures = (recorded) => (images === 0 ? recorded.length === 0
       : Array.isArray(paths) && paths.length === images && recorded.length === images
-        && recorded.every((one, n) => samePicturePath(one, paths[n])));
+        && recorded.every((one, n) => samePicturePath(one, paths[n]) || (copies?.has(one) && copies.get(one) === paths[n])));
     if (rec.type === 'event_msg') {
       if (rec.payload?.type !== 'user_message') return false;
       // Encoded images carry no path: never this send's pictures.
       if (Array.isArray(rec.payload.images) && rec.payload.images.length) return false;
-      if (!samePictures(Array.isArray(rec.payload.local_images) ? rec.payload.local_images.map((one) => (typeof one === 'string' ? one : one?.path)) : [])) return false;
+      if (!samePictures(codexRecordedPictures(rec))) return false;
       return readingIs(exactWords(rec.payload.message), want, images);
     }
     if (rec.type === 'response_item') {
       if (rec.payload?.type !== 'message' || rec.payload.role !== 'user' || !Array.isArray(rec.payload.content)) return false;
-      const items = rec.payload.content;
-      const recorded = [];
-      for (let n = 0; n < items.length; n += 1) {
-        if (items[n]?.type !== 'input_image') continue;
-        const head = items[n - 1]?.type === 'input_text' ? /^<image name=\[Image #\d+\] path="([^"]*)">$/.exec(String(items[n - 1].text).trim()) : null;
-        recorded.push(head ? head[1] : null);
-      }
-      if (!samePictures(recorded)) return false;
+      if (!samePictures(codexRecordedPictures(rec))) return false;
       return rec.payload.content.some((item) => item && (item.type === 'input_text' || item.type === 'text') && readingIs(exactWords(item.text), want, images));
     }
     if (rec.type === 'user') {
@@ -2141,8 +2167,20 @@ function createSessionSend(deps) {
       return out;
     };
   };
-  const transcriptScanner = (transcriptPath, from, text, images = 0, { asCommand = isSlashCommand(text), chips = null, paths = null } = {}) => {
+  const transcriptScanner = (transcriptPath, from, text, images = 0, { asCommand = isSlashCommand(text), chips = null, paths = null, entered = null } = {}) => {
     const needle = confirmNeedle(text, asCommand);
+    const copies = new Map();
+    // A QUEUE RECORD WITHOUT WORDS (2026-12-28, providers/sent-words.js). It is
+    // this send's when the screen showed this message leave the prompt (the
+    // Enter watch's `taken`) and the record was written in that moment. Other
+    // sessions' messages and background results always carry their words, so
+    // only something typed is written this way; of two quick sends, the one
+    // typed last before the record (`owns`).
+    const enteredThen = (rec) => {
+      if (!entered || !isTextlessEnqueue(rec)) return false;
+      const at = Date.parse(rec.timestamp);
+      return at >= entered.from && at <= entered.to && entered.owns(at);
+    };
     // The converted form only when the verified draft SHOWED the conversion
     // (more chips than pictures sent), and then only with those very chips
     // (round thirty-two: an earlier send's picture with the same words, taken
@@ -2190,7 +2228,9 @@ function createSessionSend(deps) {
           if (!line.trim() || (!nearby(line) && !line.includes('queue-operation') && !line.includes('user_message') && !line.includes('"user"') && !line.includes('queued_command') && !line.includes('USER_INPUT'))) continue;
           let rec = null;
           try { rec = JSON.parse(line); } catch { rec = null; } // never confirms (recordConfirms)
-          if (forms.some((one) => recordConfirms(rec, line, one.needle, one.text, one.images, { strict: Boolean(one.strict), chips: one.chips, paths: one.paths }))) return true;
+          if (enteredThen(rec)) return true;
+          if (images > 0) await findCodexCopies(rec, paths, copies);
+          if (forms.some((one) => recordConfirms(rec, line, one.needle, one.text, one.images, { strict: Boolean(one.strict), chips: one.chips, paths: one.paths, copies }))) return true;
         }
         if (carry.length > SCAN_CARRY_MAX) {
           // Too long to judge whole: it never confirms.
@@ -2647,6 +2687,9 @@ function createSessionSend(deps) {
   // were reported "sent" half a second after an Enter that never submitted
   // anything; an unreadable or boxless frame now just means "read again".
   const ENTER_POLL_MS = 350;
+  // How long after the prompt was seen empty Claude's queue record of the send
+  // may still be stamped (measured: before the empty prompt is even read).
+  const ENTER_RECORD_MS = 3000;
   const ENTER_WATCH_POLLS = 24;
   const ENTER_SPARES = 2;
   // A spare Enter is pressed only while the prompt still SHOWS the message.
@@ -5851,7 +5894,21 @@ function createSessionSend(deps) {
     // prompt, was reported delivered). Null for every other send.
     // The chips Claude's prompt showed when this send was verified (deliver).
     let verifiedChips = null;
-    const onVerified = ({ chips }) => { verifiedChips = chips; };
+    // When the prompt last showed exactly this message, just before Enter.
+    let verifiedAt = null;
+    let verifiedWords = null;
+    const onVerified = ({ chips }) => {
+      verifiedChips = chips;
+      verifiedAt = Date.now();
+      // With the chips Claude writes in front of the words of a picture send.
+      const labels = imagePaths.length ? chips.slice(0, imagePaths.length).map((chip) => chip.replace(/\s*#/, ' #')) : [];
+      verifiedWords = [...labels, trimmed].join(' ').trim();
+      sentWords.note(sessionId, verifiedWords, verifiedAt);
+    };
+    // The stretch in which Claude's queue record of this send was written, known
+    // only when the screen showed it taken.
+    const enteredSpan = (enterState) => ((provider || 'claude') === 'claude' && verifiedAt !== null && enterState === 'taken'
+      ? { from: verifiedAt, to: Date.now() + ENTER_RECORD_MS, owns: (at) => sentWords.find(sessionId, at) === verifiedWords } : null);
     const claudePictureOutcome = (enterState) => {
       if (provider !== 'claude' || trimmed || !imagePaths.length || slash) return null;
       if (enterState === 'not-taken') throw pictureNotTakenError();
@@ -5897,6 +5954,7 @@ function createSessionSend(deps) {
         try {
           const verifyTarget = () => verifyPaneServes(sessionId, target, { strict: strictTarget });
           const enterState = await deliver(target.paneId, target.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, verifyTarget, onVerified, sessionId });
+          const entered = enteredSpan(enterState);
           const pictureOnly = claudePictureOutcome(enterState);
           if (pictureOnly) {
             status(sessionId, 'sent', pictureOnly === 'unconfirmed' ? PICTURE_UNCONFIRMED_NOTE : undefined);
@@ -5916,7 +5974,7 @@ function createSessionSend(deps) {
           status(sessionId, 'sent', (provider === 'gemini' && enterState === 'queued' ? GEMINI_QUEUED_NOTE : normalizedNote) || undefined);
           // Its own status only (Sol's review, round thirty-five: an older send's
           // late "could not confirm" overwrote a newer send's "sent").
-          if (trimmed) reconcileDelivery(sessionId, trimmed, slash, confirmation, null, statusSeq.get(sessionId), imagePaths.length, { chips: verifiedChips, paths: imagePaths });
+          if (trimmed) reconcileDelivery(sessionId, trimmed, slash, confirmation, null, statusSeq.get(sessionId), imagePaths.length, { chips: verifiedChips, paths: imagePaths, entered });
           return { ok: true, paneId: target.paneId, delivery: trimmed ? 'confirming' : 'delivered' };
         } catch (error) {
           // A pane at a dead shell prompt is a dead SESSION holding a leftover
@@ -6024,22 +6082,23 @@ function createSessionSend(deps) {
     status(sessionId, 'sending');
     const confirmation = trimmed ? await prepareDeliveryConfirmation(sessionId) : null;
     const freshState = await deliver(fresh.paneId, fresh.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, verifyTarget: () => verifyPaneServes(sessionId, fresh), onVerified });
+    const entered = enteredSpan(freshState);
     const freshPicture = claudePictureOutcome(freshState);
     if (freshPicture) {
       status(sessionId, 'sent', freshPicture === 'unconfirmed' ? PICTURE_UNCONFIRMED_NOTE : undefined);
       return { ok: true, paneId: fresh.paneId, resumed: true, delivery: freshPicture };
     }
     status(sessionId, 'sent');
-    if (trimmed) reconcileDelivery(sessionId, trimmed, slash, confirmation, null, statusSeq.get(sessionId), imagePaths.length, { chips: verifiedChips, paths: imagePaths });
+    if (trimmed) reconcileDelivery(sessionId, trimmed, slash, confirmation, null, statusSeq.get(sessionId), imagePaths.length, { chips: verifiedChips, paths: imagePaths, entered });
     return { ok: true, paneId: fresh.paneId, resumed: true, delivery: trimmed ? 'confirming' : 'delivered' };
   };
 
   // Confirmation is deliberately detached from the user-visible send. A pty
   // write makes the message appear sent immediately; transcript reconciliation
   // can still replace that optimism with an honest error if delivery failed.
-  const reconcileDelivery = (sessionId, text, optional, confirmation, onConfirmed = null, guardSeq = null, images = 0, { chips = null, paths = null } = {}) => {
+  const reconcileDelivery = (sessionId, text, optional, confirmation, onConfirmed = null, guardSeq = null, images = 0, { chips = null, paths = null, entered = null } = {}) => {
     Promise.resolve(confirmation).then((prepared) => (
-      confirmDelivery(sessionId, text, { optional, prepared, images, chips, paths })
+      confirmDelivery(sessionId, text, { optional, prepared, images, chips, paths, entered })
     )).then((confirmed) => {
       if (confirmed && onConfirmed) onConfirmed();
     }).catch((error) => {

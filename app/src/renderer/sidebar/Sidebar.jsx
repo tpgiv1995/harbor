@@ -1047,7 +1047,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
       // Claude plans and "+O"); the Orch view's own project picker opens it.
       const liveCount = project.sessions.filter((s) => s.isLive && !subSessionReadOnly(s)).length;
       const projectAttention = project.sessions.reduce((totals, s) => {
-        const state = attention?.get?.(s.id);
+        const state = needsYou?.has(s.id) ? 'blocked' : attention?.get?.(s.id);
         if (state === 'blocked') return { ...totals, blocked: totals.blocked + 1, total: totals.total + 1 };
         if (state === 'finished') return { ...totals, total: totals.total + 1 };
         return totals;
@@ -1071,14 +1071,12 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
                 all and the project reads as quiet. Found by driving it: the
                 attention map was correct and the rail still showed nothing,
                 because every group was collapsed. */}
-            {projectAttention.total > 0 ? (
-              <span
-                className={`pg-attn${projectAttention.blocked > 0 ? ' blocked' : ''}`}
-                title={projectAttention.blocked > 0
-                  ? `${projectAttention.total} waiting for you, ${projectAttention.blocked} needing an answer`
-                  : `${projectAttention.total} finished since you last looked`}
-              >
-                {projectAttention.total}
+            {projectAttention.blocked > 0 ? (
+              <span className="pg-attn blocked" title={`${projectAttention.blocked} waiting for your answer`}>{projectAttention.blocked}</span>
+            ) : null}
+            {projectAttention.total > projectAttention.blocked ? (
+              <span className="pg-attn" title={`${projectAttention.total - projectAttention.blocked} finished since you last looked`}>
+                {projectAttention.total - projectAttention.blocked}
               </span>
             ) : null}
             {/* The group's own clock, not `sessions[0]`'s: the two agree only

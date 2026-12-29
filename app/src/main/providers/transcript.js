@@ -28,6 +28,7 @@ const { TurnCards, readTaskDirSeed } = require('./turn-cards.js');
 const { processAliveFromEvidence } = require('../../shared/session-run-state.cjs');
 const { pastTense, progressive, unfinished } = require('./plain-english.js');
 const { noteQueuePop } = require('./queue-pop.js');
+const { isTextlessEnqueue, sentWords } = require('./sent-words.js');
 const { sessionChanges } = require('./session-changes.js');
 const { readStepDetail, failureOf, testTotals, partsText } = require('./step-detail.js');
 const own = require('./own-messages.cjs');
@@ -1813,9 +1814,22 @@ class TranscriptParser {
     }
   }
 
+  // The recorded words of a message drawn from what Harbor sent (sent-words.js):
+  // Claude's own record wins where the two differ.
+  settleTextless(entry, raw) {
+    const user = userTextFor(raw);
+    if (!entry?.textless || !entry.block || !user || isPeerMessage(raw)) return;
+    this.queuedByText.delete(normalizeQueuedKey(entry.block.text));
+    entry.key = normalizeQueuedKey(raw);
+    entry.block.text = user.text;
+    entry.block.command = user.command;
+    if (this.blocks.includes(entry.block)) this.queuedByText.set(normalizeQueuedKey(user.text), entry.block);
+  }
+
   userBlock(raw, user, ts, changed) {
     const dequeued = this.dequeuedUser;
     this.dequeuedUser = null;
+    this.settleTextless(dequeued, raw);
     if (dequeued?.block && dequeued.key === normalizeQueuedKey(raw) && this.blocks.includes(dequeued.block)) {
       changed.push(dequeued.block.key);
       return dequeued.block;
@@ -2107,9 +2121,14 @@ class TranscriptParser {
       if (noteQueuePop(this, obj, changed)) return changed;
       if (obj.operation === 'enqueue') {
         this.dequeuedUser = null;
-        const user = userTextFor(obj.content);
-        const peer = isPeerMessage(obj.content);
-        const entry = { key: normalizeQueuedKey(obj.content), ts, from: user ? (peer ? 'peer' : 'you') : 'task', priority: queuePriority(obj.content), block: null };
+        // Claude leaves the words out of some records of a typed message
+        // (sent-words.js). Drawn from what Harbor sent; with no words to be had
+        // it is still a person's message that waits, never a background result.
+        const textless = isTextlessEnqueue(obj);
+        const content = textless ? sentWords.find(obj.sessionId, ts) : obj.content;
+        const user = userTextFor(content);
+        const peer = isPeerMessage(content);
+        const entry = { key: normalizeQueuedKey(content), ts, from: user ? (peer ? 'peer' : 'you') : textless ? 'you' : 'task', priority: queuePriority(content), block: null, ...(textless ? { textless } : {}) };
         if (user) {
           entry.block = this.push({ kind: 'user', text: user.text, command: user.command, ts, queued: true, queueState: 'waiting', ...(peer ? { peer: true, peerFrom: user.peerFrom || null } : {}) });
           if (this.blocks.includes(entry.block)) this.queuedByText.set(normalizeQueuedKey(user.text), entry.block);
@@ -2130,6 +2149,11 @@ class TranscriptParser {
         if (typeof obj.content === 'string' && obj.content.trim()) {
           const key = normalizeQueuedKey(obj.content);
           index = this.queuePending.findIndex((item) => item.key === key);
+          // By the pick-up Claude has the words of a message it queued without.
+          if (index < 0 && userTextFor(obj.content) && !isPeerMessage(obj.content)) {
+            index = this.queuePending.findIndex((item) => item.textless);
+            if (index >= 0) this.settleTextless(this.queuePending[index], obj.content);
+          }
         } else if (this.queuePending.length) {
           index = this.nextDequeueIndex();
         }

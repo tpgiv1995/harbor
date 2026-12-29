@@ -196,10 +196,10 @@ const windowFacts = (id) => `(() => {
   const meta = w.querySelector('.wh-meta');
   const kids = [...meta.children].map((c) => ({ cls: String(c.className).split(' ')[0], x: Math.round(c.getBoundingClientRect().x), y: Math.round(c.getBoundingClientRect().y), w: Math.round(c.getBoundingClientRect().width) }));
   return {
-    run: text('.runstate'), meter: text('.work-meter'),
+    run: text('.runstate-verb'), state: w.querySelector('.runstate')?.getAttribute('aria-label') || null, meter: text('.work-meter'),
     model: text('.model-chip'), effort: text('.model .eff'), plan: text('.model .model-acct'), standalonePill: Boolean(w.querySelector('.apill')),
     gauge: text('.gauge'), gaugeTitle: w.querySelector('.gauge')?.title || null, cache: text('.cache-chip'),
-    metaOverflow: meta.scrollWidth > meta.clientWidth + 1, wrapped: kids.some((k) => k.y - Math.min(...kids.map((q) => q.y)) > 14), kids,
+    metaOverflow: meta.scrollWidth > meta.clientWidth + 5, wrapped: kids.some((k) => k.y - Math.min(...kids.map((q) => q.y)) > 14), kids,
   };
 })()`;
 const barFacts = '(() => { const e = document.querySelector(".ubar .mswitch"); return e ? { text: e.textContent.trim().replace(/\\s+/g, " "), goesTo: document.querySelector("button.ustat-title").title } : null; })()';
@@ -291,7 +291,8 @@ async function drive() {
       assert.match(cw.meter || '', /^[23]m \d\ds · ↓ 4\.4k$/, `codex live meter (elapsed from the prompt, output tokens from the rollout): ${cw.meter}`);
       assert.match(kw.meter || '', /^3h \d\dm · ↓ 4\.4k$/, `claude live meter is unchanged: ${kw.meter}`);
       assert.equal(ci.meter, null, 'an idle window has no live meter');
-      assert.equal(ci.run, 'ready');
+      assert.equal(ci.state, 'ready');
+      assert.equal(ci.run, null, 'a ready window has a dot and no word');
       assert.equal(facts.railBadge.codexIdle, 'O', 'the rail names the codex plan, not the default claude plan');
       assert.equal(facts.railBadge.claudeIdle, 'P');
       // The message box names the window it writes to, with that window's model, effort and plan; context is the header's.

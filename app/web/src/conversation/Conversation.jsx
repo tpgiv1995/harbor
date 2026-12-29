@@ -6,6 +6,7 @@ import { Markdown } from '../md/index.jsx';
 import { useConversationScroll } from '../../../src/renderer/stage/use-conversation-scroll.js';
 import messageTimes from '../../../src/renderer/stage/message-time.cjs';
 import { TaskCard } from '../../../src/renderer/stage/TaskCard.jsx';
+import { PeerMessage } from '../../../src/renderer/stage/PeerMessage.jsx';
 import replyTools from '../../../src/renderer/stage/reply-tools.cjs';
 import stepRows from '../../../src/renderer/stage/step-rows.cjs';
 import { useRun } from '../../../src/renderer/stage/use-run.js';
@@ -177,15 +178,22 @@ const ActionGroup = memo(function ActionGroup({ groupKey, blocks, expanded, onTo
 }, stepRows.sameGroup);
 
 // `day` is only there to re-render a block's time label when the date turns.
-const Block = memo(function Block({ block, onImageLoad, day: _day, list }) {
+const Block = memo(function Block({ block, onImageLoad, day: _day, list, open, onToggle }) {
   if (block.kind === 'tasks') return list?.live ? null : <TaskCard tasks={list?.points || block.tasks} anchor={block.key} detail={(steps) => <Evidence steps={steps} />} />;
   if (block.kind === 'note') {
     return <div className={`conv-note${block.tone === 'warn' ? ' warn' : ''}`} data-anchor={block.key}>{block.text}</div>;
   }
+  if (block.kind === 'user' && block.peer) {
+    return (
+      <PeerMessage block={block} open={open} onToggle={onToggle} note={block.queued && block.queueState === 'waiting' ? 'Waiting' : null}>
+        <ConvImages images={block.images} onImageLoad={onImageLoad} />
+      </PeerMessage>
+    );
+  }
   if (block.kind === 'user') {
     return (
       <>
-      <div className={`conv-user${block.command ? ' command' : ''}`} data-anchor={block.key} style={{ '--clock': `${(messageTime(block.ts)?.label.length || 0) * 6.4 + 10}px` }}>
+      <div className={`conv-user${block.command ? ' command' : ''}`} data-anchor={block.key}>
         {block.text ? (
           block.command
             ? <span className="conv-user-text">{block.text}</span>
@@ -294,13 +302,15 @@ export const Conversation = memo(function Conversation({
                   onImageLoad={onImageLoad}
                   day={day}
                   list={view.lists.get(item.block.key)}
+                  open={expandedGroups.has(`step:${item.block.key}`)}
+                  onToggle={toggleGroup}
                 />{extra}</React.Fragment>
               );
             })
           )}
           {active && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
           {away ? (
-            <div className="conv-jump-dock">
+            <div className="conv-jump-dock" data-lint="ok: floats over whatever scrolls under it">
               <button type="button" className="conv-jump" onClick={jumpToLatest} aria-label={unseen ? `Jump to latest, ${unseen} new` : 'Jump to latest'}>
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3v9.5M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 {unseen ? `${unseen} new` : 'Latest'}

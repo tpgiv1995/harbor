@@ -245,7 +245,7 @@ input {
 
 .hdr-state-live { background: var(--live); box-shadow: 0 0 0 3px rgb(var(--live-rgb) / 16%); }
 .hdr-state-working { background: var(--ac); box-shadow: 0 0 0 3px rgb(var(--ac-rgb) / 18%); }
-.hdr-state-blocked { background: var(--warn); box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 18%); }
+.hdr-state-blocked { background: var(--wait); box-shadow: 0 0 0 3px rgb(var(--wait-rgb) / 18%); }
 
 .hdr-chev {
   flex: 0 0 auto;
@@ -404,8 +404,8 @@ input {
 }
 
 .session-dot.blocked {
-  background: var(--warn);
-  box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 18%);
+  background: var(--wait);
+  box-shadow: 0 0 0 3px rgb(var(--wait-rgb) / 18%);
 }
 
 .session-body {
@@ -468,6 +468,10 @@ input {
   font-weight: 600;
 }
 
+.session-badge.answer {
+  background: rgb(var(--wait-rgb) / 18%);
+  color: var(--wait);
+}
 .session-badge.working {
   background: rgb(var(--ac-rgb) / 18%);
   color: var(--ac2);

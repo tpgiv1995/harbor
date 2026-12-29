@@ -1,5 +1,5 @@
-.model-switch-card { display: flex; flex-direction: column; gap: 10px; padding: 9px 14px 11px; min-height: 0; max-height: 72%; flex: 0 1 auto; border-top: 1px solid var(--ln); background: rgba(255, 255, 255, 0.025); color: var(--tx); font: 400 13px/1.45 var(--font-ui); }
-.model-switch-card .prompt-eyebrow { flex: 0 0 auto; color: var(--warn); font: 600 11px var(--font-ui); }
+.model-switch-card { display: flex; flex-direction: column; gap: 10px; padding: 9px 14px 11px; min-height: 0; max-height: 72%; flex: 0 1 auto; border-top: 1px solid rgb(var(--wait-rgb) / 60%); background: var(--ask-ground); color: var(--tx); font: 400 13px/1.45 var(--font-ui); }
+.model-switch-card .prompt-eyebrow { flex: 0 0 auto; color: var(--wait); font: 600 11px var(--font-ui); }
 .model-switch-detail { min-height: 30px; overflow: auto; }
 .model-switch-card h3 { margin: 0 0 8px; font-size: 15px; line-height: 1.4; }
 .model-switch-prose { overflow-wrap: anywhere; line-height: 1.5; margin: 0 0 8px; }

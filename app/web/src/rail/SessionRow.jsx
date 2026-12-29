@@ -50,7 +50,7 @@ export function SessionRow({
           ) : null}
         </span>
       </span>
-      {needsAnswer ? <span className="session-badge">Answer</span> : null}
+      {needsAnswer ? <span className="session-badge answer">Answer</span> : null}
       {cue?.kind === "background" ? <span className="session-badge background">{cue.label}</span> : null}
       {working ? <span className="session-badge working">Working</span> : null}
     </button>

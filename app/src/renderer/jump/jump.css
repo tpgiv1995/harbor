@@ -42,7 +42,7 @@
 .jp-row { display: flex; align-items: center; gap: 10px; min-width: 0; height: 34px; padding: 0 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
 .jp-row[aria-selected="true"] { background: var(--surface-3); }
 .jp-icon { display: grid; flex: none; place-items: center; color: var(--sub); }
-.jp-icon.is-needs { color: var(--warn); }
+.jp-icon.is-needs { color: var(--wait); }
 .jp-icon.is-working { color: var(--ac); }
 .jp-icon.is-done { color: var(--live); }
 .jp-icon.is-idle { color: var(--sub); }

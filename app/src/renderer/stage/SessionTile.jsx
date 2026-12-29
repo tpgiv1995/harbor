@@ -262,9 +262,13 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   const timing = header?.working && !awaitingAnswer ? work.timing(blocks) : {};
   const quiet = timing.due <= Date.now() ? 'quiet ' + Math.floor((Date.now() - timing.last) / 60000) + ' min' : '';
   const [meterTime, meterTokens] = (workMeter?.label || '').split(' · ');
+  const showTip = (event) => setTaskTip(event.currentTarget.getBoundingClientRect());
+  const hideTip = () => setTaskTip(null);
+  const tipHandlers = runState?.tooltip ? { onMouseEnter: showTip, onMouseLeave: hideTip, onFocus: showTip, onBlur: hideTip } : {};
   const queueInfo = queueChip(header?.queue, { held, later });
   const title = session.isChildTask && session.childTitle ? session.childTitle : session.title;
   const projectLabel = !session.project || session.project === '~' ? 'home' : session.project;
+  const leafAt = projectLabel.lastIndexOf('/');
   const showKeycap = index < 9;
   // The id button copies the session's real UUID so it can be handed to another
   // session (`claude --resume <id>`, or just "look at session <id>"). A
@@ -308,7 +312,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   return (
     <div
       ref={ref}
-      className={`win2 ${selected ? 'sel' : 'rest'}${header?.working ? ' working' : ''}${dragging ? ' dragging' : ''}${placeholder ? ' drag-placeholder' : ''}${focused ? ' focused' : ''}${focusHidden ? ' focus-hidden' : ''}${lead ? ' lead' : ''}`}
+      className={`win2 ${selected ? 'sel' : 'rest'}${header?.working ? ' working' : ''}${runState?.kind === 'blocked' ? ' needs-you' : ''}${dragging ? ' dragging' : ''}${placeholder ? ' drag-placeholder' : ''}${focused ? ' focused' : ''}${focusHidden ? ' focus-hidden' : ''}${lead ? ' lead' : ''}`}
       style={{ '--pj': color, ...dragStyle }}
       data-session-id={session.id}
       data-slot={slot}
@@ -352,73 +356,16 @@ export const SessionTile = memo(forwardRef(function SessionTile({
           if (headerKeepsKeys({ showTerminal, onButton: Boolean(event.target.closest('button')) })) event.preventDefault();
         }}
       >
-        {/* What the window is: its key, project and whole name (window.css says what gives in a narrow one). */}
+        {/* Where the window belongs, then the model, context and cache at the far right (window.css says what gives in a narrow one). */}
         <div className="wh-top">
           <div className="wh-key">
           {showKeycap ? (
             <span className="kc" title={`Ctrl+${index + 1} selects this window`}><HeaderIcon name="up" size={9} />{index + 1}</span>
           ) : null}
           <ProjectIcon label={session.project} iconClass="pj-icon" dotClass="pjdot" />
-          <div className="pj" title={projectLabel}>{projectLabel}</div>
-          </div>
-        {renaming ? (
-          <div className="ti ti-editing">
-            <RenameField
-              className="ti-input"
-              initial={title}
-              onSave={(next) => window.harbor.session.rename({ sessionId: session.id, title: next })}
-              onDone={() => setRenaming(false)}
-            />
-          </div>
-        ) : (
-          <div className="ti-row">
-            <div className="ti" title={title}>{title}</div>
-            {canRename ? (
-              <button
-                type="button"
-                className="ti-rn"
-                title="Rename this session"
-                aria-label="Rename session"
-                onClick={(event) => { event.stopPropagation(); setRenaming(true); }}
-              >
-                <PencilIcon />
-              </button>
-            ) : null}
-          </div>
-        )}
-        </div>
-        {/* What it does: one mark for the state (ready, working, waiting for an answer), the model, context and
-            cache, then the buttons. Selection is shown by the window's edge. */}
-        <div className="wh-meta">
-          <div className="wh-state">
-          {runState ? (
-            <span
-              className={`runstate runstate-${runState.kind}`}
-              role="status"
-              aria-label={quiet || runState.ariaLabel}
-              tabIndex={runState.tooltip ? 0 : undefined}
-              onMouseEnter={(event) => { if (runState.tooltip) setTaskTip(event.currentTarget.getBoundingClientRect()); }}
-              onMouseLeave={() => setTaskTip(null)}
-              onFocus={(event) => { if (runState.tooltip) setTaskTip(event.currentTarget.getBoundingClientRect()); }}
-              onBlur={() => setTaskTip(null)}
-            >
-              <span className="runstate-dot" aria-hidden="true" />
-              <span className="runstate-verb">{quiet || runState.label}</span>
-            </span>
-          ) : null}
-          {workMeter && !quiet ? (
-            <span className="work-meter" title={workMeter.title}>{meterTime}{meterTokens ? <span className="work-tokens">{` · ${meterTokens}`}</span> : null}</span>
-          ) : null}
+          <div className="pj" title={projectLabel}>{leafAt > 0 ? <span>{projectLabel.slice(0, leafAt)}</span> : null}<b>{projectLabel.slice(Math.max(leafAt, 0))}</b></div>
           </div>
           <div className="wh-facts">
-          {queueInfo ? (
-            readOnly ? <span className="queue-chip" role="status" title={queueInfo.title} aria-label={queueInfo.title}>{queueInfo.label}</span>
-              : <button type="button" className="queue-chip" title={queueInfo.title} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpenWaiting(event.currentTarget.getBoundingClientRect()); }}>{queueInfo.label}</button>
-          ) : null}
-          {taskTip && runState?.tooltip ? createPortal(<div role="tooltip" className="background-task-tip" style={{ left: Math.min(taskTip.left, window.innerWidth - 370), top: taskTip.bottom + 6 }}>{runState.tooltip}</div>, document.body) : null}
-          {session.delegationSummary?.total ? <button className="orch-pill delegation-pill" type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpenDelegations(); }}>agents {session.delegationSummary.running} running / {session.delegationSummary.total}</button> : null}
-          <OrchestrationPill summary={queueSummary} onClick={onOpenOrch} />
-          {readOnly ? <span className="ro-flag" title="Orchestration worker: read-only">read-only</span> : null}
           <ModelChip
             model={displayModel}
             effort={header?.effort || session.effort}
@@ -435,6 +382,64 @@ export const SessionTile = memo(forwardRef(function SessionTile({
           {session.home && !planInChip(session.provider) ? (
             <ProfileBadge profileId={session.home} profiles={profiles} className="apill" />
           ) : null}
+          </div>
+        </div>
+        {/* The session: its state as a dot (ready has no word of its own), its whole name, what it is doing, and the
+            buttons, which a small window shows under the pointer. Selection is shown by the window's edge. */}
+        <div className="wh-meta">
+          {runState ? (
+            <span
+              className={`runstate runstate-${runState.kind}`}
+              role="status"
+              title={runState.tooltip ? undefined : quiet || runState.label}
+              aria-label={quiet || runState.ariaLabel}
+              tabIndex={runState.tooltip ? 0 : undefined}
+              {...tipHandlers}
+            >
+              <span className="runstate-dot" aria-hidden="true" />
+            </span>
+          ) : null}
+          {taskTip && runState?.tooltip ? createPortal(<div role="tooltip" className="background-task-tip" style={{ left: Math.min(taskTip.left, window.innerWidth - 370), top: taskTip.bottom + 6 }}>{runState.tooltip}</div>, document.body) : null}
+          {renaming ? (
+            <div className="ti ti-editing">
+              <RenameField
+                className="ti-input"
+                initial={title}
+                onSave={(next) => window.harbor.session.rename({ sessionId: session.id, title: next })}
+                onDone={() => setRenaming(false)}
+              />
+            </div>
+          ) : (
+            <div className="ti-row">
+              <div className="ti" title={title}>{title}</div>
+              {canRename ? (
+                <span className="ti-pen">
+                  <button
+                    type="button"
+                    className="ti-rn"
+                    title="Rename this session"
+                    aria-label="Rename session"
+                    onClick={(event) => { event.stopPropagation(); setRenaming(true); }}
+                  >
+                    <PencilIcon />
+                  </button>
+                </span>
+              ) : null}
+            </div>
+          )}
+          <div className="wh-state">
+          {workMeter && !quiet ? (
+            <span className="work-meter" title={workMeter.title}>{meterTime}{meterTokens ? <span className="work-tokens">{` · ${meterTokens}`}</span> : null}</span>
+          ) : null}
+          {queueInfo ? (
+            readOnly ? <span className="queue-chip" role="status" title={queueInfo.title} aria-label={queueInfo.title}>{queueInfo.label}</span>
+              : <button type="button" className="queue-chip" title={queueInfo.title} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpenWaiting(event.currentTarget.getBoundingClientRect()); }}>{queueInfo.label}</button>
+          ) : null}
+          {session.delegationSummary?.total ? <button className="orch-pill delegation-pill" type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpenDelegations(); }}>agents {session.delegationSummary.running} running / {session.delegationSummary.total}</button> : null}
+          <OrchestrationPill summary={queueSummary} onClick={onOpenOrch} />
+          {readOnly ? <span className="ro-flag" title="Orchestration worker: read-only">read-only</span> : null}
+          {runState && (runState.kind !== 'ready' || quiet) ? <span className={`runstate-verb runstate-${runState.kind}`} title={runState.tooltip ? undefined : quiet || runState.label} {...tipHandlers}>{quiet || runState.label}</span> : null}
+          </div>
           <div className="wh-ctl">
             {/* Sibling session in the SAME project on the SAME plan
                 (2026-08-02); first in the group so it is never mistaken for
@@ -495,7 +500,6 @@ export const SessionTile = memo(forwardRef(function SessionTile({
             >
               <HeaderIcon name="close" />
             </button>
-          </div>
           </div>
         </div>
       </div>

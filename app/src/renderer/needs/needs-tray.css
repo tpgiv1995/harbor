@@ -3,7 +3,7 @@
   height: 7px;
   flex: 0 0 7px;
   border-radius: 50%;
-  background: var(--warn);
+  background: var(--wait);
 }
 .needs-dot.working { background: var(--ac); }
 .needs-dot.update { background: var(--finished); }
@@ -48,7 +48,7 @@
   color: var(--sub);
   font-size: 11.5px;
 }
-.needs-when { flex: 0 0 auto; color: var(--warn); font-size: 11.5px; }
+.needs-when { flex: 0 0 auto; color: var(--wait); font-size: 11.5px; }
 .needs-line {
   display: -webkit-box;
   margin: 3px 0 0 26px;
