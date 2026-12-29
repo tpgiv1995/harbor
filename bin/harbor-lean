@@ -133,10 +133,9 @@ function securityText(plans) {
   if (!plans.length) return 'No Claude plan here is verified for security work, so any plan will do and some of it may be stopped.';
   const { label, home, access, models } = plans[0];
   return [
-    `Plan: ${label} (${home}), ${access}. For systems of that plan's own organization only; any other work stays on an ordinary plan.`,
+    `Plan: ${label} (${home}), ${access}.`,
     `Models: ${models.join(', ')}. Any other model there is blocked as usual.`,
     'It lifts security blocks only. Blocks on biology, cryptanalysis or a request to show reasoning are the same on every plan.',
-    'Name the scope in the prompt, work read-only or on a test copy, and have a person watch the run.',
   ].join('\n');
 }
 

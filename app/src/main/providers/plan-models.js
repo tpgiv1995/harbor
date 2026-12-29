@@ -88,7 +88,7 @@ function accessHint(record) {
   if (!/^model_refusal_(no_)?fallback$/.test(record.subtype || '') || record.apiRefusalCategory !== 'cyber') return null;
   if (/cryptanalysis/i.test(record.apiRefusalExplanation || '') || record.apiRefusalCyberVerification?.type === 'active') return null;
   const plan = plans.find((entry) => entry.access);
-  return plan ? `The ${plan.label} plan has ${plan.access}: security work on its own organization's systems is blocked less there.` : null;
+  return plan ? `The ${plan.label} plan has ${plan.access}: security work is blocked less there.` : null;
 }
 
 module.exports = { read, refresh, of, modelForPlan, accessHint };

@@ -286,7 +286,7 @@ test('--task security names the plan verified for it, its models and its limits,
   fs.writeFileSync(`${file}.json`, models([{ id: 'claude-opus-5-6' }, { id: 'claude-mythos-5-2' }]));
   fs.writeFileSync(`${file}.badges.json`, models([{ id: 'claude-fable-5-2' }, { id: 'claude-opus-5-6', program_badge: { message: 'CVP: Defense Access' } }]));
   const named = run(root, {}, ['--task', 'security']);
-  assert.match(named.stdout, /Plan: Studio \(.*studio\), CVP: Defense Access\. .*own organization only/);
+  assert.match(named.stdout, /Plan: Studio \(.*studio\), CVP: Defense Access\./);
   assert.match(named.stdout, /Models: claude-opus-5-6\./);
   assert.deepEqual(JSON.parse(run(root, {}, ['--task', 'security', '--json']).stdout).security.map((p) => [p.id, p.models]), [['studio', ['claude-opus-5-6']]]);
   assert.equal(JSON.parse(run(root, {}, ['--task', 'review', '--json']).stdout).security, undefined);

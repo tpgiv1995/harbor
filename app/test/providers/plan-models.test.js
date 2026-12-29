@@ -148,7 +148,6 @@ test('a message stopped by the cyber safeguards names the plan with access', asy
   const [hint] = notes(refusal());
   assert.match(hint, /Studio/);
   assert.match(hint, /CVP: Defense Access/);
-  assert.match(hint, /own organization/);
   const switched = notes(refusal({
     subtype: 'model_refusal_fallback', content: 'Opus 5.6\'s safeguards flagged this message. Switched to Opus 4.8.',
     apiRefusalCyberVerification: { type: 'inactive' },

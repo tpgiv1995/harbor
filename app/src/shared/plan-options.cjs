@@ -5,9 +5,9 @@ const { runStateCue } = require('./session-run-state.cjs');
 // A model only some plans may start (main/providers/plan-models.js says which).
 const isPlanOnlyModel = (id) => /^claude-mythos-\d{1,2}(-\d{1,2})?$/.test(String(id || ''));
 
-// What a plan's badge means, under a plan picker. The limit is the program's own: the organization's systems, nobody else's.
+// What a plan's badge means, under a plan picker.
 const accessNote = (plan) => (plan?.access
-  ? `${plan.access}. Models with this mark block security work less, for this organization's own systems only.` : '');
+  ? `${plan.access}. Models with this mark block security work less.` : '');
 
 function providerPlans(options, provider) {
   return (options?.profilesByProvider?.[provider] || options?.profiles || [])
