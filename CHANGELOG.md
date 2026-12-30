@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.5.4 (2026-12-30)
+
+- **Project icons have one look, and show what the project does.** A dark tile, white shapes and one color of the project's own, drawn as a vector, so it is sharp at any size. Harbor now reads the project's README or CLAUDE.md before it chooses a symbol; before, it only had the folder's name. Icons you have stay as they are.
+- **`harbor-icon`** makes such an icon from a terminal: another one for a project (`harbor-icon make <folder>`), one from your own idea, or one from a drawing you made elsewhere.
+- **No more icons for scratch folders.** A project gets one after you have opened a session in it, not when only scripts ran there.
+- **Scratch folders no longer stand in the session list as projects.** A Cursor worker's throwaway folder was a project of its own. A search still finds its session, and one that is running is always listed. The same goes for a Cursor project whose folder is deleted.
+- **Cursor sessions know their folder,** also when no other agent ever worked there, so their project has its real name.
+- **Project icons are a little larger** in the session list, the window headers and the list of what needs you.
+- On the phone, a project icon you replaced shows the new picture.
+- **A session deep inside a project shows that project's icon.** It took the icon of any project that happened to have its folder's name.
+
 ## 0.5.3 (2026-12-30)
 
 - **The message box is one line again, with a thin line under it.** Plus, format and send stand beside your text. Under the box: the chat your message goes to, with its full name, and the model and effort. Harbor's short notes have the space between them.

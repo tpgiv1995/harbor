@@ -488,8 +488,9 @@ async function composeServer(options = {}) {
     'project-icons:list': async () => {
       const listed = await icons.list(); const mapped = {};
       for (const [slug, source] of Object.entries(listed.icons)) {
-        const file = decodeURIComponent(new URL(source).pathname.replace(/^\/+/, ''));
-        mapped[slug] = `/icons/${encodeURIComponent(file)}`;
+        const { pathname, search } = new URL(source);
+        // The ?v= stamp stays: the phone keeps an icon for a year, so a replaced one needs a new address.
+        mapped[slug] = `/icons/${encodeURIComponent(decodeURIComponent(pathname.replace(/^\/+/, '')))}${search}`;
       }
       return { ...listed, icons: mapped };
     },

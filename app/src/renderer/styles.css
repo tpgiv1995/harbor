@@ -1141,17 +1141,17 @@ button { font-family: inherit; }
   width: 8px;
   height: 8px;
   flex: 0 0 8px;
-  margin: 0 7px;
+  margin: 0 8px;
   border-radius: 2px;
 }
 
 /* The real per-project app icon, in place of the colored dot (project-icons.js). */
 .pg-icon {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 
 .pg-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx) }
@@ -1876,9 +1876,9 @@ img.rm-b { object-fit: contain; }
 /* Per-project app icon in a session window header, and (smaller) in the command
    bar status; replaces the .pjdot square. See ProjectIcon.jsx. */
 .pj-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   border-radius: 4px;
   object-fit: contain;
 }

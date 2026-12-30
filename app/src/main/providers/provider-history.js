@@ -499,6 +499,7 @@ function createProviderHistory(options = {}) {
       profileId: row.profileId || metadata.profileId || null,
       configHome: row.configHome || metadata.configHome || null,
       ...(entry.archived ? { archived: true } : null),
+      ...(entry.provider === 'cursor' && trustedFolders.get(entry.projectHint)?.gone && cwd === trustedFolders.get(entry.projectHint).cwd ? { folderGone: true } : null),
       ...(silent.has(row.path) || (!row.lineage && (pendingMigration.has(row.path) || heldBack.has(row.path))) ? { unread: true } : null),
     };
   };
@@ -603,6 +604,33 @@ function createProviderHistory(options = {}) {
     }
   };
 
+  // Cursor notes the real folder of a project beside its transcripts, once it is trusted:
+  // `.workspace-trusted` { workspacePath }. Read once a project; one that has none is
+  // asked again after ten minutes. `gone`: that folder is no longer on its drive, so the
+  // chat cannot be opened again (a drive that is not there says nothing).
+  const trustedFolders = new Map(); // project -> { cwd, at, gone }
+  const folderGone = async (cwd) => {
+    if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(cwd)) return false; // another computer's folder
+    const there = (dir) => fsp.stat(dir).then(() => true, (error) => error.code !== 'ENOENT' && error.code !== 'ENOTDIR');
+    return !(await there(cwd)) && there(path.parse(cwd).root);
+  };
+  const cursorFolders = async (entries, unmunge) => {
+    const now = Date.now();
+    const ask = new Set();
+    for (const { provider, projectHint } of entries) {
+      if (provider !== 'cursor' || unmunge.has(projectHint)) continue;
+      const held = trustedFolders.get(projectHint);
+      if (held?.cwd) unmunge.set(projectHint, held.cwd);
+      else if (!held || now - held.at > 600_000) ask.add(projectHint);
+    }
+    await Promise.all([...ask].map(async (project) => {
+      let cwd = null;
+      try { cwd = JSON.parse(await fsp.readFile(path.join(cursorRoot, project, '.workspace-trusted'), 'utf8')).workspacePath; } catch { /* no note */ }
+      if (typeof cwd !== 'string' || !cwd) cwd = null;
+      trustedFolders.set(project, { cwd, at: now, gone: Boolean(cwd) && await folderGone(cwd) });
+      if (cwd) unmunge.set(project, cwd);
+    }));
+  };
   const walkCursor = async (into, stats) => {
     const projects = await folder(cursorRoot);
     for (const project of projects) {
@@ -870,6 +898,8 @@ function createProviderHistory(options = {}) {
     for (const cwd of knownCwds || []) {
       if (cwd) unmunge.set(mungeCwdCached(cwd), cwd);
     }
+    // For a folder no other session was in, Cursor's own note of it.
+    await cursorFolders([...known.values()], unmunge);
     // One row per chat: a copy still in the dated folders beats an archived one.
     const archived = [...known.values()].some((entry) => entry.archived);
     const active = archived ? new Set([...known.values()].filter((entry) => !entry.archived).map((entry) => entry.id)) : null;

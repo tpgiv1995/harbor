@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+'use strict';
+
+// harbor-icon: make an app icon in Harbor's own look from a terminal, with the code the
+// app uses (app/src/main/providers/icon-mark.js for the look, icon-gen.js for the rest).
+//
+// Harbor makes a project's icon by itself. This is for everything else: another icon for a
+// project whose first one missed, or a logo for an app that has no project in Harbor.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const APP = path.join(path.dirname(__dirname), 'app');
+const { HUES, HUE_NAMES, logoSvg, markPrompt, traceDrawing } = require(path.join(APP, 'src/main/providers/icon-mark.js'));
+
+const USAGE = `harbor-icon: an app icon in Harbor's look: a dark tile, white shapes, one color, a lit edge.
+
+  harbor-icon make <folder> [--idea "..." --color <name>] [--out <file.svg>]
+      Reads what the project does, picks what to show, draws it (an OpenAI key, one
+      image) and puts it in Harbor in place of the one there. --idea and --color say what
+      to show instead. --out writes the file there and leaves Harbor alone.
+
+  harbor-icon idea <folder>
+      Only what it would show.
+
+  harbor-icon prompt --idea "..." --color <name>
+      The words for any image model, so the drawing can be made elsewhere.
+
+  harbor-icon trace <drawing.png> --color <name> --out <file.svg> [--mark]
+      A drawing made with that prompt, traced and put on the tile. --mark also prints the
+      shapes alone as JSON.
+
+  An idea is one sentence: one thing, or two that tell the story, in two or three big
+  shapes, with the word navy on the main part (navy becomes white on the tile) and the
+  color on the part that carries the meaning. No letters.
+
+  Colors: ${HUE_NAMES.map((name) => `${name} ("${HUES[name].ask[0]}")`).join(', ')}
+`;
+
+function read(argv) {
+  const options = { rest: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--mark') options.mark = true;
+    else if (['--idea', '--color', '--out'].includes(arg)) {
+      if (argv[i + 1] === undefined) throw new Error(`${arg} needs a value`);
+      options[arg.slice(2)] = argv[i += 1];
+    } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
+    else options.rest.push(arg);
+  }
+  if (options.color && !HUES[options.color]) throw new Error(`unknown color "${options.color}"; one of ${HUE_NAMES.join(', ')}`);
+  if (options.out && !/\.svg$/iu.test(options.out)) throw new Error('--out must name an .svg file');
+  return options;
+}
+
+function need(options, ...names) {
+  for (const name of names) if (!options[name]) throw new Error(`--${name} is missing`);
+}
+
+function folder(options) {
+  const cwd = path.resolve(options.rest[0] || '');
+  if (!options.rest[0] || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`name the project's folder${options.rest[0] ? ` (not found: ${cwd})` : ''}`);
+  return cwd;
+}
+
+function harborIconsDir() {
+  if (process.env.HARBOR_PROJECT_ICONS_DIR) return path.resolve(process.env.HARBOR_PROJECT_ICONS_DIR);
+  const { defaultConfigFile } = require(path.join(APP, 'src/shared/tasks-file.cjs'));
+  const file = defaultConfigFile();
+  let configured = null;
+  try { configured = JSON.parse(fs.readFileSync(file, 'utf8')).paths?.projectIconsDir; } catch { /* no config: the default */ }
+  return configured ? path.resolve(configured) : path.join(path.dirname(file), 'project-icons');
+}
+
+async function make(options) {
+  const cwd = folder(options);
+  if (Boolean(options.idea) !== Boolean(options.color)) throw new Error('--idea and --color go together');
+  const { createIconGenerator } = require(path.join(APP, 'src/main/providers/icon-gen.js'));
+  const iconsDir = harborIconsDir();
+  const chosen = options.idea ? { idea: options.idea, hue: options.color } : null;
+  if (options.rest.length > 1) throw new Error('one folder at a time');
+  if (options.command === 'idea') {
+    const { idea, hue } = await createIconGenerator({ iconsDir }).think({ label: path.basename(cwd), cwd });
+    process.stdout.write(`${hue}: ${idea}\n`);
+    return;
+  }
+  const temporary = options.out ? fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-icon-')) : null;
+  try {
+    // Counts of the colors in use still come from the real set.
+    const generator = createIconGenerator({ iconsDir });
+    const { projectLabelForCwd } = require(path.join(APP, 'src/shared/project-label.cjs'));
+    const what = chosen || await generator.think({ label: projectLabelForCwd(cwd, os.homedir()), cwd });
+    const made = await createIconGenerator({ iconsDir: temporary || iconsDir }).make({ cwd, chosen: what });
+    if (options.out) {
+      fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
+      fs.copyFileSync(made.file, path.resolve(options.out));
+    } else {
+      // A picture of the same name is found first, so the icon it replaces steps aside.
+      const base = made.file.slice(0, -4);
+      for (const extension of ['.png', '.webp', '.jpg', '.jpeg', '.gif']) {
+        if (!fs.existsSync(base + extension)) continue;
+        fs.mkdirSync(path.join(iconsDir, 'replaced'), { recursive: true });
+        fs.renameSync(base + extension, path.join(iconsDir, 'replaced', path.basename(base) + extension));
+      }
+    }
+    process.stdout.write(`${options.out ? path.resolve(options.out) : made.file}\n${what.hue}: ${what.idea}\n`);
+  } finally {
+    if (temporary) fs.rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (!command || command === 'help' || command === '--help') { process.stdout.write(USAGE); return; }
+  const options = { ...read(rest), command };
+  if (command === 'make' || command === 'idea') { await make(options); return; }
+  if (command === 'prompt') {
+    need(options, 'idea', 'color');
+    process.stdout.write(`${markPrompt(options.idea, options.color)}\n`);
+    return;
+  }
+  if (command === 'trace') {
+    need(options, 'color', 'out');
+    if (!options.rest[0]) throw new Error('name the drawing');
+    const mark = traceDrawing(fs.readFileSync(options.rest[0]), options.color);
+    fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
+    fs.writeFileSync(options.out, logoSvg(mark));
+    process.stdout.write(options.mark ? `${JSON.stringify({ w: 0, ...mark })}\n` : `${path.resolve(options.out)}\n`);
+    return;
+  }
+  throw new Error(`unknown command "${command}"; harbor-icon --help lists them`);
+}
+
+main().catch((error) => { process.stderr.write(`harbor-icon: ${error.message}\n`); process.exitCode = 1; });

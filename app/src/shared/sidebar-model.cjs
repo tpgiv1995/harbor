@@ -72,17 +72,20 @@ function isChildTask(title) {
 //   structure that would distinguish `\.orch\` from a `-orch-` name fragment,
 //   and the convention wins the ambiguity: nothing real (orchestra,
 //   orchestrator, pytorch) shortens to the bare token.
+// - a run's own documents folder, `<project>/docs/orchestration/<run>/...`
+//   (2026-12-30: a worker started there was listed as a project of its own).
 function isOrchestrationCwd({ cwd, label } = {}) {
   const name = typeof label === 'string' ? label.trim() : '';
   if (isWindowsEra(name)) return false;
   const dir = typeof cwd === 'string' ? cwd.trim() : '';
   if (dir) {
-    return dir.split(/[\\/]/).some((segment) => {
+    return dir.split(/[\\/]/).some((segment, i, all) => {
       const s = segment.toLowerCase();
-      return s === '.orch' || s === 'orch' || s.startsWith('.orch-') || s.startsWith('orch-');
+      return s === '.orch' || s === 'orch' || s.startsWith('.orch-') || s.startsWith('orch-')
+        || (s === 'orchestration' && i > 0 && all[i - 1].toLowerCase() === 'docs');
     });
   }
-  return /(^|[-/])orch([-/]|$)/u.test(name.toLowerCase());
+  return /(^|[-/])(orch|docs[-/]orchestration)([-/]|$)/u.test(name.toLowerCase());
 }
 
 // A throwaway working directory is not a project. Live-caught 2026-07-29, when
@@ -101,17 +104,25 @@ function isOrchestrationCwd({ cwd, label } = {}) {
 // running agent is a dead end (the rail is the only session browser).
 const TEMP_ROOT_RE = /^(?:\/tmp|\/var\/tmp|\/private\/tmp|\/private\/var\/folders)(?:\/|$)/;
 const WINDOWS_TEMP_RE = /(?:^|\\)(?:Temp|tmp)(?:\\|$)/i;
+// A folder that calls itself scratch, on any drive. 2026-12-30: 33 Cursor workers, each
+// in a folder of its own under one project's scratch folder, were 33 projects.
+const SCRATCH_RE = /(?:^|[\\/])[._]?scratch(?:pad)?(?:[\\/]|$)/i;
+// The same two in a munged name ("S-one-scratch-w1"), all that a row without a folder has.
+const MUNGED_SCRATCH_RE = /^[a-z]-.*-(?:appdata-local-temp|scratch|scratchpad)(?:-|$)/;
 // The lane worktree root claude-delegate creates per orchestration run. Matched
 // on the label because that is all a cursor row has left.
 const LANE_ROOT = 'claude-delegate-lanes';
 
 function isScratchProject({ label, cwd } = {}) {
   const dir = typeof cwd === 'string' ? cwd.trim() : '';
-  if (dir && (TEMP_ROOT_RE.test(dir) || WINDOWS_TEMP_RE.test(dir))) return true;
+  if (dir && (TEMP_ROOT_RE.test(dir) || WINDOWS_TEMP_RE.test(dir) || SCRATCH_RE.test(dir))) return true;
   const name = typeof label === 'string' ? label.trim() : '';
   if (!name) return false;
   const lower = name.toLowerCase();
   if (lower.includes(LANE_ROOT)) return true;
+  if (!dir && MUNGED_SCRATCH_RE.test(lower)) return true;
+  // The index's word for a transcript that names no folder: a run that ended before it began.
+  if (!dir && name === '(unknown)') return true;
   // 'tmp/cardprobe' (a real temp cwd), 'tmp-claude-delegate-...' (cursor's munge
   // of one). Anchored, so a project legitimately named 'tmpl-something' stays.
   if (/^tmp[-/\\]/.test(lower)) return true;
@@ -123,6 +134,8 @@ function isScratchProject({ label, cwd } = {}) {
 
 function isScratchSession(session) {
   if (!session || session.isLive) return false;
+  // Only Cursor ever ran there and the folder is deleted: a test run's leftovers, which nothing can open again.
+  if (session.folderGone) return true;
   return isScratchProject({ label: session.project, cwd: session.cwd });
 }
 
@@ -337,6 +350,7 @@ function mergeSidebarModel({ historySessions = [], livePanes = [], workspaces = 
       waits: Boolean(live) && waitsHere(row.id),
       isWindowsEra: isWindowsEra(row.project),
       isInternalSession: Boolean(row.isInternalSession),
+      folderGone: Boolean(row.folderGone),
       // A Codex chat its user archived: out of the list until searched for, as
       // in Codex's own.
       isArchived: Boolean(row.archived),

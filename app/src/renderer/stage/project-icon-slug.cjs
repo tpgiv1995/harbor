@@ -59,11 +59,15 @@ function iconSlugCandidates(label) {
   // where 'documents' means nothing), while 'Surveys/Intake' and 'harbor/app'
   // want the PARENT (surveys, harbor, where the leaf is a subfolder nobody drew
   // an icon for).
+  //
+  // Deeper than two, the leaf is somebody's subfolder ('Reports/intake/app/tools'),
+  // so every folder above comes first, the nearest one before the farther ones
+  // (2026-12-30: such a session took the icon of a project that happened to be
+  // named 'tools').
   const segments = label.split(/[/\\]+/).filter(Boolean);
-  if (segments.length > 1) {
-    add(slugifyLabel(segments[segments.length - 1]));
-    add(slugifyLabel(segments[0]));
-  }
+  if (segments.length === 2) add(slugifyLabel(segments[1]));
+  for (let depth = segments.length - 1; depth > 0; depth -= 1) add(slugifyLabel(segments.slice(0, depth).join('/')));
+  if (segments.length > 2) add(slugifyLabel(segments[segments.length - 1]));
   return candidates;
 }
 

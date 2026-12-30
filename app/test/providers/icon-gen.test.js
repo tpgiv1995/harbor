@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,10 +8,12 @@ const path = require('node:path');
 
 const {
   createIconGenerator,
+  parseIdea,
+  projectFacts,
   projectsFromSessions,
-  promptFor,
   scheduleIconGen,
 } = require('../../src/main/providers/icon-gen.js');
+const { flatMark } = require('../support/flat-mark.js');
 const { iconSlugCandidates, resolveIconUrl } = require('../../src/renderer/stage/project-icon-slug.cjs');
 
 const HOME = 'C:\\Users\\pat';
@@ -50,6 +52,7 @@ function writeIndex(files, sessions) {
         cwd: session.cwd,
         start: new Date(start).toISOString(),
         last: new Date(last).toISOString(),
+        entrypoint: session.entrypoint ?? 'cli',
       };
     }
   }
@@ -62,7 +65,7 @@ function pngResponse(t, calls) {
     return {
       ok: true,
       status: 200,
-      json: async () => ({ data: [{ b64_json: Buffer.from('fake-png-bytes').toString('base64') }] }),
+      json: async () => ({ data: [{ b64_json: flatMark('teal').toString('base64') }] }),
     };
   };
 }
@@ -79,6 +82,7 @@ function generator(files, overrides = {}) {
     env: { HARBOR_ICON_GEN_KEY: 'test-key' },
     now: () => Date.parse('2026-08-12T12:00:00Z'),
     logger: { log() {}, warn() {} },
+    askIdea: async () => '{"idea": "a navy box with a teal disc beside it", "color": "teal"}',
     ...overrides,
   });
 }
@@ -87,10 +91,10 @@ test('an established project with no icon is generated, and the file it writes i
   const files = fixture(t);
   writeIndex(files, [{ cwd: 'C:\\dev\\data-mapper-live', sessions: 3, spanMs: 4 * HOUR }]);
   const calls = [];
-  const resized = [];
+  const asked = [];
   const generate = generator(files, {
     fetch: pngResponse(t, calls),
-    resizeToPng: (buffer, px) => { resized.push({ size: buffer.length, px }); return Buffer.from('sized-png'); },
+    askIdea: async (prompt) => { asked.push(prompt); return 'Here it is: {"idea": "a navy funnel with a teal drop below it.", "color": "teal"}'; },
   });
 
   const result = await generate.run();
@@ -98,18 +102,21 @@ test('an established project with no icon is generated, and the file it writes i
   assert.equal(result.generated, 1);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, 'gpt-image-2');
-  assert.match(calls[0].prompt, /data mapper live/i, 'the label is what the icon depicts');
-  assert.match(calls[0].prompt, /NO text/u, 'a 96px icon with words in it is mush');
-  assert.deepEqual(resized, [{ size: 'fake-png-bytes'.length, px: 96 }], 'the API returns 1024px; the set on disk is 96px');
+  assert.match(asked[0], /Folder name: data-mapper-live/u);
+  assert.match(calls[0].prompt, /a navy funnel with a teal drop below it/u, 'what the project does is what the icon shows');
+  assert.doesNotMatch(calls[0].prompt, /data.mapper.live/iu, 'its name is not');
+  assert.match(calls[0].prompt, /no text/u);
 
   // THE POINT OF THE WHOLE FEATURE: the written filename must be the one the
   // renderer's own resolver finds for that label. A generator naming files by
   // its own rule writes icons that never appear and never report a problem.
   const written = fs.readdirSync(files.iconsDir);
-  assert.deepEqual(written, ['data-mapper-live.png']);
-  const userIcons = Object.fromEntries(written.map((name) => [name.replace(/\.png$/u, ''), `url:${name}`]));
-  assert.equal(resolveIconUrl('data-mapper-live', { userIcons }), 'url:data-mapper-live.png');
-  assert.equal(fs.readFileSync(path.join(files.iconsDir, 'data-mapper-live.png'), 'utf8'), 'sized-png');
+  assert.deepEqual(written, ['data-mapper-live.svg']);
+  const userIcons = Object.fromEntries(written.map((name) => [name.replace(/\.svg$/u, ''), `url:${name}`]));
+  assert.equal(resolveIconUrl('data-mapper-live', { userIcons }), 'url:data-mapper-live.svg');
+  assert.match(fs.readFileSync(path.join(files.iconsDir, 'data-mapper-live.svg'), 'utf8'), /^<svg .*data-hue="teal"/u);
+  const [record] = Object.values(JSON.parse(fs.readFileSync(files.stateFile, 'utf8')).attempts);
+  assert.deepEqual([record.status, record.hue, record.idea], ['ok', 'teal', 'a navy funnel with a teal drop below it']);
 });
 
 test('a nested label is saved under its own slug, never its parent', async (t) => {
@@ -117,18 +124,17 @@ test('a nested label is saved under its own slug, never its parent', async (t) =
   writeIndex(files, [{ cwd: 'C:\\dev\\Surveys\\Intake', sessions: 3, spanMs: 4 * HOUR }]);
   const generate = generator(files, {
     fetch: pngResponse(t, []),
-    resizeToPng: () => Buffer.from('sized-png'),
   });
 
   await generate.run();
 
   const written = fs.readdirSync(files.iconsDir);
-  assert.deepEqual(written, ['surveys-intake.png']);
+  assert.deepEqual(written, ['surveys-intake.svg']);
   assert.ok(
     iconSlugCandidates('Surveys/Intake').includes('surveys-intake'),
     'the written slug must be one the resolver actually looks for',
   );
-  assert.ok(!written.includes('surveys.png'), 'writing the parent slug steals another project\'s icon');
+  assert.ok(!written.includes('surveys.svg'), 'writing the parent slug steals another project\'s icon');
 });
 
 test('a project that already has an icon is left alone, including via a fallback candidate', async (t) => {
@@ -139,7 +145,7 @@ test('a project that already has an icon is left alone, including via a fallback
     { cwd: 'C:\\dev\\harbor\\app', sessions: 3, spanMs: 8 * HOUR },
   ]);
   const calls = [];
-  const generate = generator(files, { fetch: pngResponse(t, calls), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, calls) });
 
   const result = await generate.run();
 
@@ -157,7 +163,7 @@ test('a scratch directory never earns an icon, while a real project does', async
     { cwd: 'C:\\dev\\one-shot', sessions: 1, spanMs: 6 * HOUR },
     { cwd: 'C:\\dev\\real-project', sessions: 2, spanMs: 2 * HOUR },
   ]);
-  const generate = generator(files, { fetch: pngResponse(t, []), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, []) });
 
   const planned = await generate.plan();
 
@@ -170,7 +176,7 @@ test('a drive root is a place, not a project, so it never earns an icon', async 
     { cwd: 'C:\\', sessions: 40, spanMs: 900 * HOUR },
     { cwd: 'C:\\dev\\genuine', sessions: 2, spanMs: 3 * HOUR },
   ]);
-  const generate = generator(files, { fetch: pngResponse(t, []), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, []) });
 
   assert.deepEqual((await generate.plan()).map((item) => item.label), ['genuine']);
 });
@@ -178,7 +184,7 @@ test('a drive root is a place, not a project, so it never earns an icon', async 
 test('a foreign-era project is never generated for, because that folder is not on this machine', async (t) => {
   const files = fixture(t);
   writeIndex(files, [{ cwd: '/home/you/dev/old-linux-thing', sessions: 4, spanMs: 8 * HOUR }]);
-  const generate = generator(files, { fetch: pngResponse(t, []), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, []) });
 
   assert.deepEqual(await generate.plan(), []);
 });
@@ -188,10 +194,10 @@ test('a generated icon that the user deletes is never regenerated', async (t) =>
   const files = fixture(t);
   writeIndex(files, [{ cwd: 'C:\\dev\\data-mapper-live', sessions: 3, spanMs: 4 * HOUR }]);
   const calls = [];
-  const generate = generator(files, { fetch: pngResponse(t, calls), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, calls) });
 
   assert.equal((await generate.run()).generated, 1);
-  fs.rmSync(path.join(files.iconsDir, 'data-mapper-live.png'));
+  fs.rmSync(path.join(files.iconsDir, 'data-mapper-live.svg'));
   const second = await generate.run();
 
   assert.equal(second.generated, 0);
@@ -209,7 +215,6 @@ test('a failure is recorded, retried later, and given up on after three tries', 
       calls.push(JSON.parse(options.body));
       return { ok: false, status: 500, text: async () => 'boom' };
     },
-    resizeToPng: () => Buffer.from('x'),
   });
 
   await generate.run();
@@ -235,7 +240,7 @@ test('one pass generates at most its limit, so a first launch is not a bulk orde
     { cwd: `C:\\dev\\project-${i}`, sessions: 2, spanMs: 3 * HOUR }
   )));
   const calls = [];
-  const generate = generator(files, { fetch: pngResponse(t, calls), resizeToPng: () => Buffer.from('x') });
+  const generate = generator(files, { fetch: pngResponse(t, calls) });
 
   const result = await generate.run();
 
@@ -268,9 +273,8 @@ test('the key is read from the image-gen skill env file rather than a second cop
     env: {},
     fetch: async (_url, options) => {
       seen.push(options.headers.authorization);
-      return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: Buffer.from('p').toString('base64') }] }) };
+      return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: flatMark('teal').toString('base64') }] }) };
     },
-    resizeToPng: () => Buffer.from('x'),
   });
 
   await generate.run();
@@ -312,11 +316,75 @@ test('the automatic scheduler runs once after startup and again daily', async ()
   assert.equal(handle.unrefCalls, 2);
 });
 
-test('the prompt describes the house style and never asks for lettering', () => {
-  const prompt = promptFor('Loss-Run-Mapper');
-  assert.match(prompt, /Loss Run Mapper/u, 'separators become words, not hyphens read aloud');
-  assert.match(prompt, /rounded-square/iu);
-  assert.match(prompt, /NO text, NO words, NO letters/u);
+// 2026-12-30: of 104 icons paid for, 63 belonged to folders like these.
+test('only a project a person has opened a session in earns an icon, never a scratch folder', async (t) => {
+  const files = fixture(t);
+  writeIndex(files, [
+    { cwd: 'S:\\widget\\box\\runs\\first\\017\\sees', sessions: 16, spanMs: 5 * HOUR, entrypoint: 'sdk-cli' },
+    { cwd: 'C:\\dev\\only-workers', sessions: 9, spanMs: 5 * HOUR, entrypoint: 'sdk-cli' },
+    { cwd: 'C:\\Users\\pat\\AppData\\Local\\Temp\\probe\\run', sessions: 5, spanMs: 5 * HOUR },
+    { cwd: 'S:\\widget\\scratch\\w1', sessions: 5, spanMs: 5 * HOUR },
+    { cwd: 'C:\\dev\\.try-out\\chan-test', sessions: 5, spanMs: 5 * HOUR },
+    { cwd: 'C:\\Windows\\system32', sessions: 5, spanMs: 5 * HOUR },
+    { cwd: 'C:\\dev\\mostly-workers', sessions: 9, spanMs: 5 * HOUR, entrypoint: 'sdk-cli' },
+    { cwd: 'C:\\dev\\mostly-workers', sessions: 1, spanMs: HOUR },
+  ]);
+  const generate = generator(files, { env: { HARBOR_ICON_GEN_KEY: 'k', SystemRoot: 'C:\\WINDOWS' }, fetch: pngResponse(t, []) });
+
+  assert.deepEqual((await generate.plan()).map((item) => item.label), ['mostly-workers']);
+});
+
+test('what a project says about itself is read from its own documents, else from its file names', async (t) => {
+  const { root } = fixture(t);
+  const full = path.join(root, 'full');
+  const bare = path.join(root, 'bare');
+  fs.mkdirSync(full); fs.mkdirSync(bare);
+  fs.writeFileSync(path.join(full, 'README.md'), `# Sorter\nSorts the post.\n${'x'.repeat(9000)}THE END`);
+  fs.writeFileSync(path.join(full, 'package.json'), '{"description": "A sorter of post"}');
+  fs.writeFileSync(path.join(bare, 'letters.csv'), '');
+  fs.writeFileSync(path.join(bare, '.env'), 'KEY=secret');
+
+  const facts = await projectFacts(full);
+  assert.match(facts, /Sorts the post/u);
+  assert.match(facts, /A sorter of post/u);
+  assert.doesNotMatch(facts, /THE END/u, 'the top of a document, not all of it');
+  assert.equal(await projectFacts(bare), 'Files in it: letters.csv');
+  assert.equal(await projectFacts(path.join(root, 'gone')), '');
+});
+
+test('an answer without a usable idea is a failure, never a guess', async (t) => {
+  assert.deepEqual(parseIdea('```json\n{"idea": "a bold navy anchor.", "color": "blue"}\n```'), { idea: 'a bold navy anchor', hue: 'blue' });
+  assert.equal(parseIdea('{"idea": "a bold navy anchor", "color": "azure blue"}').hue, 'azure', 'the words for a color are the color');
+  for (const bad of ['', 'I cannot do that', '{"idea": "short", "color": "blue"}', '{"idea": "a bold navy anchor", "color": "beige"}', '{"idea": "a bold navy anchor", "color": "constructor"}']) {
+    assert.throws(() => parseIdea(bad), /no usable idea/u, bad);
+  }
+  const files = fixture(t);
+  writeIndex(files, [{ cwd: 'C:\\dev\\widget', sessions: 3, spanMs: 4 * HOUR }]);
+  const calls = [];
+  const result = await generator(files, { fetch: pngResponse(t, calls), askIdea: async () => 'sorry' }).run();
+  assert.equal(result.generated, 0);
+  assert.equal(calls.length, 0, 'no picture is paid for without one');
+});
+
+test('a machine with no Claude still gets an icon, from the name, in the color fewest others have', async (t) => {
+  const files = fixture(t);
+  for (const [name, hue] of [['a', 'blue'], ['b', 'azure']]) fs.writeFileSync(path.join(files.iconsDir, `${name}.svg`), `<svg data-hue="${hue}"></svg>`);
+  writeIndex(files, [{ cwd: 'C:\\dev\\Parts-List', sessions: 3, spanMs: 4 * HOUR }]);
+  const calls = [];
+  await generator(files, { fetch: pngResponse(t, calls), askIdea: async () => null }).run();
+  assert.match(calls[0].prompt, /stands for "Parts List"/u);
+  assert.match(calls[0].prompt, /one part teal/u);
+});
+
+test('a drawing with a background is not kept, and leaves no file', async (t) => {
+  const files = fixture(t);
+  writeIndex(files, [{ cwd: 'C:\\dev\\widget', sessions: 3, spanMs: 4 * HOUR }]);
+  const { encodePng } = require('../support/flat-mark.js');
+  const picture = encodePng(64, 64, () => [18, 58, 102]).toString('base64');
+  const result = await generator(files, { fetch: async () => ({ ok: true, status: 200, json: async () => ({ data: [{ b64_json: picture }] }) }) }).run();
+  assert.equal(result.generated, 0);
+  assert.match(result.failures[0].error, /has a background/u);
+  assert.deepEqual(fs.readdirSync(files.iconsDir), []);
 });
 
 test('an orchestration worktree never becomes an icon candidate', () => {

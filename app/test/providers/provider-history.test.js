@@ -115,6 +115,45 @@ test('an unmatchable cursor project still lists, labeled by its munged dir, cwd 
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+// 2026-12-30: a folder no Claude or Codex session was ever in had only its munged name, so
+// Harbor could neither open it nor see that it was scratch.
+test('a cursor project says its own folder when no other session names it', async () => {
+  const { dir, codexRoot, cursorRoot } = await buildFixtureRoots();
+  const note = path.join(cursorRoot, 'home-user-dev-widget', '.workspace-trusted');
+  await fs.writeFile(note, JSON.stringify({ trustedAt: 'x', workspacePath: '/home/user/dev/widget', trustMethod: 'cli-flag' }));
+  const list = async (knownCwds) => (await createProviderHistory({ codexRoot, cursorRoot }).listSessions({ knownCwds })).find((r) => r.provider === 'cursor');
+  assert.deepEqual([(await list([])).cwd, (await list([])).project], ['/home/user/dev/widget', 'widget']);
+  for (const broken of ['{"workspacePath": 7}', '{', '']) {
+    await fs.writeFile(note, broken);
+    assert.equal((await list([])).cwd, null, `never a guess from ${broken}`);
+  }
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+// 2026-12-30: five test runs in folders deleted since stood in the rail as projects.
+test('a cursor project whose folder is deleted is marked, one whose folder is there is not', async () => {
+  const { dir, codexRoot, cursorRoot } = await buildFixtureRoots();
+  const note = path.join(cursorRoot, 'home-user-dev-widget', '.workspace-trusted');
+  const row = async (workspacePath, knownCwds = []) => {
+    await fs.writeFile(note, JSON.stringify({ workspacePath }));
+    return (await createProviderHistory({ codexRoot, cursorRoot }).listSessions({ knownCwds })).find((r) => r.provider === 'cursor');
+  };
+  const { mergeSidebarModel, filterProjects } = require('../../src/shared/sidebar-model.cjs');
+  const shown = (r) => filterProjects(mergeSidebarModel({ historySessions: [r] }), {}).projects.length;
+  const gone = await row(path.join(dir, 'deleted'));
+  const there = await row(dir);
+  assert.deepEqual([gone.folderGone, there.folderGone], [true, undefined]);
+  assert.equal(gone.cwd, path.join(dir, 'deleted'), 'and it still says where it was');
+  assert.equal(shown({ ...gone, project: 'widget', cwd: 'C:\\dev\\widget' }), 0);
+  assert.equal(shown({ ...there, project: 'widget', cwd: 'C:\\dev\\widget' }), 1);
+  if (process.platform === 'win32') {
+    assert.equal((await row('/home/user/dev/widget')).folderGone, undefined, 'another computer');
+    const free = [...'QXYZ'].find((d) => !require('node:fs').existsSync(`${d}:\\`));
+    if (free) assert.equal((await row(`${free}:\\dev\\widget`)).folderGone, undefined, 'a drive that is not plugged in');
+  }
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 test('missing provider roots produce empty lists, not errors', async () => {
   const providerHistory = createProviderHistory({
     codexRoot: '/nonexistent/codex',

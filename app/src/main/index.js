@@ -3403,8 +3403,7 @@ app.whenReady().then(async () => {
   projectIcons.watch((payload) => sendToRenderer('project-icons:update', payload));
   // A project with no icon of its own gets one generated for it. It asks the
   // SAME provider what already exists, so the generator and the renderer can
-  // never disagree about which projects still need one, and the resize is
-  // Electron's own: the API answers 1024px and the set on disk is 96px.
+  // never disagree about which projects still need one.
   scheduleIconGen({
     env: process.env,
     e2eMode,
@@ -3413,11 +3412,8 @@ app.whenReady().then(async () => {
       cacheDir: harborConfig.paths.cacheDir,
       listIcons: () => projectIcons.list(),
       // Claude's sessions, once all of them are known.
-      listSessions: () => (sidebarBridge?.settled() ? sidebarBridge.getHistoryRows().filter((row) => row.meta).map((row) => ({ id: row.id, cwd: row.cwd, start: row.meta.start, last: row.lastActive })) : []),
+      listSessions: () => (sidebarBridge?.settled() ? sidebarBridge.getHistoryRows().filter((row) => row.meta).map((row) => ({ id: row.id, cwd: row.cwd, start: row.meta.start, last: row.lastActive, entrypoint: row.entrypoint })) : []),
       bundledSlugs: bundledIconSlugs(),
-      resizeToPng: (buffer, px) => nativeImage.createFromBuffer(buffer)
-        .resize({ width: px, height: px, quality: 'best' })
-        .toPNG(),
     }).run(),
     onResult: (result) => {
       if (result.skipped || !result.generated) return;

@@ -700,8 +700,31 @@ test('probe directories and application state directories are not projects', () 
   assert.equal(isScratchProject({ label: 'x', cwd: 'C:\\Users\\pat\\AppData\\Local\\Temp\\x' }), true);
 });
 
+// 2026-12-30: 33 Cursor workers, each in its own folder under one project's scratch
+// folder, stood in the rail as 33 projects.
+test('a folder under a scratch folder is not a project, by its path or by its munged name', () => {
+  for (const cwd of ['S:\\widget\\scratch\\pool\\w1', 'C:\\dev\\_scratch', '/home/someone/dev/.scratch/x', 'D:/work/scratchpad/y']) {
+    assert.equal(isScratchProject({ label: 'pool/w1', cwd }), true, cwd);
+  }
+  assert.equal(isScratchProject({ label: 'S-widget-scratch-pool-w1', cwd: null }), true);
+  assert.equal(isScratchProject({ label: 'C-Users-pat-AppData-Local-Temp-probe', cwd: null }), true);
+  assert.equal(isScratchProject({ label: '(unknown)', cwd: null }), true, 'a transcript that names no folder');
+  // A running one is always listed: an agent nobody can see is a dead end.
+  assert.equal(isScratchSession({ project: 'pool/w1', cwd: 'S:\\widget\\scratch\\pool\\w1', isLive: true }), false);
+});
+
+test('a worker started in a run\'s own documents belongs to Orchestration, a project named so does not', () => {
+  assert.equal(isOrchestrationCwd({ cwd: 'C:\\dev\\widget\\docs\\orchestration\\2026-10-22-sweep\\private\\w1' }), true);
+  assert.equal(isOrchestrationCwd({ label: 'C-dev-widget-docs-orchestration-2026-10-22-sweep-w1' }), true);
+  assert.equal(isOrchestrationCwd({ cwd: 'C:\\dev\\orchestration' }), false);
+  assert.equal(isOrchestrationCwd({ cwd: 'C:\\dev\\widget\\docs' }), false);
+});
+
 test('real projects are never mistaken for scratch, including near-miss names', () => {
   for (const project of [
+    { label: 'scratch-card-game', cwd: 'C:\\dev\\scratch-card-game' },
+    { label: 'from-scratch', cwd: 'C:\\dev\\from-scratch' },
+    { label: 'from-scratch' },
     { label: 'harbor', cwd: '/home/someone/dev/harbor' },
     { label: 'Report-Builder', cwd: '/home/someone/dev/Report-Builder' },
     { label: 'Notes/Wiki', cwd: '/home/someone/Documents/Notes/Wiki' },

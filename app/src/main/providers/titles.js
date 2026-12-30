@@ -101,10 +101,10 @@ function runClaudeTitle(request) {
     return runTitleOnce(request, false);
   });
 }
-function runTitleOnce({ claudeBin, mcpConfig, prompt, cacheDir, timeoutMs = 60_000, spawnImpl = spawn, fsImpl = fs, env = process.env, systemPrompt = 'Return only a short, specific session title.' }, noFile) {
+function runTitleOnce({ claudeBin, mcpConfig, prompt, cacheDir, timeoutMs = 60_000, spawnImpl = spawn, fsImpl = fs, env = process.env, systemPrompt = 'Return only a short, specific session title.', model = CLI_MODEL_ARG }, noFile) {
   return new Promise((resolve) => {
     const sessionId = randomUUID();
-    const args = ['-p', '--model', CLI_MODEL_ARG, '--max-turns', '1', '--session-id', sessionId];
+    const args = ['-p', '--model', model, '--max-turns', '1', '--session-id', sessionId];
     if (noFile) args.push('--no-session-persistence');
     args.push('--tools', '', '--disable-slash-commands', '--setting-sources', '', '--system-prompt', systemPrompt);
     if (mcpConfig) args.push('--strict-mcp-config', '--mcp-config', mcpConfig);

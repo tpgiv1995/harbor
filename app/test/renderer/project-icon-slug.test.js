@@ -83,6 +83,13 @@ test('a subfolder session inherits its parent project icon', () => {
   assert.equal(resolveIconUrl('Client Records/Discovery & Background Docs', { userIcons }), 'u://pn');
 });
 
+test('deeper than two, the nearest folder above wins, and the leaf comes last', () => {
+  assert.deepEqual(iconSlugCandidates('Reports/Intake/app/tools').slice(1), ['reports-intake-app-tools', 'reports-intake-app', 'reports-intake', 'reports', 'tools']);
+  const userIcons = { tools: 'user://tools', reports: 'user://reports', 'reports-intake': 'user://intake' };
+  assert.equal(resolveIconUrl('Reports/Intake/app/tools', { userIcons }), 'user://intake');
+  assert.equal(resolveIconUrl('Reports/other/tools', { userIcons }), 'user://reports');
+});
+
 test('the leaf still outranks the parent, where the parent means nothing', () => {
   const userIcons = { photobook: 'u://photobook', documents: 'u://documents' };
   assert.equal(resolveIconUrl('Documents/Photobook', { userIcons }), 'u://photobook');

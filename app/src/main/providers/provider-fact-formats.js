@@ -19,4 +19,9 @@ module.exports = {
   // Short model names, and a phone's mark taken off a message: nothing saved before had one.
   'f77befe731b32df5': 'de855f9475efa9c4',
   '15945f6917a6467b': '1491d28f2cab1809',
+  // A Cursor project's folder is looked up when the list is made, never saved with a row's facts.
+  'c0050119f79dedaa': 'de855f9475efa9c4',
+  '58de2a7381de7160': 'de855f9475efa9c4',
+  '173aeb4b43a32730': '1491d28f2cab1809',
+  '5b6aa95edfa64b91': '1491d28f2cab1809',
 };
