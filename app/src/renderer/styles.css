@@ -2732,30 +2732,31 @@ a:hover { text-decoration-color: currentColor; }
   min-width: 0;
 }
 
-/* One quiet line, never taller than 22px: the model chip rides at its right end. */
-.ubar-status { display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 11px var(--font-ui); color: var(--sub) }
+/* What comes and goes beside the buttons: it takes what they leave and never asks for more. */
+.ubar-status { flex: 1 1 0; display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 11px var(--font-ui); color: var(--sub) }
 
-.ustat-pj-name { overflow: hidden; text-overflow: ellipsis }
+.ustat-pj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .first-command span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ustat-title {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: min(420px, 30cqw);
-  height: 32px;
-  padding: 0 8px;
+  height: 22px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: none;
   color: var(--text-soft);
-  font: inherit;
+  font: 500 11px var(--font-ui);
   white-space: nowrap;
 }
 
 .ustat-phase {
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 340px;
+  padding: 0 6px;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -2767,16 +2768,13 @@ a:hover { text-decoration-color: currentColor; }
 button.ustat-title { cursor: pointer; }
 button.ustat-title:hover, .ustat-title.open { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
 button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
-.first-command { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--ln); border-radius: 8px; background: none; color: var(--text-soft); font: inherit; white-space: nowrap; cursor: pointer; }
+.first-command { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--ln); border-radius: 8px; background: none; color: var(--text-soft); font: inherit; white-space: nowrap; cursor: pointer; }
 .first-command:hover { background: var(--surface-2); color: var(--tx); }
-.ubar .mswitch { height: 30px; padding: 0 8px; border: 0; border-radius: 9px; font-size: 11px; box-shadow: inset 0 0 0 1px var(--ln); }
+.ubar .mswitch { flex: 0 0 auto; max-width: 68%; height: 22px; margin-left: auto; padding: 0 6px; border: 0; border-radius: 7px; font-size: 11px; box-shadow: inset 0 0 0 1px var(--ln); }
 .ubar .mswitch .eff { font: 600 10px var(--font-ui); letter-spacing: 0; text-transform: none; padding: 1px 4px; }
 .ubar .mswitch .model-acct { display: grid; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; line-height: 1; }
 .slash-ac.dest-list { max-height: min(70vh, 620px); }
 .dest-list .switch-line[aria-checked="true"] { background: rgb(var(--ac-rgb) / 18%); }
-/* The words come first: what stands beside them gives way as the box narrows. */
-@container ubar (max-width: 860px) { .ustat-title { max-width: 150px; } .ustat-phase { max-width: 220px; } }
-@container ubar (max-width: 660px) { .ustat-pj-name, .ubar .mswitch .eff { display: none; } .ustat-phase { max-width: 150px; } }
 .ubar-status.err .ustat-phase { color: var(--err-text) }
 
 .queued-mini {
@@ -2818,18 +2816,23 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 /* The text box runs the full width: the format strip and text on the left, the
    controls at its right end. Solid, because that is where you read what you
-   typed. Hybrid rim on ::after, own border transparent. */
+   typed. The controls' column has ONE width, whatever stands in it: while its
+   width followed its content, every "sending…" and "2 messages wait" moved the
+   words being typed (2026-12-30). */
 .ubar .field {
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 48px;
+  min-height: 62px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 300px;
   align-items: stretch;
   column-gap: 10px;
-  padding: 0 6px 0 14px;
+  padding: 0 4px 0 14px;
 }
+/* The words come first: what stands beside them gives way as the box narrows. */
+@container ubar (max-width: 860px) { .ubar .field { grid-template-columns: minmax(0, 1fr) 270px; } }
+@container ubar (max-width: 660px) { .ubar .field { grid-template-columns: minmax(0, 1fr) 250px; } }
 .ubar .field, .later-form textarea {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
@@ -2846,18 +2849,21 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .ubar .field.off { opacity: 0.55; }
 
-/* Every control at the right end of the text box is one size on one line. */
-.compose-acts { display: flex; align-items: center; gap: 3px; align-self: end; height: 46px; min-width: 0 }
+/* Two rows at the foot of the box: where the message goes and on what model, then the buttons. At rest the upper
+   row stands on the first line of the text; with the format strip open the lower one stands on the last. */
+.compose-acts { align-self: end; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 0 3px }
+.compose-to { display: flex; align-items: center; gap: 4px; height: 22px; min-width: 0 }
+.compose-do { display: flex; align-items: center; gap: 3px; height: 28px; min-width: 0 }
+.ubar .ubar-input { min-height: 60px; max-height: min(40vh, 174px); padding: 7px 0; }
+.ubar .compose-format-bar ~ .ubar-input { min-height: 34px; }
 
 .ubar .attach,
-.compose-mic,
-.compose-format-toggle,
-.compose-live-voice {
-  flex: 0 0 32px;
+.compose-format-toggle {
+  flex: 0 0 28px;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 9px;
@@ -2869,16 +2875,18 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .ubar .attach:hover:not(:disabled),
 .compose-mic:hover:not(:disabled),
-.compose-format-toggle:hover:not(:disabled),
-.compose-live-voice:hover { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
+.compose-format-toggle:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
 .ubar .attach.open,
 .ubar .attach[aria-expanded="true"] { background: rgba(255, 255, 255, 0.11); color: var(--tx); }
 .ubar .attach:disabled { cursor: default; opacity: 0.5; }
 
+/* A recording, while there is one: it says so, and a press stops it. */
+.compose-mic { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--sub); font: inherit; cursor: pointer; }
+.compose-mic span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-mic svg { flex: 0 0 auto; }
 .compose-mic.recording {
   color: #ff8585;
   background: rgba(255, 90, 90, 0.17);
-  box-shadow: 0 0 0 3px rgba(255, 90, 90, 0.12);
 }
 /* A state rule must outrank the plain hover, or the cursor erases the state.
    `.compose-mic:hover:not(:disabled)` is (0,3,0) and beats `.compose-mic.recording`
@@ -2894,16 +2902,7 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
    background lift still lands, only the state colour is held. */
 .compose-mic.transcribing:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #9fd8ff; }
 .compose-mic.error:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #ff9b9b; }
-.compose-mic:disabled { cursor: default; opacity: 0.45; }
-
-.voice-status {
-  min-height: 16px;
-  padding: 0 2px;
-  color: var(--sub);
-  font: 500 10.5px/16px var(--font-ui);
-}
-.voice-status.recording { color: #ff9b9b; }
-.voice-status.error { color: #ffb3b3; }
+.compose-mic:disabled { cursor: default; }
 
 /* A question stands at the foot of its window, under the conversation it is about. */
 .ask {
@@ -3857,18 +3856,18 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .compose-link-close:hover { background: var(--surface-2); color: var(--tx); }
 
-/* Sits beside the mic (2026-07-26), so it copies the mic's metrics
-   exactly: same box, same bottom offset, same resting colour. Two adjacent
-   controls at different sizes read as a mistake. */
 .compose-format-toggle:disabled { opacity: 0.4; cursor: default; }
 .compose-format-toggle.on { background: rgb(var(--ac-rgb) / 18%); color: var(--ac); }
 /* Fourth and last sibling of the same specificity bug. */
 .compose-format-toggle.on:hover:not(:disabled) { background: rgb(var(--ac-rgb) / 30%); color: var(--ac); }
 
 .resume-chip {
-  flex: 0 0 auto;
-  height: 36px;
-  padding: 0 13px;
+  flex: 0 1 auto;
+  min-width: 56px;
+  height: 24px;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   white-space: nowrap;
   border: 1px solid rgb(var(--ac-rgb) / 45%);
@@ -3888,10 +3887,10 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
    is what makes it look like a button rather than a character that happens to
    sit on a coloured square, so the colour here is not a token. */
 .ubar .send {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  margin-left: 5px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  margin-left: 4px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -8074,33 +8073,8 @@ body.wb-dot-grid .whiteboard-canvas .excalidraw canvas {
 
 /* ── Live voice mode ───────────────────────────────────────────────────────
    The realtime voice agent that can read and drive the open sessions. Distinct
-   from the mic beside it, which dictates into the draft: two different things,
-   so two buttons and two visual languages (waves, not a mic). */
-/* Size, place and hover come from the rule it shares with the other buttons beside the text box. */
-.compose-live-voice {
-  border: 1px solid transparent;
-  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
-}
-
-.compose-live-voice.connecting {
-  color: var(--ac2);
-  border-color: rgb(var(--ac-rgb) / 40%);
-}
-
-.compose-live-voice.live {
-  color: #7ee0a6;
-  border-color: rgba(126, 224, 166, 0.45);
-  background: rgba(126, 224, 166, 0.12);
-}
-
-/* Speaking says the room is being listened to and answered right now: the same
-   green, filled in harder, so it reads apart from merely connected. */
-.compose-live-voice.live.speaking {
-  border-color: rgba(126, 224, 166, 0.85);
-  background: rgba(126, 224, 166, 0.26);
-}
-.compose-live-voice.error { color: #ff9b9b; border-color: rgba(255, 106, 106, 0.4); }
-
+   from the mic, which dictates into the draft: two different things, so two
+   lines in the + menu and two visual languages (waves, not a mic). */
 /* What the agent heard and did. A spoken action must never be invisible: this
    row is where a mis-hear becomes obvious before it costs anything. */
 .live-voice-bar {
@@ -8114,6 +8088,9 @@ body.wb-dot-grid .whiteboard-canvas .excalidraw canvas {
   font: 500 10.5px var(--font-ui);
   color: var(--fnt);
 }
+
+.live-voice-end { flex: 0 0 auto; height: 20px; padding: 0 8px; border: 1px solid var(--ln2); border-radius: 6px; background: transparent; color: var(--text-soft); font: inherit; cursor: pointer; }
+.live-voice-end:hover { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
 
 .live-voice-dot {
   flex: 0 0 6px;

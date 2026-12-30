@@ -876,7 +876,7 @@ test.describe('Harbor Slate E2E', () => {
       // The single open window is selected, full-stage, and targeted.
       await expect(page.locator('.win2.sel')).toHaveCount(1);
       await expect(page.locator('.grid4[data-grid-cols="1"][data-grid-rows="1"]')).toBeVisible();
-      const target = await page.locator('.ubar-status .ustat-title').innerText();
+      const target = await page.locator('.ubar .ustat-title').innerText();
       expect(target.length).toBeGreaterThan(0);
       // Dead session: the bar offers resume, input stays enabled.
       await expect.poll(async () => composerEnabled(page)).toBe(true);
@@ -917,7 +917,7 @@ test.describe('Harbor Slate E2E', () => {
       // Ctrl+1 selects window one and retargets the bar.
       await page.keyboard.press('Control+1');
       await expect(page.locator(`.win2[data-session-id="${opened[0]}"]`)).toHaveClass(/sel/);
-      const targetTitle = await page.locator('.ubar-status .ustat-title').innerText();
+      const targetTitle = await page.locator('.ubar .ustat-title').innerText();
       const win1Title = await page.locator(`.win2[data-session-id="${opened[0]}"] .ti`).innerText();
       expect(targetTitle).toBe(win1Title);
 
@@ -2681,11 +2681,11 @@ test.describe('Harbor Slate E2E', () => {
   test('13) live voice mode has a control, and a refusal to start says so out loud', async () => {
     const { electronApp, page } = await launch();
     try {
-      const button = page.locator('.compose-live-voice');
-      await expect(button).toHaveCount(1);
-      await expect(button).toHaveClass(/idle/);
-      // It must not be mistakable for the dictation mic beside it.
-      await expect(page.locator('.compose-mic')).toHaveCount(1);
+      await page.locator('.ubar .attach').click();
+      const button = page.locator('[data-act=live-voice]');
+      await expect(button).toHaveText('Start live voice');
+      // It must not be mistakable for the dictation line above it.
+      await expect(page.locator('[data-act=dictate]')).toHaveText('Record voice to draft');
 
       await button.click();
       // Disabled in a harness, so this is the refusal path, and it has to be
@@ -2694,7 +2694,6 @@ test.describe('Harbor Slate E2E', () => {
       await expect(page.locator('.live-voice-bar')).toBeVisible({ timeout: 15000 });
       await expect(page.locator('.live-voice-bar')).toHaveClass(/error/);
       await expect(page.locator('.live-voice-bar')).toContainText('disabled');
-      await expect(button).toHaveClass(/error/);
       await screenshot(page, '13-live-voice-refusal.png');
 
       // The tool surface the model would be given is the audited one, with no

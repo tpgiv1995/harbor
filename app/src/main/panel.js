@@ -197,7 +197,8 @@ function createPanel({ dir = store.panelDir(), meta, artifacts, changes, shell, 
         const indexedItem = known.has(key(real));
         unique.set(key(real), { path: real, title: item.title || item.name, kind: type, bytes: stat.size,
           at: item.at || item.mtimeMs, pinned: Boolean(item.id), mtimeMs: stat.mtimeMs,
-          preview: type === 'image' ? url(real) : null, indexed: indexedItem });
+          // A picture drawn again under the same name is another picture: the address says which.
+          preview: type === 'image' ? url(real) + '?v=' + Math.round(stat.mtimeMs) : null, small: type === 'image' && stat.size > 1048576, indexed: indexedItem });
       }
       return { items: [...unique.values()] };
     }
@@ -229,6 +230,12 @@ function createPanel({ dir = store.panelDir(), meta, artifacts, changes, shell, 
       const item = { path: file, kind: type };
       if (type === 'image') item.image = await thumbnail(file).catch(() => null);
       return item;
+    }
+    // A 4096-pixel picture takes 64 MB once drawn, for a preview an inch wide: the big ones of the list come small.
+    if (action === 'small') {
+      const file = typeof target === 'string' && path.isAbsolute(target) ? path.resolve(target) : null;
+      if (!file || kind(file) !== 'image' || ![...views.values()].some((view) => key(view.file) === key(file))) throw Error('No file here.');
+      return { image: await thumbnail(file).catch(() => null) };
     }
     const wanted = target || (action === 'tree' && root);
     if (!wanted || !path.isAbsolute(wanted)) throw Error('No file or folder here.');

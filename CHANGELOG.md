@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.2 (2026-12-30)
+
+- **What you type stays where it is.** Harbor's short notes ("sending…", "2 messages wait", an error) used to take room from the message box, so the lines you were typing broke in another place each time one came or went. They now have a place of their own that is always kept free.
+- **More room for the text.** The controls beside it stand in two short rows: the window your message goes to and the model above, then plus, format and send. The microphone and live voice moved into the plus menu; while you record, a stop button stands beside the plus.
+- **The side panel shows the pictures a session is making.** In a long session it stopped at the first 200 files the session had mentioned, and it only looked again when a turn ended. It now keeps the newest, follows while the session works, and also finds pictures a script wrote without naming them.
+
 ## 0.5.1 (2026-12-29)
 
 - **Harbor knows which of your Claude plans is verified for security work.** If Anthropic approved a plan's organization for its Cyber Verification Program, a small shield stands beside that plan wherever you pick one, and the models it covers carry Anthropic's own label. Mythos is offered on that plan, on the desktop and the phone, and on no other. Harbor reads this from Claude Code, so there is nothing to set up, and it goes away if the access does.

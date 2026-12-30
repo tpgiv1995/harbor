@@ -256,3 +256,20 @@ test('a confirmed write outside the folder can be previewed without a history or
   await fs.unlink(file);
   assert.equal((await tile(id)).ok, false);
 });
+
+test('a big picture of the list comes small, a redrawn one has another address, and only a listed one is answered', async (t) => {
+  const { found, read, write, calls } = await fixture(t);
+  const big = await write('elsewhere.png', Buffer.alloc(1048577)), other = await write('unlisted.png');
+  found.push({ sessionId: id, path: big, name: 'elsewhere.png' });
+  assert.equal((await read('small', big)).ok, false, 'not listed yet');
+  const [item] = (await read('list')).items;
+  assert.equal(item.small, true);
+  assert.equal((await read('small', big)).image, 'sample');
+  assert.deepEqual(calls, [big]);
+  assert.equal((await read('small', other)).ok, false);
+  await fs.writeFile(big, 'redrawn');
+  await fs.utimes(big, new Date(), new Date(Date.now() + 5000));
+  const [again] = (await read('list')).items;
+  assert.equal(again.small, false);
+  assert.notEqual(again.preview, item.preview);
+});

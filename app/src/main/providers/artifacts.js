@@ -40,12 +40,26 @@ const DEFAULT_ROOTS = [path.join(os.homedir(), '.claude', 'projects')];
 const DEFAULT_CACHE = path.join(os.homedir(), '.cache', 'harbor', 'artifacts-index.json');
 const WINDOW_DAYS = 14;
 const MENTION_GRACE_MS = 5 * 60 * 1000;
-const MAX_CANDIDATES_PER_FILE = 200;
+// The newest paths of a session are the ones kept. The limit was 200 and kept the FIRST ones until 2026-12-30: a long
+// session's later pictures never came into the list. Entries from then are told by OLD_LIMIT and read again whole.
+const MAX_CANDIDATES_PER_FILE = 2000;
+const OLD_LIMIT = 200;
+const cutShort = (entry) => Boolean(entry && !entry.full && (entry.candidates?.length || 0) >= OLD_LIMIT);
+function remember(candidates, file) {
+  if (candidates.has(file)) return;
+  candidates.add(file);
+  if (candidates.size > MAX_CANDIDATES_PER_FILE) candidates.delete(candidates.values().next().value);
+}
 const MAX_ARTIFACTS = 500;
 // New Codex bytes one collection reads, newest session first; the next one, a
 // minute later, carries on. Two weeks of logs can be 9 GB, and a machine that
 // has never read them must not spend minutes on it in one go.
 const CODEX_PASS_BYTES = 512 * 1024 * 1024;
+// How far a look beside a session's own files goes.
+const BESIDE_FOLDERS = 40;
+const BESIDE_FILES = 5000;
+// The same as CODEX_PASS_BYTES for the logs the old limit cut short (144 of them, 15 GB, on one machine).
+const REREAD_PASS_BYTES = 128 * 1024 * 1024;
 
 const EXT_KIND = {
   html: 'html',
@@ -321,9 +335,7 @@ async function parseTranscript(filePath, parseOptions = {}) {
         if (Number.isFinite(parsed)) startMs = parsed;
       }
     }
-    if (candidates.size < MAX_CANDIDATES_PER_FILE) {
-      for (const candidate of extractCandidates(line)) candidates.add(candidate);
-    }
+    for (const candidate of extractCandidates(line)) remember(candidates, candidate);
   };
   const stream = fs.createReadStream(filePath, fromByte ? { start: fromByte } : {});
   try {
@@ -341,7 +353,7 @@ async function parseTranscript(filePath, parseOptions = {}) {
   } finally {
     stream.destroy();
   }
-  return { candidates: [...candidates], cwd, startMs, parsedBytes: consumed };
+  return { candidates: [...candidates], cwd, startMs, parsedBytes: consumed, full: !cutShort(prior) };
 }
 
 // The files ONE rollout record says were written, relative ones resolved
@@ -382,8 +394,8 @@ async function parseCodexRollout(filePath, { fromByte = 0, prior = null } = {}) 
       if (startMs === null && Number.isFinite(started)) startMs = started;
     } else if (record?.type === 'turn_context') {
       turnCwd = record.payload?.cwd || turnCwd;
-    } else if (candidates.size < MAX_CANDIDATES_PER_FILE) {
-      for (const file of codexRecordOutputs(record, turnCwd)) candidates.add(file);
+    } else {
+      for (const file of codexRecordOutputs(record, turnCwd)) remember(candidates, file);
     }
   };
   let carry = null;
@@ -403,7 +415,7 @@ async function parseCodexRollout(filePath, { fromByte = 0, prior = null } = {}) 
   } finally {
     stream.destroy();
   }
-  return { candidates: [...candidates], cwd, turnCwd, startMs, parsedBytes: consumed };
+  return { candidates: [...candidates], cwd, turnCwd, startMs, parsedBytes: consumed, full: !cutShort(prior) };
 }
 
 function createArtifactsProvider(options = {}) {
@@ -459,14 +471,17 @@ function createArtifactsProvider(options = {}) {
       if (raw?.version !== CACHE_VERSION) return;
       for (const [file, entry] of Object.entries(raw.files || {})) {
         const mine = files[file];
-        if (mine ? entry.mtimeMs > mine.mtimeMs
+        if (mine ? entry.mtimeMs > mine.mtimeMs || (entry.mtimeMs === mine.mtimeMs && cutShort(mine) && !cutShort(entry))
           : entry.provider && entry.mtimeMs >= cutoff && !(entry.provider === 'codex' && codexListed)) files[file] = entry;
       }
     } catch { /* none, or not readable */ }
   }
 
-  let lastArtifacts = [];
-  let panelSession = null;
+  let lastFiles = [];
+  let lastPanel = [];
+  // Logs a session request read past what the last collection holds.
+  const ahead = new Map();
+  const sessionReads = new Map();
   // Injectable so a spec can drive the win32 flavour from a Linux runner; the
   // default is the native path module, so production is unchanged.
   const allowlist = createServeAllowlist(options.pathImpl || path);
@@ -489,6 +504,15 @@ function createArtifactsProvider(options = {}) {
   let fullSweepPromise = null;
   let mentionsMemo = { files: null, map: null };
 
+  // One log, from where the last reading of it ended. It is appended to, so a log that shrank was rewritten and is
+  // read whole, as is a compressed one, which is never appended to.
+  const resumes = ({ file, size }, cached) => !file.endsWith('.zst') && cached?.parsedBytes > 0 && size >= cached.parsedBytes;
+  async function readLog({ file, size, mtimeMs, provider, sessionId }, cached) {
+    const parsed = await (provider === 'codex' ? parseCodexRollout : parseTranscript)(file,
+      resumes({ file, size }, cached) ? { fromByte: cached.parsedBytes, prior: cached } : {}).catch(() => null);
+    return parsed && { ...(provider ? { provider, sessionId } : {}), size, mtimeMs, ...parsed };
+  }
+
   // The Codex logs inside the window: what is already held for each, and a read
   // of the ones that changed, up to this pass's share.
   async function collectCodex(cutoff, nextFiles) {
@@ -503,13 +527,10 @@ function createArtifactsProvider(options = {}) {
       const cached = cache.files[file];
       if (cached) nextFiles[file] = cached;
       if ((cached?.size === size && cached.mtimeMs === mtimeMs) || budget <= 0) continue;
-      // Appended to, so read on from the last whole line; a compressed log is
-      // never appended to, and one that shrank was rewritten.
-      const resumable = !file.endsWith('.zst') && cached?.parsedBytes > 0 && size >= cached.parsedBytes;
-      budget -= size - (resumable ? cached.parsedBytes : 0);
-      const parsed = await parseCodexRollout(file, resumable ? { fromByte: cached.parsedBytes, prior: cached } : {}).catch(() => null);
-      if (!parsed) continue;
-      nextFiles[file] = { provider: 'codex', sessionId, size, mtimeMs, ...parsed };
+      budget -= size - (resumes({ file, size }, cached) ? cached.parsedBytes : 0);
+      const entry = await readLog({ file, size, mtimeMs, provider: 'codex', sessionId }, cached);
+      if (!entry) continue;
+      nextFiles[file] = entry;
       changed = true;
     }
     return changed;
@@ -556,22 +577,28 @@ function createArtifactsProvider(options = {}) {
         entry = cached;
       } else {
         changed = true;
-        // A grown file resumes from its last complete line instead of
-        // re-reading the whole thing (transcripts are append-only; a file that
-        // SHRANK was rewritten and gets the full parse). Entries from before
-        // parsedBytes existed lack the field and take one full parse to earn it.
-        const resumable = cached && Number.isFinite(cached.parsedBytes)
-          && cached.parsedBytes > 0 && stat.size >= cached.parsedBytes;
-        const parsed = await parseTranscript(
-          transcriptPath,
-          resumable ? { fromByte: cached.parsedBytes, prior: cached } : {},
-        ).catch(() => null);
-        if (!parsed) continue;
-        entry = { size: stat.size, mtimeMs: stat.mtimeMs, ...parsed };
+        // Entries from before parsedBytes existed take one full parse to earn it.
+        entry = await readLog({ file: transcriptPath, size: stat.size, mtimeMs: stat.mtimeMs }, cached);
+        if (!entry) continue;
       }
       nextFiles[transcriptPath] = entry;
     }
     if (await collectCodex(cutoff, nextFiles)) changed = true;
+    // What a session request has read since is never exchanged for an older reading.
+    for (const [file, entry] of ahead) {
+      const mine = nextFiles[file];
+      if (entry.mtimeMs >= cutoff && (!mine || entry.parsedBytes > mine.parsedBytes || cutShort(mine))) nextFiles[file] = entry;
+      changed = true;
+    }
+    ahead.clear();
+    // The logs the old limit cut short, newest first, a share each time.
+    let budget = options.rereadPassBytes ?? REREAD_PASS_BYTES;
+    for (const [file, entry] of Object.entries(nextFiles).filter(([, row]) => cutShort(row)).sort((x, y) => y[1].mtimeMs - x[1].mtimeMs)) {
+      if (budget <= 0) break;
+      budget -= entry.size;
+      const whole = await readLog({ ...entry, file }, null);
+      if (whole) { nextFiles[file] = whole; changed = true; }
+    }
     // A transcript that aged out of the window or was deleted is a change too.
     if (!changed) changed = Object.keys(cache.files).some((transcriptPath) => !Object.hasOwn(nextFiles, transcriptPath));
     lastScanMs = now;
@@ -620,7 +647,7 @@ function createArtifactsProvider(options = {}) {
     return byArtifactPath;
   }
 
-  async function statInto(paths, mentions) {
+  async function statAll(paths, found) {
     let next = 0;
     const worker = async () => {
       while (next < paths.length) {
@@ -631,11 +658,14 @@ function createArtifactsProvider(options = {}) {
           const stat = await fsp.stat(target);
           if (stat.isFile()) file = { size: stat.size, mtimeMs: stat.mtimeMs };
         } catch { /* gone, or never there */ }
-        statCache.set(target, { file, forMention: mentions.get(target)?.transcriptMtimeMs ?? 0 });
+        found(target, file);
       }
     };
     await Promise.all(Array.from({ length: Math.min(statConcurrency, paths.length) }, worker));
   }
+  const statInto = (paths, mentions) => statAll(paths, (target, file) => {
+    statCache.set(target, { file, forMention: mentions.get(target)?.transcriptMtimeMs ?? 0 });
+  });
 
   // The full sweep runs beside the views, never in front of them, once one
   // has been done: it is the only part that still touches every path.
@@ -656,7 +686,7 @@ function createArtifactsProvider(options = {}) {
   // well under a second.
   async function assembleArtifacts() {
     const byArtifactPath = mentionsFor();
-    const listed = new Set(lastArtifacts.map((artifact) => artifact.path));
+    const listed = new Set(lastFiles.map((artifact) => artifact.path));
     const due = [];
     for (const [artifactPath, mention] of byArtifactPath) {
       const known = statCache.get(artifactPath);
@@ -671,22 +701,94 @@ function createArtifactsProvider(options = {}) {
     const artifacts = [];
     for (const [artifactPath, mention] of byArtifactPath) {
       const stat = statCache.get(artifactPath)?.file;
-      if (!stat) continue;
-      // Older than the mentioning session started: the session read it, it
-      // did not produce it.
-      if (mention.startMs !== null && stat.mtimeMs < mention.startMs - MENTION_GRACE_MS) continue;
-      artifacts.push({
-        path: artifactPath,
-        kind: artifactKind(artifactPath),
-        name: path.basename(artifactPath),
-        bytes: stat.size,
-        mtimeMs: stat.mtimeMs,
-        sessionId: mention.sessionId,
-        cwd: mention.cwd,
-      });
+      if (stat && producedBy(stat, mention.startMs)) artifacts.push(artifactOf(artifactPath, stat, mention.sessionId, mention.cwd));
     }
     artifacts.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return artifacts;
+  }
+  // Older than the mentioning session started: the session read it, it did not produce it.
+  const producedBy = (stat, startMs) => (startMs ?? null) === null || stat.mtimeMs >= startMs - MENTION_GRACE_MS;
+  const artifactOf = (file, stat, sessionId, cwd) => ({
+    path: file, kind: artifactKind(file), name: path.basename(file), bytes: stat.size, mtimeMs: stat.mtimeMs, sessionId, cwd: cwd || null,
+  });
+
+  // ONE SESSION'S FILES, AS OF NOW (2026-12-30). The side panel used to get its share of the whole list: up to a minute
+  // old, a full collection behind every request, and a file another session had named since stood under that one. Now
+  // only this session's log is read on and only its own files are looked at, whatever else the machine holds.
+  async function sessionLogs(sessionId) {
+    const held = Object.entries(cache.files).filter(([file, entry]) => (entry.sessionId ? entry.sessionId === sessionId : file.endsWith(`${path.sep}${sessionId}.jsonl`)))
+      .map(([file, entry]) => ({ file, provider: entry.provider, sessionId: entry.sessionId }));
+    if (held.length) return held;
+    const codex = (options.codexLogs?.() || []).filter((log) => log.sessionId === sessionId).map(({ file }) => ({ file, provider: 'codex', sessionId }));
+    return codex.length ? codex : (await listTranscripts()).filter((file) => path.basename(file, '.jsonl') === sessionId).map((file) => ({ file }));
+  }
+  // A script draws pictures whose names no log says (one logo in five sizes). So a picture, PDF or video counts too when
+  // it was made since the session began, in a folder where the session has a file of its own or one below it, inside the
+  // session's project, and no other session names it. Looked for on a request for that session only, never for Files.
+  async function madeBeside(own, { startMs, cwd }, sessionId) {
+    if (!Number.isFinite(startMs) || !cwd || !path.isAbsolute(cwd)) return [];
+    const root = path.resolve(cwd);
+    const folders = [...new Set(own.map((item) => path.dirname(item.path)))]
+      .filter((dir) => dir === root || dir.startsWith(root + path.sep)).slice(0, BESIDE_FOLDERS);
+    const seen = new Set(), files = [];
+    const look = async (dir, below) => {
+      if (seen.has(dir) || files.length >= BESIDE_FILES) return;
+      seen.add(dir);
+      const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+      const inside = [];
+      for (const row of rows) {
+        const at = path.join(dir, row.name);
+        if (row.isFile() && ['image', 'pdf', 'video'].includes(artifactKind(at)) && !isExcluded(at)) files.push(at);
+        else if (below && row.isDirectory() && !row.name.startsWith('.') && !isExcluded(at + path.sep)) inside.push(at);
+      }
+      await Promise.all(inside.map((at) => look(at, false)));
+    };
+    for (const dir of folders) await look(dir, dir !== root);
+    const known = new Set(own.map((item) => item.path)), made = [];
+    const elsewhere = (file) => { const by = mentionsMemo.map?.get(file)?.sessionId; return by && by !== sessionId; };
+    await statAll(files.slice(0, BESIDE_FILES).filter((file) => !known.has(file) && !elsewhere(file)), (file, found) => {
+      if (found && found.mtimeMs >= startMs) made.push(artifactOf(file, found, sessionId, cwd));
+    });
+    return made;
+  }
+  async function readSession(sessionId) {
+    const outputs = new Map(), beside = new Map();
+    for (const log of await sessionLogs(sessionId)) {
+      const stat = await fsp.stat(log.file).catch(() => null);
+      if (!stat) continue;
+      let entry = cache.files[log.file];
+      if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs || cutShort(entry)) {
+        entry = await readLog({ ...log, size: stat.size, mtimeMs: stat.mtimeMs }, cutShort(entry) ? null : entry) || entry;
+        if (!entry) continue;
+        cache.files[log.file] = entry;
+        ahead.set(log.file, entry);
+      }
+      const { startMs, cwd } = entry;
+      await statAll([...new Set((entry.candidates || []).map(allowlist.canonical).filter(Boolean))], (file, found) => {
+        if (found && producedBy(found, startMs)) outputs.set(file, artifactOf(file, found, sessionId, cwd));
+      });
+      const own = [...outputs.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const item of await madeBeside(own, entry, sessionId)) beside.set(item.path, item);
+    }
+    // Fifty sizes of one drawing never push out a file the session itself names: they take the room that is left.
+    const newest = (a, b) => b.mtimeMs - a.mtimeMs;
+    const own = [...outputs.values()].sort(newest).slice(0, MAX_ARTIFACTS);
+    const rest = [...beside.values()].filter((item) => !outputs.has(item.path)).sort(newest).slice(0, MAX_ARTIFACTS - own.length);
+    return own.concat(rest).sort(newest);
+  }
+  // Two requests for one session share a reading.
+  function sessionOutputs(sessionId) {
+    if (!sessionReads.has(sessionId)) sessionReads.set(sessionId, readSession(sessionId).finally(() => sessionReads.delete(sessionId)));
+    return sessionReads.get(sessionId);
+  }
+  // Files need the labels of their own source sessions, including machine
+  // runs absent from the rail. Resolve only this request's artifact ids.
+  function answer(artifacts) {
+    allowlist.set(lastFiles.concat(lastPanel).map((item) => item.path));
+    return { ok: true, scannedAt: lastScanMs, artifacts: options.getSessionLabel ? artifacts.map((artifact) => {
+      const session = options.getSessionLabel(artifact.sessionId);
+      return { ...artifact, sessionTitle: session?.title || null, sessionProject: session?.project || null };
+    }) : artifacts };
   }
 
   return {
@@ -695,6 +797,11 @@ function createArtifactsProvider(options = {}) {
     // single-flight in the background at most once per staleMs. Only a
     // first-ever run with no disk cache has nothing to serve and waits.
     async list({ sessionId } = {}) {
+      if (sessionId) {
+        // Its thumbnails stay available across refreshes of the Files view.
+        lastPanel = await sessionOutputs(sessionId);
+        return answer(lastPanel);
+      }
       const staleMs = options.staleMs ?? 60_000;
       const kickCollect = () => {
         if (!scanPromise && nowFn() - lastScanMs > staleMs) {
@@ -719,24 +826,10 @@ function createArtifactsProvider(options = {}) {
       if (!assemblePromise) {
         assemblePromise = assembleArtifacts().finally(() => { assemblePromise = null; });
       }
-      // Share the stat pass, then apply each view's limit independently.
-      // Keep the current panel's thumbnails available across Files refreshes.
-      const all = await assemblePromise;
-      if (sessionId) panelSession = sessionId;
-      const files = all.slice(0, MAX_ARTIFACTS);
-      const panel = panelSession ? all.filter((item) => item.sessionId === panelSession).slice(0, MAX_ARTIFACTS) : [];
-      lastArtifacts = files.concat(panel);
-      allowlist.set(lastArtifacts.map((item) => item.path));
-      const artifacts = sessionId ? panel : files;
+      lastFiles = (await assemblePromise).slice(0, MAX_ARTIFACTS);
       kickCollect();
       kickFullSweep();
-      // Files need the labels of their own source sessions, including machine
-      // runs absent from the rail. Resolve only this request's artifact ids.
-      const labeled = options.getSessionLabel ? artifacts.map((artifact) => {
-        const session = options.getSessionLabel(artifact.sessionId);
-        return { ...artifact, sessionTitle: session?.title || null, sessionProject: session?.project || null };
-      }) : artifacts;
-      return { ok: true, artifacts: labeled, scannedAt: lastScanMs };
+      return answer(lastFiles);
     },
     // The artifact protocol serves ONLY indexed files and their sibling assets
     // (a report's ./chart.png), never an arbitrary path.

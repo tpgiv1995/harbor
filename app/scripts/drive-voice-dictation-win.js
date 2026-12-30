@@ -274,8 +274,10 @@ async function main() {
     await sleep(300);
     facts.draftBefore = await cdp.eval("document.querySelector('.ubar-input').innerText.trim()");
 
-    facts.micPresent = await cdp.eval("document.querySelectorAll('.compose-mic').length");
-    await cdp.eval("document.querySelector('.compose-mic').click(); true");
+    // The microphone is a line of the + menu; while it records, it stands beside the buttons (2026-12-30).
+    await cdp.eval("document.querySelector('.ubar .attach').click(); true");
+    facts.micPresent = await waitFor(cdp, "document.querySelectorAll('[data-act=dictate]').length", 'the + menu', 10_000);
+    await cdp.eval("document.querySelector('[data-act=dictate]').click(); true");
     // A real getUserMedia grant plus a real MediaRecorder start.
     await waitFor(cdp, "document.querySelector('.compose-mic.recording') ? true : false", 'the mic to start recording', 20_000);
     facts.recordingStarted = true;
@@ -296,18 +298,18 @@ async function main() {
     // only recorded here.
     facts.transcribingShown = await waitFor(cdp, `(() => {
       const mic = document.querySelector('.compose-mic');
-      if (mic.classList.contains('transcribing')) return 'transcribing';
-      return mic.classList.contains('idle') || mic.classList.contains('error') ? 'settled' : false;
+      if (mic?.classList.contains('transcribing')) return 'transcribing';
+      return !mic || mic.classList.contains('error') ? 'settled' : false;
     })()`, 'the mic to leave the recording state', 20_000) === 'transcribing';
     await cdp.shot('02-transcribing');
 
     // Back to idle (success) or error (an honest failure that must be visible).
     await waitFor(cdp, `(() => {
       const mic = document.querySelector('.compose-mic');
-      return mic.classList.contains('idle') || mic.classList.contains('error');
+      return !mic || mic.classList.contains('error');
     })()`, 'the transcription to settle', 60_000);
-    facts.micClassAfter = await cdp.eval("document.querySelector('.compose-mic').className");
-    facts.statusAfter = await cdp.eval("(document.querySelector('.voice-status')?.textContent || '').trim()");
+    facts.micClassAfter = await cdp.eval("document.querySelector('.compose-mic')?.className || 'idle'");
+    facts.statusAfter = await cdp.eval("(document.querySelector('.compose-mic')?.textContent || '').trim()");
     facts.draftAfter = await cdp.eval("document.querySelector('.ubar-input').innerText.trim()");
     facts.storedDraft = await cdp.eval(`(() => {
       const drafts = JSON.parse(localStorage.getItem('harbor-drafts') || '{}');

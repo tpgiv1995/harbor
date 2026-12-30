@@ -236,7 +236,9 @@ async function main() {
     if (facts.sendGuard !== 'stubbed') {
       throw new Error(`isolation not proven (${facts.sendGuard}); refusing to open the live voice agent`);
     }
-    await cdp.eval("document.querySelector('.compose-live-voice').click(); true");
+    await cdp.eval("document.querySelector('.ubar .attach').click(); true");
+    await waitFor(cdp, "Boolean(document.querySelector('[data-act=live-voice]'))", 'the + menu', 10_000);
+    await cdp.eval("document.querySelector('[data-act=live-voice]').click(); true");
     // A real mint, a real SDP exchange and a real data channel open.
     await waitFor(cdp, "window.__harborVoice?.phase === 'live' ? true : (window.__harborVoice?.phase === 'error' ? 'error' : false)", 'the voice session to come up', 60_000);
     facts.phase = await cdp.eval('window.__harborVoice?.phase');

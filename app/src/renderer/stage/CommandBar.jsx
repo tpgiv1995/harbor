@@ -67,6 +67,13 @@ const IconMic = (props) => (
   </PlusIcon>
 );
 
+// Sound waves, so live voice never reads as a second dictation mic.
+const IconWaves = (props) => (
+  <PlusIcon {...props}>
+    <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" />
+  </PlusIcon>
+);
+
 const IconWorkflow = (props) => (
   <PlusIcon viewBox="0 -1 24 24" {...props}>
     <path d="M6 7h5l2 3h5" />
@@ -528,7 +535,7 @@ export function CommandBar({
         }
       };
       recorder.start();
-      setVoiceState({ phase: 'recording', message: 'Recording… click the mic to stop.' });
+      setVoiceState({ phase: 'recording', message: 'Recording. Press to stop.' });
     } catch (error) {
       recordingStreamRef.current?.getTracks?.().forEach((track) => track.stop());
       recordingStreamRef.current = null;
@@ -635,7 +642,7 @@ export function CommandBar({
   };
 
   const togglePlusMenu = () => {
-    if (!canType) return;
+    if (!canType && !liveVoice) return;
     if (!plusMenuOpen && attachRef.current) {
       const rect = attachRef.current.getBoundingClientRect();
       setPlusMenuPos({ bottom: window.innerHeight - rect.top + 8, right: window.innerWidth - rect.right });
@@ -696,7 +703,6 @@ export function CommandBar({
   const projectName = session?.project || '~';
   const provider = providerIdentity(session?.provider);
   const displayModel = header?.model || providerModel(session?.model, session?.modelLabel);
-  const phaseNote = phaseText || chainText || sendNowHint?.status || null;
   // The session a message goes to, and the way to another open one without leaving the box.
   const destRef = useRef(null);
   const [destPos, setDestPos] = useState(null);
@@ -751,6 +757,9 @@ export function CommandBar({
   const slashOpen = Boolean(activeSlash && canType && !slashDismissed && slashMatches.length > 0 && !slashSet);
   const recall = useRecall(session?.id, text, attachments,
     Boolean(!canType || questionReply || header?.blocked || plusMenuOpen || preview || slashOpen || mentionOpen || connectionsOpen), onDraftChange);
+  // One word at a time, in the room kept for it beside the buttons: never in the text's own row.
+  const phaseNote = questionReplyError || phaseText || recall.notice || chainText || sendNowHint?.status || null;
+  const noteFailed = Boolean(questionReplyError) || sendState?.phase === 'error' || handoffChain?.status === 'failed';
   const activeSlashKey = activeSlash ? `${activeSlash.start}:${activeSlash.token}` : null;
 
   useEffect(() => {
@@ -797,7 +806,6 @@ export function CommandBar({
       <div className="ubar-row">
         <div className={`field${canType ? '' : ' off'}`}>
           <div className="compose-stack">
-            {recall.notice && <span role="status" className="recall-note">{recall.notice}</span>}
             {attachments.length ? (
               <div className="compose-attachments" aria-label="Pending attachments">
                 {attachments.map((attachment, index) => (attachmentKind(attachment) === 'file' ? (
@@ -859,7 +867,6 @@ export function CommandBar({
               </div>
             ) : null}
             <div className="compose-input-wrap">
-              {questionReplyError ? <p role="alert">{questionReplyError}</p> : null}
               <div className={`ubar-input-stack${chrome.active ? (chrome.valid ? ' slash-valid' : ' slash-invalid') : ''}`}>
                 <ComposeEditor
                   sessionId={session?.id}
@@ -951,28 +958,71 @@ export function CommandBar({
             </div>
           </div>
           <div className="compose-acts">
-            {/* What stood on a line of its own under the box: a word about the last send while there is one, the
-                command a new session starts with, and the session this message goes to. */}
-            <div className={`ubar-status${sendState?.phase === 'error' || handoffChain?.status === 'failed' ? ' err' : ''}`}>
-              {phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span> : null}
-              {startWith ? <button type="button" className="first-command"
-                title="Turn off for this session" onClick={() => { consumeFirst(firstTicket); inputRef.current?.focus(); }}>
-                <span>Starts with {startWith}</span> <CloseMark size={10} />
-              </button> : null}
+            <div className="compose-to">
               {session ? <button ref={destRef} type="button" className={`ustat-title${destPos ? ' open' : ''}`} title={`Goes to ${projectName} · ${displayTitle}`}
                 aria-haspopup="menu" aria-expanded={Boolean(destPos)} onMouseDown={(event) => event.preventDefault()} onClick={toggleDest}>
                 <ProjectIcon label={session.project} iconClass="pj-icon" dotClass="pjdot" />
                 <span className="ustat-pj-name">{displayTitle}</span>
                 <Caret />
               </button> : <span className="ustat-title">Select a session</span>}
+              {session ? (
+                <button
+                  type="button"
+                  className={`model model-chip mswitch tone-${displayModel?.tone || 'other'}`}
+                  onClick={() => onOpenConfig(insertDraft)}
+                  title="Model, effort, permissions, plugins, and slash commands for this session"
+                >
+                  <img className="logomk" src={provider.logo} alt="" aria-hidden="true" />
+                  <span className="model-name">{displayModel?.name || provider.label}</span>
+                  {curEffort ? <span className="eff">{EFFORT_LABEL[curEffort] || curEffort}</span> : null}
+                  {planInChip(session.provider) && session.home ? (
+                    <ProfileBadge profileId={session.home} profiles={profiles} className="model-acct" />
+                  ) : null}
+                  <span className="mswitch-caret" aria-hidden="true"><Caret /></span>
+                </button>
+              ) : null}
+            </div>
+            <div className="compose-do">
+            {/* Whatever comes and goes while a person types stands here, in room that is always kept for it: a
+                recording, a word about the last send, the command a new session starts with, Resume. */}
+            <div className={`ubar-status${noteFailed ? ' err' : ''}`}>
+              {['recording', 'requesting', 'transcribing'].includes(voiceState.phase) ? (
+                <button type="button" className={`compose-mic ${voiceState.phase}`} title={voiceState.message}
+                  aria-label={voiceState.phase === 'recording' ? 'Stop voice recording' : voiceState.message}
+                  onClick={toggleVoiceRecording} disabled={voiceState.phase !== 'recording'}>
+                  <IconMic /><span role="status">{{ recording: 'Stop recording', requesting: 'Starting…', transcribing: 'Transcribing…' }[voiceState.phase]}</span>
+                </button>
+              ) : phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span>
+                : voiceState.message ? (
+                  <button type="button" className="compose-mic error" title={`${voiceState.message} Press to close.`}
+                    onClick={() => setVoiceState({ phase: 'idle', message: '' })}>
+                    <span role="status">{voiceState.message}</span><CloseMark size={10} />
+                  </button>
+                ) : startWith ? <button type="button" className="first-command"
+                  title="Turn off for this session" onClick={() => { consumeFirst(firstTicket); inputRef.current?.focus(); }}>
+                  <span>Starts with {startWith}</span> <CloseMark size={10} />
+                </button> : null}
+            {dead && !nonClaudeDead && canType ? (
+              <button
+                type="button"
+                className="resume-chip"
+                onClick={() => { if (firstTicket) consumeFirst(firstTicket); onResume(); }}
+                disabled={pending}
+                title={ctxPct != null && ctxPct >= 72
+                  ? `Context is at ${ctxPct}%: Claude will auto-compact when this resumes (short delay, summarized history)`
+                  : 'Resume without sending a message'}
+              >
+                {pending ? PHASE_TEXT[sendState.phase] || '…' : (ctxPct != null && ctxPct >= 72 && !phaseNote ? 'Resume · will compact' : 'Resume')}
+              </button>
+            ) : null}
             </div>
             <button
               ref={attachRef}
               type="button"
               className={`attach${plusMenuOpen ? ' open' : ''}`}
-              title="Add files, folders, slash commands…"
+              title="Voice, files, folders, slash commands…"
               onClick={togglePlusMenu}
-              disabled={!canType}
+              disabled={!canType && !liveVoice}
               aria-expanded={plusMenuOpen}
               aria-haspopup="menu"
             >
@@ -993,79 +1043,6 @@ export function CommandBar({
                   <path d="M3 17 7 7l4 10M4.2 14h5.6M20.2 11.6V17M20.2 14.3a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z" />
                 </svg>
               </button>
-            {session ? (
-              <button
-                type="button"
-                className={`model model-chip mswitch tone-${displayModel?.tone || 'other'}`}
-                onClick={() => onOpenConfig(insertDraft)}
-                title="Model, effort, permissions, plugins, and slash commands for this session"
-              >
-                <img className="logomk" src={provider.logo} alt="" aria-hidden="true" />
-                <span className="model-name">{displayModel?.name || provider.label}</span>
-                {curEffort ? <span className="eff">{EFFORT_LABEL[curEffort] || curEffort}</span> : null}
-                {planInChip(session.provider) && session.home ? (
-                  <ProfileBadge profileId={session.home} profiles={profiles} className="model-acct" />
-                ) : null}
-                <span className="mswitch-caret" aria-hidden="true"><Caret /></span>
-              </button>
-            ) : null}
-              <button
-                type="button"
-                className={`compose-mic ${voiceState.phase}`}
-                aria-label={voiceState.phase === 'recording' ? 'Stop voice recording' : 'Record voice message'}
-                title={voiceState.message || 'Record voice and insert transcription into the draft'}
-                onClick={toggleVoiceRecording}
-                /* A live recording stays stoppable even when the composer has
-                   gone untypeable; only STARTING one needs canType. */
-                disabled={(voiceState.phase !== 'recording' && !canType)
-                  || ['requesting', 'transcribing'].includes(voiceState.phase)}
-              >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="9" y="3" width="6" height="10" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0" />
-                  <line x1="12" y1="18" x2="12" y2="21" />
-                  <line x1="8" y1="21" x2="16" y2="21" />
-                </svg>
-              </button>
-              {/* LIVE voice mode, distinct from the mic beside it: the mic dictates
-                  into this draft, this opens a spoken conversation with an agent
-                  that can read and drive the open sessions. Two different things,
-                  so two buttons (next to the mic, 2026-07-27). */}
-              {liveVoice ? (
-                <button
-                  type="button"
-                  className={`compose-live-voice ${liveVoice.phase}${liveVoice.speaking ? ' speaking' : ''}`}
-                  aria-label={liveVoice.phase === 'live' ? 'End live voice mode' : 'Start live voice mode'}
-                  aria-pressed={liveVoice.phase === 'live'}
-                  title={liveVoice.message
-                    || (liveVoice.phase === 'live'
-                      ? `Live voice on (${liveVoice.voice}). Click to end.`
-                      : 'Live voice: talk to Harbor and drive your sessions')}
-                  onClick={liveVoice.toggle}
-                >
-                  {/* Sound waves, so it never reads as a second dictation mic. */}
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                    <line x1="4" y1="10" x2="4" y2="14" />
-                    <line x1="8" y1="7" x2="8" y2="17" />
-                    <line x1="12" y1="4" x2="12" y2="20" />
-                    <line x1="16" y1="7" x2="16" y2="17" />
-                    <line x1="20" y1="10" x2="20" y2="14" />
-                  </svg>
-                </button>
-              ) : null}
-            {dead && !nonClaudeDead && canType ? (
-              <button
-                type="button"
-                className="resume-chip"
-                onClick={() => { if (firstTicket) consumeFirst(firstTicket); onResume(); }}
-                disabled={pending}
-                title={ctxPct != null && ctxPct >= 72
-                  ? `Context is at ${ctxPct}%: Claude will auto-compact when this resumes (short delay, summarized history)`
-                  : 'Resume without sending a message'}
-              >
-                {pending ? PHASE_TEXT[sendState.phase] || '…' : (ctxPct != null && ctxPct >= 72 ? 'Resume · will compact' : 'Resume')}
-              </button>
-            ) : null}
           {/* Both buttons draw real icons rather than the bare glyphs they used to
               (↑ and ■). The send glyph inherited a near-black colour on a blue
               gradient, which looked cheap (2026-07-27); a white
@@ -1092,12 +1069,13 @@ export function CommandBar({
               onClick={submit}
               disabled={!canType}
             >
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="12" y1="19.5" x2="12" y2="5.5" />
                 <polyline points="5.5,12 12,5.5 18.5,12" />
               </svg>
             </button>
           )}
+            </div>
           </div>
         </div>
       </div>
@@ -1109,6 +1087,7 @@ export function CommandBar({
               : liveVoice.phase === 'error' ? (liveVoice.message || 'voice failed')
                 : liveVoice.phase === 'live' ? `live · ${liveVoice.voice}` : 'voice ended'}
           </span>
+          {['connecting', 'live'].includes(liveVoice.phase) ? <button type="button" className="live-voice-end" onClick={liveVoice.toggle}>End</button> : null}
           {/* What the agent HEARD and DID. A spoken action must never be
               invisible: this is where a mis-hear becomes obvious. */}
           {liveVoice.activity.slice(-3).map((item) => (
@@ -1117,11 +1096,6 @@ export function CommandBar({
               {item.text.slice(0, 120)}
             </span>
           ))}
-        </div>
-      ) : null}
-      {voiceState.message ? (
-        <div className={`voice-status ${voiceState.phase}`} role="status" aria-live="polite">
-          {voiceState.message}
         </div>
       ) : null}
       {mentionOpen && slashPos && createPortal(
@@ -1185,45 +1159,62 @@ export function CommandBar({
                 onSchedule({ sessionId: session.id, provider: session.provider, home: session.home, title: session.title || session.project,
                   text, attachments: attachments.map(({ kind, path }) => ({ kind, path })) });
               }}>Send later</button>}
-            {capsError ? (
+            <div className="cap-sec">
+              {/* Two different things: the first writes what is said into this draft, the second is a spoken
+                  conversation with an agent that can read and drive the open sessions. */}
+              <button type="button" className="plus-action" role="menuitem" data-act="dictate"
+                title="Record voice and insert the transcription into the draft"
+                onClick={() => { setPlusMenuOpen(false); toggleVoiceRecording(); inputRef.current?.focus(); }}
+                disabled={(voiceState.phase !== 'recording' && !canType)
+                  || ['requesting', 'transcribing'].includes(voiceState.phase)}>
+                <IconMic />
+                <span>{voiceState.phase === 'recording' ? 'Stop voice recording' : 'Record voice to draft'}</span>
+              </button>
+              {liveVoice ? (
+                <>
+                  <button type="button" className="plus-action" role="menuitem" data-act="live-voice"
+                    title={liveVoice.message || 'Talk to Harbor and drive your sessions by voice'}
+                    onClick={() => { setPlusMenuOpen(false); liveVoice.toggle(); }}>
+                    <IconWaves />
+                    <span>{['connecting', 'live'].includes(liveVoice.phase) ? 'End live voice' : 'Start live voice'}</span>
+                  </button>
+                  {/* The picker exists because the whole point of the feature was
+                      to get better voices than were offered elsewhere. The
+                      list is the REALTIME set; a voice cannot change mid-call
+                      once audio has been emitted, so a change made while live
+                      says it applies to the next one rather than silently not
+                      taking. */}
+                  <div className="voice-pick">
+                    {(liveVoice.voices || []).map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={liveVoice.voice === name}
+                        className={`voice-chip${liveVoice.voice === name ? ' on' : ''}`}
+                        title={liveVoice.phase === 'live'
+                          ? `${name}: applies the next time you start live voice`
+                          : `Use the ${name} voice`}
+                        onClick={() => liveVoice.chooseVoice(name)}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="voice-pick-note">
+                    {liveVoice.phase === 'live'
+                      ? 'A new voice applies the next time you start live voice.'
+                      : 'Talk to Harbor and drive your sessions by voice.'}
+                  </div>
+                </>
+              ) : null}
+            </div>
+            {!canType ? null : capsError ? (
               <div className="cap-empty">could not read capabilities: {capsError}</div>
             ) : !caps ? (
               <div className="cap-empty">reading capabilities…</div>
             ) : (
               <>
-                {liveVoice ? (
-                  <div className="cap-sec">
-                    <div className="cap-sec-h">Live voice</div>
-                    {/* The picker exists because the whole point of the feature was
-                        to get better voices than were offered elsewhere. The
-                        list is the REALTIME set; a voice cannot change mid-call
-                        once audio has been emitted, so a change made while live
-                        says it applies to the next one rather than silently not
-                        taking. */}
-                    <div className="voice-pick">
-                      {(liveVoice.voices || []).map((name) => (
-                        <button
-                          key={name}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={liveVoice.voice === name}
-                          className={`voice-chip${liveVoice.voice === name ? ' on' : ''}`}
-                          title={liveVoice.phase === 'live'
-                            ? `${name}: applies the next time you start live voice`
-                            : `Use the ${name} voice`}
-                          onClick={() => liveVoice.chooseVoice(name)}
-                        >
-                          {name}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="voice-pick-note">
-                      {liveVoice.phase === 'live'
-                        ? 'A new voice applies the next time you start live voice.'
-                        : 'Talk to Harbor and drive your sessions by voice.'}
-                    </div>
-                  </div>
-                ) : null}
                 {workflows.length ? (
                   <div className="cap-sec">
                     <div className="cap-sec-h">Workflows</div>
@@ -1237,10 +1228,6 @@ export function CommandBar({
                 ) : null}
 
                 <div className="cap-sec">
-                  <button type="button" className="plus-action" role="menuitem" onClick={toggleVoiceRecording}>
-                    <IconMic />
-                    <span>{voiceState.phase === 'recording' ? 'Stop voice recording' : 'Record voice to draft'}</span>
-                  </button>
                   <button type="button" className="plus-action" role="menuitem" onClick={attach}>
                     <IconAttach />
                     <span>Add files or photos</span>

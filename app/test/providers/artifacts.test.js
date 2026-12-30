@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { until } = require('../support/until.js');
 const {
   createArtifactsProvider,
   createServeAllowlist,
@@ -537,4 +538,70 @@ test('session requests apply the 500-card limit after filtering and leave Files 
   assert.deepEqual((await provider.list({ sessionId: 'sess-older' })).artifacts, []);
   assert(!provider.isServable(old));
   assert.equal((await provider.list({ sessionId: 'recent-1' })).artifacts.length, 167);
+});
+
+// A session that names many files, all of them there.
+function longSession(t, names, { id = 'sess-long' } = {}) {
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-artifacts-long-')));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const projectsRoot = path.join(tmp, 'projects'), work = path.join(tmp, 'work'), logs = path.join(projectsRoot, 'p');
+  fs.mkdirSync(logs, { recursive: true }); fs.mkdirSync(path.join(work, 'art'), { recursive: true });
+  const at = new Date(Date.now() - 3600_000).toISOString();
+  const say = (file) => line({ type: 'assistant', timestamp: at, cwd: work, message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: file } }] } });
+  const files = names.map((name) => path.join(work, 'art', name));
+  for (const file of files) fs.writeFileSync(file, 'x');
+  const transcript = path.join(logs, `${id}.jsonl`);
+  fs.writeFileSync(transcript, files.map(say).join(''));
+  return { tmp, projectsRoot, work, logs, files, transcript, say, cacheFile: path.join(tmp, 'cache.json') };
+}
+const named = (result) => result.artifacts.map((item) => path.basename(item.path)).sort();
+
+test('a session that names more than 200 files keeps the ones it names last (2026-12-30)', async (t) => {
+  const fx = longSession(t, Array.from({ length: 260 }, (_, i) => `p${i}.html`));
+  const provider = createArtifactsProvider({ roots: [fx.projectsRoot], cacheFile: fx.cacheFile });
+  assert.equal((await provider.list({ sessionId: 'sess-long' })).artifacts.length, 260);
+  const files = named(await provider.list());
+  assert.ok(files.includes('p259.html') && files.includes('p0.html'), 'and so does the Files view');
+});
+
+test('a log the old limit cut short is read again whole, for its session at once and for Files a share at a time', async (t) => {
+  const fx = longSession(t, Array.from({ length: 230 }, (_, i) => `p${i}.html`));
+  const stat = fs.statSync(fx.transcript);
+  const old = { version: 3, files: { [fx.transcript]: { size: stat.size, mtimeMs: stat.mtimeMs, parsedBytes: stat.size, cwd: fx.work, startMs: Date.now() - 3600_000, candidates: fx.files.slice(0, 200) } } };
+  fs.writeFileSync(fx.cacheFile, JSON.stringify(old));
+  const make = (more) => createArtifactsProvider({ roots: [fx.projectsRoot], cacheFile: fx.cacheFile, staleMs: 0, ...more });
+  assert.equal((await make().list({ sessionId: 'sess-long' })).artifacts.length, 230, 'the panel asked for it');
+  const provider = make();
+  assert.equal((await provider.list()).artifacts.length, 200, 'control: what the old index held');
+  await until(async () => (await provider.list()).artifacts.length === 230, 'the later files to come into Files');
+});
+
+test('the side panel sees a file the moment its session names it, and keeps it when another session names it too', async (t) => {
+  const fx = longSession(t, ['first.html']);
+  const provider = createArtifactsProvider({ roots: [fx.projectsRoot], cacheFile: fx.cacheFile, staleMs: 3600_000 });
+  await provider.list();
+  assert.deepEqual(named(await provider.list({ sessionId: 'sess-long' })), ['first.html']);
+  const next = path.join(fx.work, 'art', 'second.html');
+  fs.writeFileSync(next, 'x'); fs.appendFileSync(fx.transcript, fx.say(next));
+  assert.deepEqual(named(await provider.list({ sessionId: 'sess-long' })), ['first.html', 'second.html'], 'without waiting for the next collection');
+  const other = path.join(fx.logs, 'sess-other.jsonl'), later = Date.now() / 1000 + 60;
+  fs.writeFileSync(other, fx.say(next)); fs.utimesSync(other, later, later);
+  assert.deepEqual(named(await createArtifactsProvider({ roots: [fx.projectsRoot], cacheFile: path.join(fx.tmp, 'two.json') }).list({ sessionId: 'sess-long' })), ['first.html', 'second.html']);
+});
+
+test('pictures a script made beside the files of a session are listed for it, and nothing else is', async (t) => {
+  const fx = longSession(t, ['sheet.png']);
+  const put = (file, ageMs = 0) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); const at = (Date.now() - ageMs) / 1000; fs.utimesSync(file, at, at); return file; };
+  const art = path.join(fx.work, 'art');
+  for (const name of ['logo-4096.png', 'v8/ring-4096.png', 'v8/ring.pdf']) put(path.join(art, name));
+  put(path.join(art, 'before.png'), 7200_000); // made before the session began
+  for (const name of ['art/v8/deep/two-down.png', 'art/.small/copy.png', 'art/source.html', 'elsewhere/not-mine.png']) put(path.join(fx.work, name));
+  fs.writeFileSync(path.join(fx.logs, 'sess-other.jsonl'), fx.say(put(path.join(art, 'theirs.png'))));
+  const outside = put(path.join(fx.tmp, 'shared', 'mine.png')); put(path.join(fx.tmp, 'shared', 'somebody-elses.png'));
+  fs.appendFileSync(fx.transcript, fx.say(outside));
+  const provider = createArtifactsProvider({ roots: [fx.projectsRoot], cacheFile: fx.cacheFile });
+  assert.deepEqual(named(await provider.list()), ['mine.png', 'sheet.png', 'theirs.png'], 'the Files view lists what a log names, as before');
+  const panel = await provider.list({ sessionId: 'sess-long' });
+  assert.deepEqual(named(panel), ['logo-4096.png', 'mine.png', 'ring-4096.png', 'ring.pdf', 'sheet.png']);
+  for (const item of panel.artifacts) assert.ok(provider.isServable(item.path), item.path);
 });

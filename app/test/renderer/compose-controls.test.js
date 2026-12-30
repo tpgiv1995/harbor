@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // The buttons at the right end of the text box take their size and place from one rule. A rule further down that set
-// them again for one button put the live voice button higher than its neighbours (2026-12-26).
-const CONTROLS = ['.ubar .attach', '.compose-mic', '.compose-format-toggle', '.compose-live-voice'];
+// them again for one button put it higher than its neighbours (2026-12-26).
+const CONTROLS = ['.ubar .attach', '.compose-format-toggle'];
+const css = fs.readFileSync(path.resolve(__dirname, '../../src/renderer/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('the buttons beside the text box get their size and place from one rule', () => {
-  const css = fs.readFileSync(path.resolve(__dirname, '../../src/renderer/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const setting = [];
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const names = selectors.split(',').map((one) => one.trim()).filter((one) => CONTROLS.includes(one));
@@ -18,4 +18,18 @@ test('the buttons beside the text box get their size and place from one rule', (
     if (names.length && sized) setting.push(names);
   }
   assert.deepEqual(setting, [CONTROLS]);
+});
+
+// The words being typed stay where they are, whatever Harbor has to say beside them (2026-12-30). The room for the
+// controls had the width of its content, so a status word that came and went broke every line somewhere else.
+// scripts/drive-look-win.js --scenes steady measures it in the window; this keeps the rule written down.
+test("the controls beside the text have one width, and nothing that comes and goes stands in the text's own row", () => {
+  const columns = [...css.matchAll(/\.ubar \.field\s*\{[^{}]*?grid-template-columns:\s*([^;}]+)/g)].map(([, value]) => value.trim());
+  assert.equal(columns.length, 3);
+  for (const value of columns) assert.match(value, /^minmax\(0, 1fr\) \d+px$/);
+  const bar = fs.readFileSync(path.resolve(__dirname, '../../src/renderer/stage/CommandBar.jsx'), 'utf8');
+  const row = bar.slice(bar.indexOf('<div className="compose-input-wrap">'), bar.indexOf('<div className="compose-acts">'));
+  assert.ok(row.includes('<ComposeEditor'));
+  assert.doesNotMatch(row, /role="(status|alert)"/);
+  assert.ok(bar.indexOf('className="ustat-phase"') > bar.indexOf('<div className="compose-do">'));
 });

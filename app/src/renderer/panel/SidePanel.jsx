@@ -29,15 +29,19 @@ function Status({ data }) {
   return <p className="sp-status" role="status">{data ? data.reason || message.error : message.loading}</p>;
 }
 
-function Preview({ item }) {
-  const [src, set] = useState(item.preview);
+function Preview({ item, sessionId }) {
+  const [src, set] = useState(item.small ? null : item.preview);
   useEffect(() => {
-    if (!item.indexed || item.kind !== 'html') return undefined;
     let live = true;
+    if (item.small) {
+      read({ sessionId, path: item.path, action: 'small' }).then(({ image }) => { if (live) set(image ? 'harbor-image://img/' + image : item.preview); });
+      return () => { live = false; };
+    }
+    if (!item.indexed || item.kind !== 'html') return undefined;
     window.harbor.artifacts.thumb({ path: item.path, mtimeMs: item.mtimeMs, kind: item.kind })
       .then((answer) => { if (live && answer?.thumbPath) set(artifactUrl(answer.thumbPath)); }).catch(() => {});
     return () => { live = false; };
-  }, [item]);
+  }, [sessionId, item.path, item.mtimeMs, item.small, item.indexed, item.kind]);
   return src ? <img loading="lazy" alt="" src={src} onError={() => set(null)} /> : <span className="sp-type">
     <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={model.icon(item.kind)} /></svg>
   </span>;
@@ -51,7 +55,7 @@ function Artifacts({ sessionId, refresh, open, panel, visible }) {
   if (!data?.ok) return <Status data={data} />;
   return <div className="sp-scroll">{data.items.length ? data.items.map((item) => (
     <button className="sp-artifact" type="button" key={item.path + item.at} title={item.path} onClick={() => open(item.path)}>
-      <Preview item={item} />
+      <Preview item={item} sessionId={sessionId} />
       <span><b>{model.fileTitle(item.title, item.path) ? <FileName value={item.title} /> : item.title}</b><small>{model.when(item.at)}{item.kind !== 'url' && ' · ' + model.size(item.bytes)}</small></span>
     </button>
   )) : <p className="sp-status">{message.empty}</p>}</div>;
@@ -183,12 +187,22 @@ function Content({ panel, session, data, onSend, pane, onQuote }) {
     if (wasWorking.current && !working) refresh((n) => n + 1);
     wasWorking.current = working;
   }, [working]);
+  // While the session works, its list follows: at most every 5 seconds, only after another step, and only while the
+  // list is what the panel shows. A turn can run for an hour, and the list used to wait for its end.
+  const [made, look] = useState(0);
+  const last = data?.blocks?.at(-1);
+  const step = working && panel.tab === 'Artifacts' && !stack.length ? [data.blocks.length, last?.key, last?.status].join() : null;
+  const due = useRef(null);
+  useEffect(() => {
+    if (step && !due.current) due.current = setTimeout(() => { due.current = null; look((n) => n + 1); }, 5000);
+  }, [step]);
+  useEffect(() => () => clearTimeout(due.current), []);
   const props = { sessionId: session.id, panel, onSend, blocks: data?.blocks || [],
     open: (path, line) => set((all) => [...all, { path, line }]), refresh: revision + '/' + (panel.items[session.id]?.at || 0) };
   return <>
     <div hidden={Boolean(stack.length)} className="sp-base">
       {panel.tab === 'Artifacts' && <Address go={(url) => props.open(url)} />}
-      {panel.tab === 'Artifacts' && <Artifacts {...props} visible={!stack.length} />}
+      {panel.tab === 'Artifacts' && <Artifacts {...props} refresh={props.refresh + '/' + made} visible={!stack.length} />}
       {panel.tab === 'Changes' && <Changes {...props} key={Boolean(data?.header) ? 'ready' : 'opening'} />}
       {panel.tab === 'Files' && <Files {...props} />}
       {panel.tab === 'Ask' && <Side {...{ session, pane, onQuote }} onClose={panel.close} />}
