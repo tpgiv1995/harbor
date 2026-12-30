@@ -6,6 +6,7 @@ import {
   profileStyle,
   resolveProfile,
 } from './profiles.cjs';
+import { modelName } from '../shared/model-name.cjs';
 
 export const PROVIDERS = {
   claude: {
@@ -50,8 +51,8 @@ const MODEL_TONES = new Set(['opus', 'sonnet', 'haiku', 'fable']);
  * A model chip built from a launch value rather than a transcript header.
  *
  * `label` is what the new-session registry calls it ('Opus 5' for 'opus'), so
- * the chip and the config popover cannot disagree; without one the raw value is
- * shown, never a guess and never nothing. 'default' means the account decides,
+ * the chip and the config popover cannot disagree; without one the name comes
+ * from the id, the way the transcript names it once the model has answered. 'default' means the account decides,
  * which nobody can name yet, so it stays null and the provider label shows.
  */
 export function providerModel(modelId, label) {
@@ -60,7 +61,7 @@ export function providerModel(modelId, label) {
   const family = id.replace(/^claude-/, '').split(/[-.]/)[0].toLowerCase();
   return {
     id,
-    name: label || id,
+    name: (label !== id && label) || modelName(id),
     tone: MODEL_TONES.has(family) ? family : 'other',
   };
 }

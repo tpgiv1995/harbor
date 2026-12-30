@@ -23,13 +23,14 @@ test('the buttons beside the text box get their size and place from one rule', (
 // The words being typed stay where they are, whatever Harbor has to say beside them (2026-12-30). The room for the
 // controls had the width of its content, so a status word that came and went broke every line somewhere else.
 // scripts/drive-look-win.js --scenes steady measures it in the window; this keeps the rule written down.
-test("the controls beside the text have one width, and nothing that comes and goes stands in the text's own row", () => {
+test("the buttons beside the text have one width, and what comes and goes stands on the line under the box", () => {
   const columns = [...css.matchAll(/\.ubar \.field\s*\{[^{}]*?grid-template-columns:\s*([^;}]+)/g)].map(([, value]) => value.trim());
-  assert.equal(columns.length, 3);
-  for (const value of columns) assert.match(value, /^minmax\(0, 1fr\) \d+px$/);
+  assert.equal(columns.length, 1);
+  assert.match(columns[0], /^minmax\(0, 1fr\) \d+px$/);
   const bar = fs.readFileSync(path.resolve(__dirname, '../../src/renderer/stage/CommandBar.jsx'), 'utf8');
-  const row = bar.slice(bar.indexOf('<div className="compose-input-wrap">'), bar.indexOf('<div className="compose-acts">'));
-  assert.ok(row.includes('<ComposeEditor'));
-  assert.doesNotMatch(row, /role="(status|alert)"/);
-  assert.ok(bar.indexOf('className="ustat-phase"') > bar.indexOf('<div className="compose-do">'));
+  const line = bar.indexOf('<div className="compose-line">');
+  const box = bar.slice(bar.indexOf('<div className="compose-input-wrap">'), line);
+  assert.ok(line > 0 && box.includes('<ComposeEditor') && box.includes('<div className="compose-acts">'));
+  assert.doesNotMatch(box, /role="(status|alert)"/);
+  assert.ok(bar.indexOf('className="ustat-phase"') > line);
 });

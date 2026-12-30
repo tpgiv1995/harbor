@@ -19,6 +19,7 @@ import { ImagePreview } from './ImagePreview.jsx';
 import { ConnectionsPanel } from './ConnectionsPanel.jsx';
 import connectionsModel from './connections-model.cjs';
 import turnMetaHelpers from './turn-meta.cjs';
+import modelNames from '../../shared/model-name.cjs';
 
 const {
   appendTranscription, attachmentsAfterSend, attachmentKind, fileAttachmentsFromPaths, imageAttachment,
@@ -958,64 +959,6 @@ export function CommandBar({
             </div>
           </div>
           <div className="compose-acts">
-            <div className="compose-to">
-              {session ? <button ref={destRef} type="button" className={`ustat-title${destPos ? ' open' : ''}`} title={`Goes to ${projectName} · ${displayTitle}`}
-                aria-haspopup="menu" aria-expanded={Boolean(destPos)} onMouseDown={(event) => event.preventDefault()} onClick={toggleDest}>
-                <ProjectIcon label={session.project} iconClass="pj-icon" dotClass="pjdot" />
-                <span className="ustat-pj-name">{displayTitle}</span>
-                <Caret />
-              </button> : <span className="ustat-title">Select a session</span>}
-              {session ? (
-                <button
-                  type="button"
-                  className={`model model-chip mswitch tone-${displayModel?.tone || 'other'}`}
-                  onClick={() => onOpenConfig(insertDraft)}
-                  title="Model, effort, permissions, plugins, and slash commands for this session"
-                >
-                  <img className="logomk" src={provider.logo} alt="" aria-hidden="true" />
-                  <span className="model-name">{displayModel?.name || provider.label}</span>
-                  {curEffort ? <span className="eff">{EFFORT_LABEL[curEffort] || curEffort}</span> : null}
-                  {planInChip(session.provider) && session.home ? (
-                    <ProfileBadge profileId={session.home} profiles={profiles} className="model-acct" />
-                  ) : null}
-                  <span className="mswitch-caret" aria-hidden="true"><Caret /></span>
-                </button>
-              ) : null}
-            </div>
-            <div className="compose-do">
-            {/* Whatever comes and goes while a person types stands here, in room that is always kept for it: a
-                recording, a word about the last send, the command a new session starts with, Resume. */}
-            <div className={`ubar-status${noteFailed ? ' err' : ''}`}>
-              {['recording', 'requesting', 'transcribing'].includes(voiceState.phase) ? (
-                <button type="button" className={`compose-mic ${voiceState.phase}`} title={voiceState.message}
-                  aria-label={voiceState.phase === 'recording' ? 'Stop voice recording' : voiceState.message}
-                  onClick={toggleVoiceRecording} disabled={voiceState.phase !== 'recording'}>
-                  <IconMic /><span role="status">{{ recording: 'Stop recording', requesting: 'Starting…', transcribing: 'Transcribing…' }[voiceState.phase]}</span>
-                </button>
-              ) : phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span>
-                : voiceState.message ? (
-                  <button type="button" className="compose-mic error" title={`${voiceState.message} Press to close.`}
-                    onClick={() => setVoiceState({ phase: 'idle', message: '' })}>
-                    <span role="status">{voiceState.message}</span><CloseMark size={10} />
-                  </button>
-                ) : startWith ? <button type="button" className="first-command"
-                  title="Turn off for this session" onClick={() => { consumeFirst(firstTicket); inputRef.current?.focus(); }}>
-                  <span>Starts with {startWith}</span> <CloseMark size={10} />
-                </button> : null}
-            {dead && !nonClaudeDead && canType ? (
-              <button
-                type="button"
-                className="resume-chip"
-                onClick={() => { if (firstTicket) consumeFirst(firstTicket); onResume(); }}
-                disabled={pending}
-                title={ctxPct != null && ctxPct >= 72
-                  ? `Context is at ${ctxPct}%: Claude will auto-compact when this resumes (short delay, summarized history)`
-                  : 'Resume without sending a message'}
-              >
-                {pending ? PHASE_TEXT[sendState.phase] || '…' : (ctxPct != null && ctxPct >= 72 && !phaseNote ? 'Resume · will compact' : 'Resume')}
-              </button>
-            ) : null}
-            </div>
             <button
               ref={attachRef}
               type="button"
@@ -1026,7 +969,7 @@ export function CommandBar({
               aria-expanded={plusMenuOpen}
               aria-haspopup="menu"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true"><path d="M7 3.2v7.6M3.2 7h7.6" /></svg>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
             </button>
               <button
                 type="button"
@@ -1075,9 +1018,66 @@ export function CommandBar({
               </svg>
             </button>
           )}
-            </div>
           </div>
         </div>
+      </div>
+      {/* Under the box, one thin line: the chat it goes to, a passing note about it, and the model. */}
+      <div className="compose-line">
+              {session ? <button ref={destRef} type="button" className={`ustat-title${destPos ? ' open' : ''}`} title={`Goes to ${projectName} · ${displayTitle}`}
+                aria-haspopup="menu" aria-expanded={Boolean(destPos)} onMouseDown={(event) => event.preventDefault()} onClick={toggleDest}>
+                <ProjectIcon label={session.project} iconClass="pj-icon" dotClass="pjdot" />
+                <span className="ustat-pj-name">{displayTitle}</span>
+                <Caret />
+              </button> : <span className="ustat-title">Select a session</span>}
+            {/* Whatever comes and goes while a person types stands here, in room that is always kept for it: a
+                recording, a word about the last send, the command a new session starts with, Resume. */}
+            <div className={`ubar-status${noteFailed ? ' err' : ''}`}>
+              {['recording', 'requesting', 'transcribing'].includes(voiceState.phase) ? (
+                <button type="button" className={`compose-mic ${voiceState.phase}`} title={voiceState.message}
+                  aria-label={voiceState.phase === 'recording' ? 'Stop voice recording' : voiceState.message}
+                  onClick={toggleVoiceRecording} disabled={voiceState.phase !== 'recording'}>
+                  <IconMic /><span role="status">{{ recording: 'Stop recording', requesting: 'Starting…', transcribing: 'Transcribing…' }[voiceState.phase]}</span>
+                </button>
+              ) : phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span>
+                : voiceState.message ? (
+                  <button type="button" className="compose-mic error" title={`${voiceState.message} Press to close.`}
+                    onClick={() => setVoiceState({ phase: 'idle', message: '' })}>
+                    <span role="status">{voiceState.message}</span><CloseMark size={10} />
+                  </button>
+                ) : startWith ? <button type="button" className="first-command"
+                  title="Turn off for this session" onClick={() => { consumeFirst(firstTicket); inputRef.current?.focus(); }}>
+                  <span>Starts with {startWith}</span> <CloseMark size={10} />
+                </button> : null}
+            {dead && !nonClaudeDead && canType ? (
+              <button
+                type="button"
+                className="resume-chip"
+                onClick={() => { if (firstTicket) consumeFirst(firstTicket); onResume(); }}
+                disabled={pending}
+                title={ctxPct != null && ctxPct >= 72
+                  ? `Context is at ${ctxPct}%: Claude will auto-compact when this resumes (short delay, summarized history)`
+                  : 'Resume without sending a message'}
+              >
+                {pending ? PHASE_TEXT[sendState.phase] || '…' : (ctxPct != null && ctxPct >= 72 && !phaseNote ? 'Resume · will compact' : 'Resume')}
+              </button>
+            ) : null}
+            </div>
+              {session ? (
+                <button
+                  type="button"
+                  className={`model model-chip mswitch tone-${displayModel?.tone || 'other'}`}
+                  onClick={() => onOpenConfig(insertDraft)}
+                  title="Model, effort, permissions, plugins, and slash commands for this session"
+                >
+                  <img className="logomk" src={provider.logo} alt="" aria-hidden="true" />
+                  <span className="model-name">{modelNames.besideLogo(displayModel?.name, session.provider) || provider.label}</span>
+                  {curEffort ? <span className="eff">{EFFORT_LABEL[curEffort] || curEffort}</span> : null}
+                  {planInChip(session.provider) && session.home ? (
+                    <ProfileBadge profileId={session.home} profiles={profiles} className="model-acct" />
+                  ) : null}
+                  <span className="mswitch-caret" aria-hidden="true"><Caret /></span>
+                </button>
+              ) : null}
       </div>
       {liveVoice && (liveVoice.phase !== 'idle' || liveVoice.activity.length > 0) ? (
         <div className={`live-voice-bar ${liveVoice.phase}`} role="status">

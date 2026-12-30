@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRpc } from '../rpc/rpc-context.jsx';
 import { replyStore } from '../../../src/renderer/stage/use-question-reply.js';
 import { frameReply } from '../../../src/renderer/stage/question-reply.cjs';
+import { deviceOf, markSentFrom } from '../../../src/shared/sent-from.cjs';
 
 const EMPTY_QUEUE = { count: 0, items: [] };
 
@@ -68,7 +69,8 @@ export function useSend({ sessionId, paneId, onSent }) {
     return () => { unsubscribe(); reconnected?.(); };
   }, [client, refreshQueue, sessionId]);
 
-  const send = useCallback(async (text, images = []) => {
+  const send = useCallback(async (words, images = []) => {
+    const text = markSentFrom(words, deviceOf(navigator));
     setSending(true);
     setStatus(null);
     const pane = paneId ? { paneId } : null;

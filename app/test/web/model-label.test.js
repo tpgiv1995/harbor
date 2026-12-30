@@ -58,3 +58,14 @@ test('the phone and the desktop derive the same label from a model id', async ()
   assert.equal(prettyModelId('claude-fable-5-2'), 'Fable 5.2');
   assert.equal(modelDisplay('claude-fable-5-2').name, 'Fable 5.2');
 });
+
+test("a maker is not named beside its own logo, and a name never shrinks to a number", () => {
+  const { modelName, besideLogo } = require('../../src/shared/model-name.cjs');
+  for (const [id, provider, want] of [
+    ['claude-opus-5-6', 'claude', 'Opus 5.6'], ['claude-haiku-4-5-20251001', 'claude', 'Haiku 4.5'], ['opus', 'claude', 'Opus'],
+    ['gpt-6.3-astra', 'codex', '6.3 Astra'], ['gpt-6', 'codex', 'GPT-6'],
+    ['gemini-4-hydrogen', 'gemini', '4 Hydrogen'], ['claude-opus-5-5', 'gemini', 'Opus 5.5'],
+    ['composer-1', 'cursor', 'Composer 1'], ['gpt-6.3-astra', 'cursor', 'GPT-6.3 Astra'],
+  ]) assert.equal(besideLogo(modelName(id), provider), want, `${id} on ${provider}`);
+  assert.equal(besideLogo(null, 'codex'), '', 'nothing known yet: the caller says the provider');
+});

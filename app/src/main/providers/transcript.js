@@ -3,6 +3,7 @@
 const { createColdReads } = require('./cold-reads.js');
 const { watchPath } = require('../watch-path.js');
 const { turnSignal } = require('../../shared/claude-turn-state.cjs');
+const { modelName } = require('../../shared/model-name.cjs');
 
 // Transcript provider: the data plane of the Slate conversation surface. Tails
 // a session's JSONL transcript (the same files harbor-index.py indexes) and
@@ -43,6 +44,7 @@ const { isApiRequestRecordLine, isApiRequestRecordBytes } = require('./claude-re
 const { contextPercent, transcriptCountsBetter } = require('./context-tee.js');
 const { accessHint } = require('./plan-models.js');
 const { cursorProjectDir } = require('../../shared/cursor-project-dir.cjs');
+const { dropSentFrom } = require('../../shared/sent-from.cjs');
 
 
 // Cap what one tile renders; a 2-day session transcript can be tens of MB.
@@ -132,30 +134,10 @@ async function waitForHandoffPath(transcriptPath, startOffset, options = {}) {
   throw new Error('handoff completed without reporting a handoff file path');
 }
 
-// Model id -> display name + chip tint. The NAME is DERIVED from the id, the
-// SAME way the phone does it (web/src/shell/model-label.js prettyModelId), so
-// the two surfaces cannot drift and a new model never needs a code change. This
-// was a hardcoded regex table, and /^claude-fable-5/ matched claude-fable-5-1
-// and rendered a real Fable 5.1 session as "Fable 5" (2026-09-01) while the
-// phone, which derives, showed "Fable 5.1", exactly the drift the shared rule
-// exists to prevent, and the same no-stale-table doctrine as the model catalog.
+// Model id -> display name (shared/model-name.cjs) + chip tint.
 // TONE (chip tint) is the only per-family fact left, keyed off the family word
 // (family-first ids, plus the legacy family-last claude-3-5-haiku).
 const FAMILY_TONE = { fable: 'fable', mythos: 'fable', opus: 'opus', sonnet: 'sonnet', haiku: 'haiku' };
-
-function modelName(modelId) {
-  return String(modelId || '')
-    .replace(/^claude-/, '')
-    .replace(/-\d{8}$/, '')
-    .split('-')
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-    .replace(/^Gpt (?=\d)/, 'GPT-')
-    // Split version segments read as a version, not two numbers: "Opus 4 5"
-    // becomes "Opus 4.5", and "Fable 5 1" becomes "Fable 5.1".
-    .replace(/(\d) (\d)/, '$1.$2');
-}
 
 function modelTone(modelId) {
   const family = String(modelId || '').match(/^claude-([a-z]+)/)?.[1]
@@ -1235,7 +1217,7 @@ function peerMessageParts(raw) {
 }
 
 function userTextFor(raw) {
-  const text = String(raw ?? '').trim();
+  const text = dropSentFrom(raw).trim();
   if (!text) return null;
   const peer = peerMessageParts(text);
   if (peer) {
@@ -1659,6 +1641,7 @@ class TranscriptParser {
   }
 
   push(block) {
+    if (block.kind === 'user') block.text = dropSentFrom(block.text);
     block.key = `b${this.seq++}`;
     if (this.turnCards && block.turnNo === undefined) block.turnNo = this.turnCards.turnNo;
     if (block.kind === 'action' && this.turnCards && this.turnCards.tasksTurn === block.turnNo) {

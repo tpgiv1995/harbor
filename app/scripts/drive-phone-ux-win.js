@@ -723,6 +723,21 @@ const STATES = {
     assert.equal(await page.locator('.app-shell').getAttribute('data-typing'), 'true', 'a send keeps the keyboard up');
     await page.setViewportSize(PHONE);
   },
+  // A message written on a phone says so to the agent, and a command keeps its own words (2026-12-30).
+  async sentFromPhone(page, { fx }) {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' }));
+    await page.reload();
+    await applyInsets(page);
+    for (const [typed, sent] of [['ship it', 'ship it [sent from phone]'], ['/compact', '/compact']]) {
+      await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+      const before = fx.sends.length;
+      await page.locator('.composer-field .composer-input').fill(typed);
+      await page.locator('.composer-send').click();
+      await expect.poll(() => fx.sends.length, { timeout: 4000 }).toBe(before + 1);
+      assert.equal(fx.sends.at(-1).text, sent);
+      await page.waitForTimeout(1400);
+    }
+  },
   // Second review, P1: a late acknowledgment wiped text typed after the send.
   async draftInFlight(page, { fx }) {
     await openChat(page, 'Orchestrating cdt-app push 16 kickoff');

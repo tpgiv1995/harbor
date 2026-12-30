@@ -1,5 +1,6 @@
 import { subSessionReadOnly } from '../shared/sub-sessions.js';
 import { useSidebarState } from './sidebar/store.js';
+import modelNames from '../shared/model-name.cjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { replyStore } from './stage/use-question-reply.js';
 import { useTerminalDialogs } from './stage/use-dialog-state.js';
@@ -307,7 +308,7 @@ function App() {
   const modelLabel = useCallback((model, provider = 'claude') => {
     if (!model || model === 'default') return null;
     const rows = newSessionOptions?.providers?.[provider]?.models || [];
-    return rows.find((row) => row.value === model)?.label || String(model);
+    return rows.find((row) => row.value === model)?.label || modelNames.modelName(model);
   }, [newSessionOptions]);
   const bridge = useTerminalBridge();
   const { getDraft, patchDraft, clearDraft, renameDraft } = useDraftStore();

@@ -32,7 +32,7 @@ import { useNotes } from '../notes/useNotes.js';
 import { buildBrowserRows } from '../browse/rows.js';
 import { useVisualViewport } from './use-visual-viewport.js';
 import { useTyping } from './use-typing.js';
-import { prettyModelId } from './model-label.js';
+import { modelBesideLogo, prettyModelId } from './model-label.js';
 import { SessionMeta, SessionStatus, useSessionFacts } from './SessionMeta.jsx';
 import { CopySessionIdButton, NewSessionHereButton } from './SessionActions.jsx';
 import { newSessionHerePreset } from './session-actions.cjs';
@@ -375,7 +375,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
     || (activeSession?.model ? prettyModelId(activeSession.model) : null)
     || 'Model';
   const visibleEffort = activeHeader?.effort || activeSession?.effort || null;
-  const compactModel = prettyModelId(modelIdentity) || visibleModel;
+  const compactModel = modelBesideLogo(modelIdentity, activeSession?.provider) || visibleModel;
   const modelTier = /opus/i.test(modelIdentity)
     ? 'high'
     : /sonnet/i.test(modelIdentity) ? 'medium' : 'low';

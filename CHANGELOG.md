@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.3 (2026-12-30)
+
+- **The message box is one line again, with a thin line under it.** Plus, format and send stand beside your text. Under the box: the chat your message goes to, with its full name, and the model and effort. Harbor's short notes have the space between them.
+- **Agents know when you write from your phone.** A message from the phone app tells the agent so, and it can answer to fit: no "open this file" while you are out. You see your own words without the note.
+- **Model names are short everywhere.** A new session said "claude-opus-5-6" until its first message; it says "Opus 5.6" from the start. And where a provider's logo already stands, its name is not repeated: "6.3 Astra" beside the OpenAI logo, "4 Hydrogen" beside Gemini's.
+
 ## 0.5.2 (2026-12-30)
 
 - **What you type stays where it is.** Harbor's short notes ("sending…", "2 messages wait", an error) used to take room from the message box, so the lines you were typing broke in another place each time one came or went. They now have a place of their own that is always kept free.

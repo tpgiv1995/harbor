@@ -1,3 +1,4 @@
+import { deviceOf, markSentFrom } from '../../../src/shared/sent-from.cjs';
 import { useCallback } from 'react';
 import { useRpc } from '../rpc/rpc-context.jsx';
 import { useOpenSessions } from '../nav/useOpenSessions.js';
@@ -54,7 +55,7 @@ export function useComposerLiveVoice() {
     if (!row) return { ok: false, reason: 'that session window is not open any more' };
     return client.call('session:send', {
       sessionId: row.id,
-      text: messageText,
+      text: markSentFrom(messageText, deviceOf(navigator)),
       images: [],
       pane: row.paneId ? { paneId: row.paneId } : null,
       resumeOnly: false,

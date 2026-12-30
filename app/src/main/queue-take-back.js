@@ -21,6 +21,7 @@
 const fs = require('node:fs/promises');
 const { TranscriptParser } = require('./providers/transcript.js');
 const { noteQueuePop } = require('./providers/queue-pop.js');
+const { dropSentFrom } = require('../shared/sent-from.cjs');
 
 const UP = '\x1b[A';
 const DOWN = '\x1b[B';
@@ -183,7 +184,7 @@ async function takeBackFromClaude({ file, look, press, sleep, pictures = () => n
   if (box && !boxEmpty(box) && (popped.some((text) => !filesOf(text)) || !boxShows(box, popped))) {
     return refuse('Claude\'s own prompt box now holds your waiting messages, but Harbor cannot read it for certain, so it left them there. Open the >_ terminal and press Enter to send them again');
   }
-  const texts = popped.map((text) => `${box?.shell ? '!' : ''}${unwrapPaste(text).replace(CHIPS_RE, '')}`);
+  const texts = popped.map((text) => `${box?.shell ? '!' : ''}${dropSentFrom(unwrapPaste(text).replace(CHIPS_RE, ''))}`);
   const images = popped.flatMap((text) => filesOf(text) || []);
   // They left the queue, so the words come back even when the box cannot be
   // seen (a question opened over it): a copy too many beats none, and Harbor

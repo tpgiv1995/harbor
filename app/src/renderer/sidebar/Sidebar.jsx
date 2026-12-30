@@ -24,6 +24,7 @@ import { collapseForView, planCollapseAll } from './collapse-policy.cjs';
 import { quietSince, railStatus } from './rail-status.cjs';
 import { pulse } from '../pulse.js';
 import RenameField, { PencilIcon } from '../RenameField.jsx';
+import modelNames from '../../shared/model-name.cjs';
 import {
   SORT_MODES, SORT_LABELS, normalizeRailSort, sortHint, sortSidebarModel,
 } from './rail-sort.cjs';
@@ -198,7 +199,7 @@ const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, inT
               <span className="sr-t">
                 {copied ? 'Resume command copied' : displayTitle}
               </span>
-              {session.model && session.model !== 'default' ? <span className="sr-project">{session.model}</span> : null}
+              {session.model && session.model !== 'default' ? <span className="sr-project">{modelNames.besideLogo(modelNames.modelName(session.model), session.provider)}</span> : null}
               {grouping === 'date' ? <span className="sr-project">{homeLabel(session.project)}</span> : null}
             </span>
             <span className="sr-tm">{formatRelative(session.lastActive, new Date(Math.floor(clock / 60000) * 60000))}</span>

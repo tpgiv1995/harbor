@@ -1882,12 +1882,6 @@ img.rm-b { object-fit: contain; }
   border-radius: 4px;
   object-fit: contain;
 }
-.ubar-status .pj-icon {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  border-radius: 3px;
-}
 
 /* The identity run as one flex child (grip, keycap, icon, project+title,
    attention pip). It grows to fill the first line beside the controls; at a
@@ -2743,13 +2737,13 @@ a:hover { text-decoration-color: currentColor; }
   gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
-  height: 22px;
+  height: 21px;
   padding: 0 6px;
   border: 0;
   border-radius: 7px;
   background: none;
   color: var(--text-soft);
-  font: 500 11px var(--font-ui);
+  font: 500 12px var(--font-ui);
   white-space: nowrap;
 }
 
@@ -2760,8 +2754,8 @@ a:hover { text-decoration-color: currentColor; }
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 14px;
+  -webkit-line-clamp: 1;
+  line-height: 16px;
   color: var(--sub);
 }
 
@@ -2770,8 +2764,9 @@ button.ustat-title:hover, .ustat-title.open { background: rgba(255, 255, 255, 0.
 button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
 .first-command { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 8px; border: 1px solid var(--ln); border-radius: 8px; background: none; color: var(--text-soft); font: inherit; white-space: nowrap; cursor: pointer; }
 .first-command:hover { background: var(--surface-2); color: var(--tx); }
-.ubar .mswitch { flex: 0 0 auto; max-width: 68%; height: 22px; margin-left: auto; padding: 0 6px; border: 0; border-radius: 7px; font-size: 11px; box-shadow: inset 0 0 0 1px var(--ln); }
-.ubar .mswitch .eff { font: 600 10px var(--font-ui); letter-spacing: 0; text-transform: none; padding: 1px 4px; }
+.ubar .mswitch { flex: 0 0 auto; gap: 6px; height: 21px; margin-left: auto; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--text-soft); font: 500 12px var(--font-ui); }
+.ubar .mswitch:hover { background: rgba(255, 255, 255, 0.09); color: var(--tx); }
+.ubar .mswitch .eff { padding: 0; background: none; color: var(--sub); font: 400 12px var(--font-ui); letter-spacing: 0; text-transform: none; }
 .ubar .mswitch .model-acct { display: grid; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; line-height: 1; }
 .slash-ac.dest-list { max-height: min(70vh, 620px); }
 .dest-list .switch-line[aria-checked="true"] { background: rgb(var(--ac-rgb) / 18%); }
@@ -2823,16 +2818,13 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 62px;
+  min-height: 44px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 92px;
   align-items: stretch;
-  column-gap: 10px;
-  padding: 0 4px 0 14px;
+  column-gap: 12px;
+  padding: 0 7px 0 14px;
 }
-/* The words come first: what stands beside them gives way as the box narrows. */
-@container ubar (max-width: 860px) { .ubar .field { grid-template-columns: minmax(0, 1fr) 270px; } }
-@container ubar (max-width: 660px) { .ubar .field { grid-template-columns: minmax(0, 1fr) 250px; } }
 .ubar .field, .later-form textarea {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
@@ -2849,13 +2841,15 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .ubar .field.off { opacity: 0.55; }
 
-/* Two rows at the foot of the box: where the message goes and on what model, then the buttons. At rest the upper
-   row stands on the first line of the text; with the format strip open the lower one stands on the last. */
-.compose-acts { align-self: end; display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 0 3px }
-.compose-to { display: flex; align-items: center; gap: 4px; height: 22px; min-width: 0 }
-.compose-do { display: flex; align-items: center; gap: 3px; height: 28px; min-width: 0 }
-.ubar .ubar-input { min-height: 60px; max-height: min(40vh, 174px); padding: 7px 0; }
-.ubar .compose-format-bar ~ .ubar-input { min-height: 34px; }
+/* Plus, format and Send stand on the last line of the text. The chat the message goes to and its model are the thin
+   line under the box, and whatever Harbor has to say while a person types has the free middle of that line. */
+.compose-acts { align-self: end; display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; margin-bottom: 7px }
+.compose-line { display: flex; align-items: center; gap: 8px; height: 24px; min-width: 0; padding: 3px 2px 0 9px }
+.compose-line .pj-icon { width: 16px; height: 16px; flex: 0 0 16px }
+.compose-line .resume-chip, .compose-line .first-command, .compose-line .compose-mic { height: 21px }
+.ubar .ubar-input { min-height: 42px; max-height: min(40vh, 174px); padding: 11px 0; }
+.ubar .compose-format-bar { padding: 5px 0 0; border-bottom: 0 }
+.ubar .compose-format-bar ~ .ubar-input { min-height: 36px; padding: 5px 0 11px; }
 
 .ubar .attach,
 .compose-format-toggle {
@@ -3857,9 +3851,9 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 .compose-link-close:hover { background: var(--surface-2); color: var(--tx); }
 
 .compose-format-toggle:disabled { opacity: 0.4; cursor: default; }
-.compose-format-toggle.on { background: rgb(var(--ac-rgb) / 18%); color: var(--ac); }
+.compose-format-toggle.on { background: rgba(255, 255, 255, 0.1); color: var(--tx); }
 /* Fourth and last sibling of the same specificity bug. */
-.compose-format-toggle.on:hover:not(:disabled) { background: rgb(var(--ac-rgb) / 30%); color: var(--ac); }
+.compose-format-toggle.on:hover:not(:disabled) { background: rgba(255, 255, 255, 0.15); color: var(--tx); }
 
 .resume-chip {
   flex: 0 1 auto;

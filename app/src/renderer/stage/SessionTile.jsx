@@ -10,6 +10,7 @@ import { XtermPane } from '../terminal/XtermPane.jsx';
 import { projectColor } from './project-colors.js';
 import { ProjectIcon } from './ProjectIcon.jsx';
 import { providerIdentity, providerModel, ProfileBadge, useProfiles, resolveProfile } from '../providers.js';
+import modelNames from '../../shared/model-name.cjs';
 import { AskCard } from './AskCard.jsx';
 import turnMetaHelpers from './turn-meta.cjs';
 import { AskForm } from './AskForm.jsx';
@@ -107,13 +108,12 @@ function headerForOwnedPane(session, pane, header) {
 
 function ModelChip({ model, effort, provider = 'claude', home, profiles, onClick }) {
   const identity = providerIdentity(provider);
-  const label = model?.name || identity.label;
   return (
     <button type="button" className={`model model-chip tone-${model?.tone || 'other'}`} data-provider={provider} title="Configure this session" onClick={(event) => { event.stopPropagation(); onClick(); }}>
       <img className="logomk" src={identity.logo} alt="" aria-hidden="true" />
       {/* Its own box so a narrow window shortens the model name and keeps the
           effort tag and plan badge whole (styles.css, the 300px tier). */}
-      <span className="model-name">{label}</span>
+      <span className="model-name">{modelNames.besideLogo(model?.name, provider) || identity.label}</span>
       {effort ? <span className="eff">{EFFORT_LABEL[effort] || effort}</span> : null}
       {planInChip(provider) && home ? (
         <ProfileBadge profileId={home} profiles={profiles} className="model-acct" />

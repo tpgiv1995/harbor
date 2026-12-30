@@ -16,4 +16,7 @@ module.exports = {
   // A line after a stopped Claude message; the saved facts are of the other providers' files.
   '1d12fca7101d1be5': 'de855f9475efa9c4',
   '4ed6a7a43861d224': '1491d28f2cab1809',
+  // Short model names, and a phone's mark taken off a message: nothing saved before had one.
+  'f77befe731b32df5': 'de855f9475efa9c4',
+  '15945f6917a6467b': '1491d28f2cab1809',
 };

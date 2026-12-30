@@ -20,7 +20,9 @@
 // 500 new messages in a real session file), lights (every state a session can be in and the light it must show), pulse (what the
 // pulse of the working dots costs, off and on by turns), update (a newer version of Harbor is out: the title bar, the list, what is new, the page, skip),
 // steady (the words being typed stay where they are, whatever Harbor has to say beside them; the microphone from the + menu),
-// panel (a working session's new pictures come into the open side panel).
+// panel (a working session's new pictures come into the open side panel),
+// whole (the window as somebody has it at work: real icons with --icons <folder>, the format strip open and closed, a note
+// showing, 1 and 9 windows; look at the WHOLE picture before calling any change to the message box done).
 // A scene's assertions are geometry only; the captures are read by a person.
 
 const { spawn, execSync } = require('node:child_process');
@@ -48,6 +50,7 @@ const SIZE_TABLE = {
   mock: { width: 1906, height: 908, scale: 1 },
   wide: { width: 1600, height: 1000, scale: 1 },
   screen: { width: 1707, height: 1019, scale: 1.5 },
+  own: { width: 1896, height: 1132, scale: 1.35 }, // a 2560x1600 screen at 150%, Harbor zoomed to 90%
 };
 const SIZES = arg('sizes', 'pat,max,mock,wide').split(',').filter((s) => SIZE_TABLE[s]);
 const step = (label) => process.stderr.write(`[${new Date().toISOString().slice(11, 19)}] ${label}\n`);
@@ -246,6 +249,7 @@ async function main() {
   fs.mkdirSync(userData, { recursive: true });
   const projectsDir = path.join(tmp, 'projects');
   fs.mkdirSync(projectsDir, { recursive: true });
+  if (arg('icons', null)) fs.cpSync(arg('icons'), path.join(tmp, 'project-icons'), { recursive: true });
   // One real session file, for what only a file can show: more messages than a window holds.
   const DEEP = '5e551011-0000-4000-8000-0000000005ce', DEEP_FILE = path.join(projectsDir, APP_DIR.replace(/[^A-Za-z0-9]/g, '-'), `${DEEP}.jsonl`);
   const deepRecords = (word, count, from) => Array.from({ length: count }, (_, i) => `${JSON.stringify({ sessionId: DEEP, cwd: APP_DIR, version: '2.1.358', userType: 'external', isSidechain: false, type: 'assistant', uuid: `${word}-${i + 1}`, parentUuid: i ? `${word}-${i}` : null, timestamp: new Date(from + i).toISOString(),
@@ -836,6 +840,20 @@ async function main() {
       await sleep(1200);
       await cdp.shot('window-terminal-view');
     }
+    if (SCENES.includes('whole')) {
+      for (const sizeName of SIZES) for (const count of [1, 9]) {
+        await show(count, SIZE_TABLE[sizeName]);
+        await cdp.eval(`window.__look.push(window.__look.model(${count}, { 0: { project: 'harbor', title: 'Live session' } })); window.__look.feed(${count}, { header: { 0: { model: { name: 'Opus 5.6', tone: 'opus' }, effort: 'xhigh' } } }); document.querySelector('.win2').click(); 0`); await sleep(300);
+        for (const [name, strip, act] of [['rest', false, '0'], ['ready', false, 'type'], ['busy', false, 'busy'], ['strip-busy', true, 'busy']]) {
+          if ((await cdp.eval("document.querySelector('.compose-format-toggle').getAttribute('aria-pressed') === 'true'")) !== strip) await cdp.eval("document.querySelector('.compose-format-toggle').click()");
+          await cdp.eval("(() => { const el = document.querySelector('.ubar-input'); el.focus(); document.execCommand('selectAll'); document.execCommand('delete'); })()");
+          if (act === 'type') await cdp.send('Input.insertText', { text: 'Can you check the export again before it goes out?' });
+          await cdp.eval(`window.__look.feed(${count}, { header: { 0: { model: { name: 'Opus 5.6', tone: 'opus' }, effort: 'xhigh', ${act === 'busy' ? "working: true, workingText: 'Running npm test', queue: { from: { you: 2 } }" : ''} } } }); 0`);
+          await sleep(350);
+          await cdp.shot(`whole-${sizeName}-${count}-${name}`);
+        }
+      }
+    }
     if (SCENES.includes('steady')) {
       const WORDS = 'Small change: the words I type have to stay where they are, whatever Harbor has to say while I type them. Three lines are enough to see a line that breaks in another place, because a box that gets narrower moves the last word of every line, and that is what made this so hard to read while typing in it.';
       const LONG = 'Marketing page recut with a very long title that has to clip at the edge of whatever holds it';
@@ -854,9 +872,9 @@ async function main() {
         ['resume failed', say({ phase: 'error', detail: 'pane process is dead but the pane did not leave the daemon snapshot' })],
       ];
       const look = () => cdp.eval(`(() => { const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n * 10) / 10).join(' '); };
-        const input = document.querySelector('.ubar-input'), acts = document.querySelector('.compose-acts'), at = acts.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(input);
-        const out = [...acts.querySelectorAll('button, .ustat-phase')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < at.left - 0.5 || r.right > at.right + 0.5 || r.width < (el.matches('.ustat-phase') ? 60 : 24) || [...el.querySelectorAll('[role=status]')].some((n) => n.scrollWidth > n.clientWidth + 1 && !el.matches('.error')); }).map((el) => el.className);
-        const parts = [...acts.querySelectorAll('button, .ustat-phase')].map((el) => el.getBoundingClientRect()); const over = parts.some((a, i) => parts.some((b, j) => j > i && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
+        const input = document.querySelector('.ubar-input'), acts = document.querySelector('.ubar'), at = acts.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(input);
+        const out = [...acts.querySelectorAll('.compose-acts button, .compose-line button, .ustat-phase')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < at.left - 0.5 || r.right > at.right + 0.5 || r.width < (el.matches('.ustat-phase') ? 60 : 24) || [...el.querySelectorAll('[role=status]')].some((n) => n.scrollWidth > n.clientWidth + 1 && !el.matches('.error')); }).map((el) => el.className);
+        const parts = [...acts.querySelectorAll('.compose-acts button, .compose-line button, .ustat-phase')].map((el) => el.getBoundingClientRect()); const over = parts.some((a, i) => parts.some((b, j) => j > i && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5));
         return { text: box(input), lines: [...range.getClientRects()].map((r) => Math.round(r.right * 10) / 10 + '/' + Math.round(r.top * 10) / 10).join(' '), box: box(document.querySelector('.ubar .field')), windows: box(document.querySelector('.win2')), acts: Math.round(at.width), out, over }; })()`);
       for (const sizeName of SIZES) for (const strip of [false, true]) for (const words of ['Hello', WORDS]) {
         await show(1, SIZE_TABLE[sizeName]);
@@ -896,6 +914,14 @@ async function main() {
         if (await cdp.eval("Boolean(document.querySelector('.compose-mic'))")) problems.push(`${where}: a press does not close the voice error`);
       }
       await cdp.eval(`${say(null)}; ${row({})}; ${head({})}; 0`);
+      // A session started by a model's full id, before its first message: the short name, and no maker beside its own logo.
+      for (const [provider, model, want] of [['claude', 'claude-opus-5-6', 'Opus 5.6'], ['codex', 'gpt-6.3-astra', '6.3 Astra'], ['gemini', 'gemini-4-hydrogen', '4 Hydrogen'], ['cursor', 'gpt-6.3-astra', 'GPT-6.3 Astra']]) {
+        await cdp.eval(`window.__look.push(window.__look.model(3, { 2: { provider: '${provider}', model: '${model}', title: 'Live session' } })); window.__harborOpenSession('look-03'); 0`); await sleep(600);
+        await cdp.eval("document.querySelector('.win2[data-session-id=\"look-03\"]').click()"); await sleep(300);
+        const called = await cdp.eval("[...document.querySelectorAll('.win2[data-session-id=\"look-03\"] .model-name, .ubar .model-name, .sr[data-session-id=\"look-03\"] .sr-project')].map((el) => el.textContent).join(' | ')");
+        if (called !== [want, want, want].join(' | ')) problems.push(`a new ${provider} session's model reads ${called}`);
+        await cdp.shot(`steady-new-${provider}`);
+      }
     }
     if (SCENES.includes('panel')) {
       // A session at work: its pictures come into the open side panel without waiting for the turn to end.

@@ -38,6 +38,7 @@ const { sideChat, withoutSideChat, KEYS: SIDE_CHAT_KEYS } = require('./side-chat
 const { createSentPictures, takeBackFromClaude } = require('./queue-take-back.js');
 const { stripInvisible, dropAllInvisible } = require('../shared/invisible-chars.cjs');
 const { resolveContextDir } = require('./isolation.js');
+const { dropSentFrom } = require('../shared/sent-from.cjs');
 
 // Claude Code's project-dir munge: every non-alphanumeric cwd character
 // becomes '-' ('/home/you/dev/harbor' -> '-home-you-dev-harbor').
@@ -1398,7 +1399,7 @@ function createSessionSend(deps) {
   const isPeerSend = (payload) => Boolean(payload.strictTarget) || /^\[from: [^\]]+\]/.test(String(payload.text ?? '').trimStart());
 
   const textPreview = (text, images = []) => {
-    const normalized = String(text ?? '').replace(/\s+/g, ' ').trim();
+    const normalized = dropSentFrom(text).replace(/\s+/g, ' ').trim();
     if (normalized) return normalized.length > 80 ? `${normalized.slice(0, 77)}...` : normalized;
     const count = Array.isArray(images) ? images.filter(Boolean).length : 0;
     return count === 1 ? '[1 image]' : `[${count} images]`;
@@ -1410,7 +1411,7 @@ function createSessionSend(deps) {
       status: item.status,
       textPreview: item.textPreview,
       // The whole message, for the list of what waits (renderer/stage/QueueList).
-      text: String(item.payload.text ?? ''),
+      text: dropSentFrom(item.payload.text),
       images: (item.payload.images || []).filter(Boolean).length,
       peer: isPeerSend(item.payload),
     }));

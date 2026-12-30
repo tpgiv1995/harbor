@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const { readClaudeTitles } = require('./native-session-titles.cjs');
 const { isApiRequestRecordBytes, isApiRequestRecordLine } = require('./claude-request-records.js');
+const { dropSentFrom } = require('../../shared/sent-from.cjs');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/;
 const NOISE_PREFIXES = [
@@ -87,7 +88,7 @@ function extractUserText(obj) {
   }
   if (typeof text !== 'string' || !text.trim()) return null;
   const leading = text.trimStart();
-  return NOISE_PREFIXES.some((prefix) => leading.startsWith(prefix)) ? null : text;
+  return NOISE_PREFIXES.some((prefix) => leading.startsWith(prefix)) ? null : dropSentFrom(text) || null;
 }
 
 function splitLines(text) {

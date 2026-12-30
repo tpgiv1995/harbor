@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { providerIdentity } from '../providers.js';
+import modelNames from '../../shared/model-name.cjs';
 
 function age(ms, now) { return ms ? now - ms < 60000 ? '<1m' : `${Math.floor((now - ms) / 60000)}m` : null; }
 function stateLabel(state, lastSignalMs, now) {
@@ -43,7 +44,7 @@ export function Delegations({ groups, focusParentId, onOpenSession }) {
             <div className="delegation-agent-copy">
               {agent.sessionId ? <button type="button" onClick={() => onOpenSession(agent.sessionId)}>{agent.description}</button> : <strong>{agent.description}</strong>}
               {agent.prompt ? <p>{agent.prompt}</p> : null}
-              <span className="delegation-meta">{agent.model || identity.label} · {agent.lastSignalMs ? `last signal ${age(agent.lastSignalMs, now)} ago` : 'no signal'}{!agent.linked ? ' · conversation not linked' : ''}</span>
+              <span className="delegation-meta">{modelNames.modelName(agent.model) || identity.label} · {agent.lastSignalMs ? `last signal ${age(agent.lastSignalMs, now)} ago` : 'no signal'}{!agent.linked ? ' · conversation not linked' : ''}</span>
             </div>
             <span className={`delegation-state state-${agent.state.replace(/ /g, '-')}`}>{stateLabel(agent.state, agent.lastSignalMs, now)}</span>
           </div>
