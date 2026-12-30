@@ -13,6 +13,7 @@ const { EventEmitter } = require('node:events');
 const { realTmpDir } = require('../support/real-tmpdir.js');
 const { createProviderHistory } = require('../../src/main/providers/provider-history.js');
 const { savedRows } = require('../support/saved-rows.js');
+const { until } = require('../support/until.js');
 const { createDelegationIndex } = require('../../src/main/providers/delegations.js');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -50,9 +51,8 @@ test('a store whose watch dies is watched again, and what came in between is lis
   history.emitter.on('changed', () => { told += 1; });
   watching()[0].watcher.emit('error', new Error('overrun'));
   at.add(2);
-  await wait(80);
-  assert.equal(watching().length, 2, 'armed again');
-  assert.ok(told > 0, 'and said so');
+  await until(() => watching().length > 1 && told > 0, 'armed again, and said so');
+  assert.equal(watching().length, 2);
   assert.deepEqual(await list(), ['Job 1', 'Job 2']);
   // From here on only what is reported is asked, as before the loss.
   at.add(3);
@@ -126,7 +126,7 @@ test('what the background pass read is on the disk when Harbor has closed', asyn
     { id: idOf(9), provider: 'codex', path: at.fileOf(9), lastWriteMs: n }];
   at.add(9);
   await index.scan(rows(1), [idOf(9)]);
-  await wait(100);
+  await until(() => fs.existsSync(cacheFile), 'the first pass is written');
   const saved = () => JSON.parse(fs.readFileSync(cacheFile, 'utf8')).files[at.fileOf(9)].offset;
   const before = saved();
   fs.appendFileSync(at.fileOf(9), `${JSON.stringify({ type: 'event_msg', timestamp: new Date().toISOString(), payload: { type: 'task_started' } })}\n`);
@@ -166,15 +166,17 @@ test('a folder that would not list is walked again without an event', async (t) 
   let held = true;
   t.mock.method(fsp, 'readdir', (target, ...rest) => (held && String(target) === at.day ? Promise.reject(Object.assign(new Error('held'), { code: 'EACCES' })) : readdir(target, ...rest)));
   at.add(2);
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // the retry comes when this test says so
   at.watches.find((entry) => entry.target === at.sessions).listener('rename', null);
+  t.mock.timers.tick(5); // what the event itself reports
   assert.equal((await history.listSessions()).length, 1);
   held = false;
   // An ordinary listing meanwhile owes nothing, and settles nothing either.
   assert.equal((await history.listSessions()).length, 1);
   let told = 0;
   history.emitter.on('changed', () => { told += 1; });
-  await wait(60);
-  assert.ok(told > 0);
+  t.mock.timers.tick(20);
+  assert.ok(told > 0, 'asked for again');
   assert.deepEqual((await history.listSessions()).map((row) => row.title).sort(), ['Job 1', 'Job 2']);
 });
 

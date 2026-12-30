@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { realTmpDir } = require('../support/real-tmpdir.js');
+const { until: eventually } = require('../support/until.js');
 const { createArtifactsProvider, codexRecordOutputs } = require('../../src/main/providers/artifacts.js');
 
 const THREAD = '01a14044-00e0-7391-b24b-ca59c663338f';
@@ -43,11 +44,13 @@ function fixture(t) {
   const log = (target, sessionId = THREAD) => { const stat = fs.statSync(target); return { file: target, sessionId, size: stat.size, mtimeMs: stat.mtimeMs }; };
   let now = Date.now();
   const provider = (options) => createArtifactsProvider({ roots: [path.join(tmp, 'no-claude')], cacheFile: path.join(tmp, 'cache.json'), now: () => now, ...options });
-  // One collection finishes behind the answer it was asked by.
+  // A collection finishes behind the answer it was asked by, and dates itself just
+  // before it is kept. The next one starts only after that, so its date is the proof.
   const names = async (files) => {
-    now += 61_000;
-    await files.list();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    for (let pass = 0; pass < 2; pass += 1) {
+      now += 61_000;
+      await eventually(async () => (await files.list()).scannedAt === now, 'a collection');
+    }
     return (await files.list()).artifacts.map((artifact) => artifact.name).sort();
   };
   return { tmp, work, out, start, file, rollout, log, provider, names };

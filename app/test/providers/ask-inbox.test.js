@@ -10,6 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const proto = require('../../src/shared/ask-protocol.cjs');
 const { createAskInbox, normalizeQuestions } = require('../../src/main/providers/ask-inbox.js');
+const { until } = require('../support/until.js');
 
 function tmpDir() {
   return fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'hb-ask-inbox-'));
@@ -183,7 +184,7 @@ test('the periodic heartbeat never writes synchronously, and a stopped inbox lea
     const first = fs.statSync(proto.heartbeatPath(dir)).mtimeMs;
     const firstAt = proto.readJson(proto.heartbeatPath(dir)).at;
     proto.writeJsonAtomic = () => { syncBeats += 1; throw new Error('synchronous heartbeat write'); };
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until(() => syncBeats || proto.readJson(proto.heartbeatPath(dir))?.at > firstAt, 'a beat after the first');
     assert.equal(syncBeats, 0, 'no periodic beat used the synchronous writer');
     const later = proto.readJson(proto.heartbeatPath(dir));
     assert.ok(later && later.at > firstAt && fs.statSync(proto.heartbeatPath(dir)).mtimeMs >= first, 'the async beats kept the heartbeat fresh');
@@ -193,6 +194,7 @@ test('the periodic heartbeat never writes synchronously, and a stopped inbox lea
     inbox.stop();
   }
   await new Promise((resolve) => setTimeout(resolve, 150)); // let any beat in flight at stop() land
+  await until(() => !fs.readdirSync(dir).some((n) => n.endsWith('.tmp')) && !fs.existsSync(proto.heartbeatPath(dir)), 'the beat in flight is cleared away');
   assert.equal(fs.existsSync(proto.heartbeatPath(dir)), false, 'a beat landing after stop() is removed again');
   assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), [], 'no temporary files are left');
 });

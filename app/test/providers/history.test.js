@@ -8,6 +8,7 @@ const {
   createHistoryProvider,
   parseEmitTsv,
 } = require('../../src/main/providers/history.js');
+const { until } = require('../support/until.js');
 
 test('parseEmitTsv returns structured sessions, trims projects, reads first prompt and cwd', () => {
   const rows = parseEmitTsv([
@@ -116,14 +117,13 @@ test('a watch that dies or was never there is armed again, and everything is loo
   await wait(50);
   assert.equal(made.length, 0);
   present = true;
-  await wait(60);
+  await until(() => made.length && noted.length, 'the folder is watched and looked at');
   assert.equal(made.length, 1);
   assert.deepEqual(noted.at(-1), [null]);
   const before = noted.length;
   made[0].emit('error', new Error('overrun'));
-  await wait(60);
+  await until(() => made.length > 1 && noted.length > before, 'watched again, and everything looked at');
   assert.equal(made.length, 2);
-  assert.ok(noted.length > before);
   assert.ok(errors.includes('overrun'));
   provider.close();
   made[1].emit('error', new Error('after close'));

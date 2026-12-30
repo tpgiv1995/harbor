@@ -10,8 +10,7 @@ const { EventEmitter } = require('node:events');
 const { createTerminalBridge } = require('../../src/main/terminal-bridge.js');
 const { SessionStreamSupervisor } = require('../../src/main/session-daemon/streams.js');
 const { SessionSubscription, snapshotFromSessions } = require('../../src/main/session-daemon/client.js');
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { ownClock } = require('../support/until.js');
 
 function subscription() {
   const sub = new EventEmitter();
@@ -276,53 +275,58 @@ async function viewing(extra = {}) {
 }
 const daemonSays = (bridge, cols, rows, paneId = 'p1') => bridge.applyEvent({ event: 'pane.resized', data: { pane_id: paneId, cols, rows } });
 
-test('an open >_ view takes its size back when another client resizes its pane, and repaints', async () => {
+test('an open >_ view takes its size back when another client resizes its pane, and repaints', async (t) => {
+  const pass = ownClock(t);
   const { bridge, resizes, resets } = await viewing();
   daemonSays(bridge, 120, 60);
-  await sleep(100);
+  await pass(100);
   assert.deepEqual(resizes, [{ paneId: 'p1', cols: 154, rows: 35 }], 'the view\'s own size goes back to the pty');
   assert.deepEqual(resets, ['p1'], 'and the view is cleared and refilled at that size');
   daemonSays(bridge, 154, 35);
-  await sleep(100);
+  await pass(100);
   assert.equal(resizes.length, 1, 'once the daemon agrees, nothing more happens');
   bridge.close();
 });
 
-test('a size that agrees with the view again within the confirm delay is left alone (the bridge\'s own resize landing)', async () => {
+test('a size that agrees with the view again within the confirm delay is left alone (the bridge\'s own resize landing)', async (t) => {
+  const pass = ownClock(t);
   const { bridge, resizes, resets } = await viewing({ healConfirmMs: 80 });
   daemonSays(bridge, 150, 34);
   daemonSays(bridge, 154, 35);
-  await sleep(200);
+  await pass(200);
   assert.deepEqual(resizes, []);
   assert.deepEqual(resets, []);
   bridge.close();
 });
 
-test('two viewers cannot flap a pane: one heal per gap', async () => {
+test('two viewers cannot flap a pane: one heal per gap', async (t) => {
+  const pass = ownClock(t);
   const { bridge, resizes } = await viewing();
   daemonSays(bridge, 120, 60);
-  await sleep(100);
+  await pass(100);
+  assert.equal(resizes.length, 1, 'the first foreign size is repaired');
   daemonSays(bridge, 154, 35);
   daemonSays(bridge, 70, 40);
-  await sleep(100);
+  await pass(200);
   assert.equal(resizes.length, 1, 'a second foreign size inside the gap waits');
   // Astra review 2026-11-06, finding 6: the daemon reports a size only when it
   // changes, so a wrong size that stays put must be repaired once the gap ends.
-  await sleep(400);
+  await pass(40);
   assert.equal(resizes.length, 2, 'and is repaired when the gap is over');
   assert.deepEqual(resizes[1], { paneId: 'p1', cols: 154, rows: 35 });
   bridge.close();
 });
 
-test('a pane with no open >_ view is never resized by the heal, and the phone server does not heal', async () => {
+test('a pane with no open >_ view is never resized by the heal, and the phone server does not heal', async (t) => {
+  const pass = ownClock(t);
   const quiet = await viewing();
   daemonSays(quiet.bridge, 120, 60, 'p2');
-  await sleep(100);
+  await pass(100);
   assert.deepEqual(quiet.resizes, []);
   quiet.bridge.close();
   const phone = await viewing({ healForeignResize: false });
   daemonSays(phone.bridge, 120, 60);
-  await sleep(100);
+  await pass(100);
   assert.deepEqual(phone.resizes, []);
   phone.bridge.close();
 });

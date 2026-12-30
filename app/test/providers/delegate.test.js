@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const { realTmpDir } = require('../support/real-tmpdir.js');
+const { until } = require('../support/until.js');
 const path = require('node:path');
 
 const {
@@ -493,7 +494,7 @@ test('watchQueue polling floor repaints after a queue rewrite when the native ev
   live.batches.find((batch) => batch.id === 'batch-8').status = 'done';
   await fs.promises.writeFile(queueFile, JSON.stringify(live));
 
-  await waitFor(() => summaries.some((summary) => summary.done === initialDone + 1), 300);
+  await until(() => summaries.some((summary) => summary.done === initialDone + 1), 'the poll saw the rewrite');
 });
 
 test('watchQueue repaints a genuinely live real-fixture queue through the filesystem watcher', async (t) => {
@@ -521,7 +522,7 @@ test('watchQueue repaints a genuinely live real-fixture queue through the filesy
 
   // A watcher event can land while the file is half-written; that read yields
   // no summary (null), which is a miss to wait past, not a failure.
-  await waitFor(() => summaries.some((summary) => summary?.done === initialDone + 1), 1000);
+  await waitFor(() => summaries.some((summary) => summary?.done === initialDone + 1), 4000); // under the 5 s poll: only the watcher can pass this
 });
 
 test('getEvents reads the optional sidecar and watchQueue observes it when queue id is known', async () => {

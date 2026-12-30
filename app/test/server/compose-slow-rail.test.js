@@ -14,6 +14,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { composeServer } = require('../../src/server/compose.js');
 const { realTmpDir } = require('../support/real-tmpdir.js');
+const { until } = require('../support/until.js');
 
 async function slowServer(t, extra = {}) {
   const dir = await fs.mkdtemp(path.join(realTmpDir(), 'harbor-slow-rail-'));
@@ -87,14 +88,15 @@ test('a wait is bounded and says why, and what was refused never runs later', as
 
 test('a conversation asked for by a phone that left before the list was ready is not opened', async (t) => {
   const { WebSocket } = require('ws');
-  const { composed, opened, release } = await slowServer(t);
+  const said = [];
+  const logger = { info: (line) => said.push(line), warn() {}, error() {}, log() {} };
+  const { composed, opened, release } = await slowServer(t, { logger });
   const { port } = await composed.listen({ host: '127.0.0.1', port: 0 });
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${composed.token}`);
   await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
   ws.send(JSON.stringify({ id: 1, method: 'transcript:open', payload: { sessionId: 'left' } }));
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  ws.close();
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  ws.close(); // arrives after the call, in the order they were sent
+  await until(() => said.some((line) => /client \S+ closed/.test(line)), 'the server saw the phone leave');
   release();
   await composed.railReady;
   await new Promise((resolve) => setTimeout(resolve, 50));

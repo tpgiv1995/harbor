@@ -1469,13 +1469,19 @@ test('a large live append yields while parsing so the main loop keeps ticking', 
   });
   await provider.open('large-live');
 
+  // A gap counts only as far as this thread was working in it: a parser that
+  // does not yield burns processor time, a hosted machine that pauses does not.
+  const worked = () => { const used = (process.threadCpuUsage || process.cpuUsage).call(process); return (used.user + used.system) / 1000; };
   let lastTick = Date.now();
+  let lastWorked = worked();
   let maxGapMs = 0;
   let ticks = 0;
   const timer = setInterval(() => {
     const now = Date.now();
-    maxGapMs = Math.max(maxGapMs, now - lastTick);
+    const nowWorked = worked();
+    maxGapMs = Math.max(maxGapMs, Math.min(now - lastTick, nowWorked - lastWorked));
     lastTick = now;
+    lastWorked = nowWorked;
     ticks += 1;
   }, 10);
   const markerSeen = new Promise((resolve) => {
