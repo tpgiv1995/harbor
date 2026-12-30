@@ -16,7 +16,7 @@ have one, and keep throwaway folders out of the session list.
 - `bin/harbor-icon` is the same maker on the command line.
 - `isScratchProject` and `isOrchestrationCwd` in `app/src/shared/sidebar-model.*` know scratch folders and run folders.
 - `app/src/main/providers/provider-history.js` reads a Cursor project's real folder, and marks one that is deleted.
-- `forSmallSizes` (`icon-mark.js`) makes the drawing larger for the list; the tile there went from 22 to 24 px.
+- `forSmallSizes` (`icon-mark.js`) makes the drawing larger for the list; the tile there stays 22 px (24 and 28 were too big).
 
 ## The icons that were there already
 

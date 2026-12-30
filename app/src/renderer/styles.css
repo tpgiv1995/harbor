@@ -1141,15 +1141,15 @@ button { font-family: inherit; }
   width: 8px;
   height: 8px;
   flex: 0 0 8px;
-  margin: 0 8px;
+  margin: 0 7px;
   border-radius: 2px;
 }
 
 /* The real per-project app icon, in place of the colored dot (project-icons.js). */
 .pg-icon {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   object-fit: contain;
   border-radius: 5px;
 }
