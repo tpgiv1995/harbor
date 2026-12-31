@@ -2,7 +2,7 @@
 
 // reopen: a lane sealed for review goes back to work for a revision before it is released,
 // in the same slot, under a renewed token and generation (launcher adapters, 2026-11-01).
-const { test, assert, fs, path, spawnSync, fixture, throwsCode, run, commit } = require('./support.cjs');
+const { test, assert, fs, path, fixture, throwsCode, run, commit } = require('./support.cjs');
 
 function sealed(f, text = 'first\n') {
   const lane = f.lease();
@@ -55,8 +55,8 @@ test('reopen refuses a slot changed after its checkpoint and leaves the lane sea
 test('reopen requires a live owner', t => {
   const f = fixture(t);
   const { sealed: review } = sealed(f);
-  const exited = spawnSync(process.execPath, ['-e', ''], { windowsHide: true });
-  throwsCode(() => f.pool.reopen({ ...review, ownerPid: exited.pid }), 'OWNER_GONE');
+  // A number no process can have: Windows gives the number of one that has just ended to the next within moments.
+  throwsCode(() => f.pool.reopen({ ...review, ownerPid: 2147483647 }), 'OWNER_GONE');
   assert.equal(f.pool.status().lanes.first.state, 'awaiting-review');
 });
 
