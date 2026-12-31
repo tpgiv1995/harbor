@@ -47,7 +47,13 @@ function run(command, list, options = {}) {
 }
 const git = (...list) => run('git', list);
 const ghEnv = () => ({ ...process.env, GH_TOKEN: fs.readFileSync(path.join(os.homedir(), '.config', 'secrets', 'github.pat'), 'utf8').trim() });
-const gh = (list, options = {}) => run('gh', list, { env: ghEnv(), ...options });
+// One request in the half hour that GitHub does not answer must not end the release (2026-12-31).
+function gh(list, options = {}) {
+  const got = notes.answered(() => run('gh', list, { env: ghEnv(), ...options, may: true }), { again: () => say('GitHub did not answer; asking again') });
+  if (options.may) return got;
+  if (got.status !== 0) stop(`gh ${list.slice(0, 4).join(' ')} ended with ${got.status}\n${(got.stderr || got.stdout || '').slice(-1500)}`);
+  return (got.stdout || '').trim();
+}
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const at = (ref, file) => { const got = run('git', ['show', `${ref}:${file}`], { may: true }); return got.status === 0 ? got.stdout : ''; };
 const versionAt = (ref) => { try { return JSON.parse(at(ref, 'app/package.json')).version; } catch { return null; } };

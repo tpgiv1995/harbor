@@ -84,4 +84,16 @@ The full list is in [CHANGELOG.md](https://github.com/${repo}/blob/v${version}/C
 `;
 }
 
-module.exports = { downloadPage, files, giveVersion, nextVersion, section, waiting, whatsNew };
+// Asks again when GitHub gave no answer at all; an answer, a refusal too, is taken as it is.
+const NO_ANSWER_RE = /timeout|timed out|connection (?:was |attempt )?(?:reset|refused|failed|aborted)|no such host|unexpected EOF|error connecting to|HTTP 5\d\d/i;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function answered(ask, { tries = 6, ms = 10_000, sleep = pause, again = () => {} } = {}) {
+  for (let n = 1; ; n += 1) {
+    const got = ask();
+    if (got.status === 0 || n >= tries || !NO_ANSWER_RE.test(got.stderr || '')) return got;
+    again();
+    sleep(ms);
+  }
+}
+
+module.exports = { answered, downloadPage, files, giveVersion, nextVersion, section, waiting, whatsNew };
