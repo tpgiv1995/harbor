@@ -89,7 +89,11 @@ test('the Reading theme stylesheet is inert unless its root attribute is set', (
   }
 });
 
-test('new Gemini sessions keep full access unless auto is opted into, and a named mode wins', () => {
+test('new Gemini sessions keep full access unless auto is opted into, and a named mode wins', (t) => {
+  // Any file that is there stands in for Gemini's CLI: a machine without it runs this too.
+  const own = process.env.HARBOR_AGY_BIN;
+  process.env.HARBOR_AGY_BIN = process.execPath;
+  t.after(() => { if (own === undefined) delete process.env.HARBOR_AGY_BIN; else process.env.HARBOR_AGY_BIN = own; });
   assert.equal(geminiDefaultPermission(), 'full');
   assert.equal(geminiDefaultPermission(ON), 'auto');
   const flags = (args, preferences) => parseAi(['--provider', 'gemini', ...args], { preferences }).argv.slice(1).filter((arg, at, all) => arg !== '--settings' && all[at - 1] !== '--settings');
