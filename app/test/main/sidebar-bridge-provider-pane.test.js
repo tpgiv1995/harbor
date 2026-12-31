@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createSidebarBridge } = require('../../src/main/sidebar-bridge.js');
+const { createNotifier } = require('../../src/main/notify.js');
 
 function fakeHistory() {
   const history = new EventEmitter();
@@ -102,4 +103,42 @@ test('a status change of a session outside Harbor reaches its row, and a session
   bridge.outsideChanged(['after-clear']);
   assert.equal(outside()['after-clear'].status, 'working', 'the same entry of a process no pane runs');
   bridge.close();
+});
+
+test('a Gemini window with a request up waits for you, by the record this launch wrote', async () => {
+  const waits = new Map();
+  const at = Date.parse('2026-10-15T13:00:00.000Z');
+  const client = () => ({
+    bootstrap: async () => {
+      const boot = await fakeClient().bootstrap();
+      boot.snapshot.panes.push({ pane_id: 'g1', workspace_id: 'w1', agent: 'gemini', created_at: new Date(at).toISOString() });
+      return boot;
+    },
+  });
+  const history = fakeHistory();
+  history.listSessions = async () => [{ id: 'gem-1', title: 'A', project: 'proj', lastActive: '2026-10-15T13:00:00.000Z', provider: 'gemini' }];
+  const bridge = createSidebarBridge({
+    history, providerHistory: null, providerSessionLinker: fakeLinker({ g1: 'gem-1' }), createControlClient: client, historyRetryMs: [10_000],
+    geminiWaits: { get: (id) => waits.get(id) || null },
+  });
+  bridge.emitter.on('error', () => {});
+  await bridge.start();
+  const row = () => bridge.getState().model.projects.flatMap((project) => project.sessions).find((session) => session.id === 'gem-1');
+  const status = () => bridge.paneStatuses(['gem-1']).map((data) => [data.pane_id, data.agent_status, data.waiting_for]);
+  waits.set('gem-1', { waits: true, atMs: at + 5000 });
+  bridge.outsideChanged(['gem-1']);
+  assert.equal(row().waits, true);
+  assert.deepEqual(status(), [['g1', 'working', null], ['g1', 'blocked', 'permission prompt']]);
+  // Nothing else tells the notifier about this pane, so its very first request must be enough for a toast and the badge.
+  const badges = [];
+  const notifier = createNotifier({ notify() {}, setBadgeCount: (count) => badges.push(count), isWindowFocused: () => false });
+  for (const data of bridge.paneStatuses(['gem-1'])) notifier.onAgentStatusChanged({ data });
+  assert.deepEqual(badges, [1]);
+  waits.set('gem-1', { waits: false, atMs: at + 6000 });
+  bridge.outsideChanged(['gem-1']);
+  assert.equal(row().waits, false);
+  assert.deepEqual(status(), [['g1', 'working', null]]);
+  waits.set('gem-1', { waits: true, atMs: at - 5000 });
+  assert.deepEqual(status(), [['g1', 'working', null]], 'left over from an earlier launch');
+  await bridge.close();
 });

@@ -714,7 +714,7 @@ test('saving a preference merges onto the saved ones and touches nothing else', 
   });
   const result = await ipc.invoke('setup:save-preferences', { preferences: { theme: 'reading', promptSuggestions: 'yes', nonsense: true } });
   assert.equal(result.ok, true);
-  assert.deepEqual(result.preferences, { claudeAutoMode: true, codexAutoMode: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'reading', firstCommand: '', usageDebugLog: false });
+  assert.deepEqual(result.preferences, { claudeAutoMode: true, codexAutoMode: false, geminiAutoMode: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'reading', firstCommand: '', usageDebugLog: false });
   // Only the keys that were clicked are written, so a key edited in the file by hand survives.
   assert.deepEqual(patched, [{ preferences: { promptSuggestions: false, theme: 'reading' } }]);
   registerSetupIpc({ ipcMain: ipc, getConfig: () => config, saveConfig: async () => {}, patchConfig: async () => { throw new Error('disk full'); } });

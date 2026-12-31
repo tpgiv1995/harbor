@@ -101,3 +101,12 @@ test('a Gemini profile that names its own root is where the new conversation is 
   });
   assert.equal(transcriptCalls[0].home, 'C:\\profiles\\second');
 });
+
+test('a permission mode and more folders go along, on a launch and for a closed session', () => {
+  assert.deepEqual(buildNewArgv({ account: 'gem', profiles: PROFILES, provider: 'gemini', permission: 'ask', search: true, addDirs: [ROOT_A, 'relative'], prompt: 'hi' }),
+    ['--home', ROOT_A, '--provider', 'gemini', '--permission', 'ask', '--add-dir', ROOT_A, 'hi'], 'web search is Codex\'s');
+  assert.throws(() => buildNewArgv({ provider: 'gemini', permission: 'read-only' }), /unknown Gemini permission mode/);
+  assert.deepEqual(buildProviderResumeArgv({ provider: 'gemini', id: CONV, overrides: { model: 'gemini-4-neon', effort: 'high', permission: 'plan' } }),
+    ['--provider', 'gemini', '--resume-id', CONV, '--model', 'gemini-4-neon', '--effort', 'high', '--permission', 'plan']);
+  assert.deepEqual(buildNewArgv({ provider: 'cursor', permission: 'ask' }), ['--provider', 'cursor']);
+});

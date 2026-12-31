@@ -27,6 +27,9 @@ test('a Gemini session is resumed by agy, which does not update itself on the wa
   assert.equal(command(profiles[2], 'gemini'), `AGY_CLI_DISABLE_AUTO_UPDATE=true SSH_CONNECTION=1 agy --gemini_dir='/home/u/gem root/.gemini' --dangerously-skip-permissions --conversation ${ID}`);
   assert.equal(command(profiles[3], 'gemini'), command(undefined, 'gemini'), 'the user\'s own folder needs nothing named');
   assert.equal(command(undefined, 'gemini'), `AGY_CLI_DISABLE_AUTO_UPDATE=true agy --dangerously-skip-permissions --conversation ${ID}`);
+  // A session that asks is never handed a command with full access.
+  assert.equal(resumeCommandForProfile(undefined, profiles, ID, undefined, ['--mode', 'plan', '--settings', 'C:\\cache dir\\s.json'], 'gemini'),
+    `AGY_CLI_DISABLE_AUTO_UPDATE=true agy --mode plan --settings 'C:\\cache dir\\s.json' --conversation ${ID}`);
 });
 
 test('a Claude session copies what it always did', () => {

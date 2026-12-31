@@ -4,7 +4,7 @@
 // config without this block, or with any value that is not exactly the opt-in,
 // behaves the way Harbor always has: Claude launches and resumes with
 // --dangerously-skip-permissions, Codex with
-// --dangerously-bypass-approvals-and-sandbox, prompt suggestions follow the
+// --dangerously-bypass-approvals-and-sandbox, Gemini with full access, prompt suggestions follow the
 // CLI's own server flag, no notifications, the Slate palette, and no usage debug log.
 //
 // One module for bin/ (argv, child env), main (the usage log) and the renderer
@@ -12,12 +12,14 @@
 // so the flag sets and the defaults cannot drift between them.
 
 const { DEFAULT_CODEX_PERMISSION } = require('./codex-permission.cjs');
+const { DEFAULT_GEMINI_PERMISSION } = require('./gemini-permission.cjs');
 
 const THEMES = Object.freeze(['default', 'reading']);
 
 const PREFERENCE_DEFAULTS = Object.freeze({
   claudeAutoMode: false,
   codexAutoMode: false,
+  geminiAutoMode: false,
   resumeKeepsMode: false,
   turnCards: false,
   promptSuggestions: false,
@@ -34,6 +36,7 @@ function normalizePreferences(raw) {
   return {
     claudeAutoMode: p.claudeAutoMode === true,
     codexAutoMode: p.codexAutoMode === true,
+    geminiAutoMode: p.geminiAutoMode === true,
     resumeKeepsMode: p.resumeKeepsMode === true,
     turnCards: p.turnCards === true,
     promptSuggestions: p.promptSuggestions === true,
@@ -64,10 +67,16 @@ function codexDefaultPermission(preferences) {
   return normalizePreferences(preferences).codexAutoMode ? 'auto' : DEFAULT_CODEX_PERMISSION;
 }
 
+// The same for Gemini (gemini-permission.cjs).
+function geminiDefaultPermission(preferences) {
+  return normalizePreferences(preferences).geminiAutoMode ? 'auto' : DEFAULT_GEMINI_PERMISSION;
+}
+
 module.exports = {
   THEMES,
   PREFERENCE_DEFAULTS,
   normalizePreferences,
   claudePermissionArgs,
   codexDefaultPermission,
+  geminiDefaultPermission,
 };

@@ -78,10 +78,26 @@ test('a window codex has not named yet, with no pane, still launches', () => {
 });
 
 test('a program that does not know the codex choices is never offered them, nor told a new one was made', () => {
-  const { codexChoices } = require('../../src/renderer/session-config-mode.cjs');
-  assert.deepEqual(codexChoices({ providers: { codex: { models: [] } } }), { offered: false, modes: [] }, 'Harbor was updated and not restarted yet');
-  assert.equal(codexChoices(null).offered, true, 'not asked yet: nothing can be started before the answer');
-  assert.deepEqual(codexChoices({ providers: { codex: { permissions: [{ id: 'ask' }] } } }), { offered: true, modes: [{ id: 'ask' }] });
+  const { permissionChoices } = require('../../src/renderer/session-config-mode.cjs');
+  assert.deepEqual(permissionChoices({ providers: { codex: { models: [] } } }, 'codex'), { offered: false, modes: [] }, 'Harbor was updated and not restarted yet');
+  assert.equal(permissionChoices(null, 'codex').offered, true, 'not asked yet: nothing can be started before the answer');
+  assert.deepEqual(permissionChoices({ providers: { codex: { permissions: [{ id: 'ask' }] } } }, 'codex'), { offered: true, modes: [{ id: 'ask' }] });
+});
+
+test('a gemini launch offers its five modes with full access lit, and a closed session can be reopened in another', () => {
+  const own = ['Auto', 'Accept edits', 'Ask', 'Plan', 'Full access'];
+  const start = render({ provider: 'gemini', folder: '/tmp/fixture' });
+  for (const label of own) assert.match(start, new RegExp(`role="radio"[^>]*>${label}<`));
+  assert.deepEqual(own.filter((label) => lit(start, label)), ['Full access']);
+  assert.doesNotMatch(start, /Live web search|Add a folder it can change|Read-only/);
+  const closed = { ...session, provider: 'gemini' };
+  const again = render({ session: closed, header: { model: { id: 'gemini-4-neon' } }, pane: null, drivable: false, folder: '/tmp/fixture' });
+  assert.deepEqual(own.filter((label) => lit(again, label)), []);
+  assert.match(again, /Keeps the mode it last ran in unless you pick one/);
+  assert.match(again, /This session is closed\. Apply reopens it with your changes/);
+  assert.doesNotMatch(again, /Folders it was given/, 'said of Codex, not known of Gemini');
+  const open = render({ session: closed, header: { model: { id: 'gemini-4-neon' } }, pane: { paneId: 'p1' }, drivable: true, folder: '/tmp/fixture' });
+  assert.match(open, /starts a NEW session/, 'agy keeps the mode and model it started with');
 });
 
 test('a closed codex session says that folders it was given stay writable', () => {

@@ -588,7 +588,7 @@ function App() {
   const resolvePane = useCallback((session) => {
     if (session?.paneId) return { paneId: session.paneId, workspaceId: session.workspaceId };
     const link = links[session?.id];
-    return link ? { paneId: link.paneId, workspaceId: link.workspaceId } : null;
+    return link?.paneId ? { paneId: link.paneId, workspaceId: link.workspaceId } : null;
   }, [links]);
 
   // "Live outside Harbor": the transcript is hot but no daemon pane exists;
@@ -596,8 +596,8 @@ function App() {
   // working flag) lives in shared/session-liveness so it is unit-tested.
   const isExternalLive = useCallback((session) => {
     if (resolvePane(session)) return false;
-    return externalLiveFromHeader(transcripts.get(session.id)?.header, Date.now());
-  }, [resolvePane, transcripts]);
+    return externalLiveFromHeader(transcripts.get(session.id)?.header, Date.now(), links[session?.id]?.endedAt);
+  }, [resolvePane, transcripts, links]);
 
   // ---- stage state ----
   const persist = (next) => {
@@ -1536,8 +1536,8 @@ function App() {
       if (!adopted) return false;
     }
     let ok = true;
-    if (session.provider === 'codex' && !resolvePane(session)) {
-      // Closed: codex takes the changes on the resume itself. A refusal throws,
+    if (['codex', 'gemini'].includes(session.provider) && !resolvePane(session)) {
+      // Closed: codex or agy takes the changes on the resume itself. A refusal throws,
       // and the popover shows it.
       await window.harbor.session.resume({ id: session.id, detectedHome: session.home, overrides: { model, effort, permission } });
     } else if (session.provider === 'codex') {

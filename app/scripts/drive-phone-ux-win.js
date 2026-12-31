@@ -57,6 +57,9 @@ const SAFE = { top: 47, bottom: 34 };
 const ACCESS = 'CVP: Defense Access';
 const LIVE_ID = '11111111-1111-4111-8111-111111111111';
 const ASK_ID = '22222222-2222-4222-8222-222222222222';
+// What a pane's screen asks instead of the usual, and what the page answered to it.
+const screenAsks = new Map();
+const answered = [];
 const IDLE_ID = '33333333-3333-4333-8333-333333333333';
 const TALL_ID = '55555555-5555-4555-8555-555555555555';
 const FALLBACK_ID = '66666666-6666-4666-8666-666666666666';
@@ -287,8 +290,8 @@ async function makeFixture(root) {
     terminalBridge: { emitter: new EventEmitter(), async start() {}, close() {}, async sendInput() { return { ok: true }; } },
     sessionSend: {
       emitter: new EventEmitter(), getQueueState: () => ({ count: 0, items: [] }), cancelQueued: () => ({ ok: true }),
-      async getMenu({ pane } = {}) { return { 'pane-ask': askMenu, 'pane-tall': tallMenu, 'pane-fallback': fallbackMenu }[pane?.paneId] || null; },
-      async answerMenu() { return { ok: true }; },
+      async getMenu({ pane } = {}) { return screenAsks.get(pane?.paneId) || { 'pane-ask': askMenu, 'pane-tall': tallMenu, 'pane-fallback': fallbackMenu }[pane?.paneId] || null; },
+      async answerMenu({ pane, action } = {}) { if (screenAsks.delete(pane?.paneId)) answered.push(action); return { ok: true }; },
       async getWorkMeter() { return null; },
       async readPermissionMode() { return { mode: 'default' }; },
       // Slow on purpose, so a draft can be typed while a send is in flight.
@@ -677,6 +680,39 @@ const STATES = {
         }
       } finally { await done(); }
       await expect(page.locator(card)).toBeHidden({ timeout: 10000 });
+    }
+  },
+  // Gemini's own permission requests, read off its screen (main/gemini-screen.js): the change with its colours, every choice
+  // inside the card, words for "do this instead", and an answer that names the request.
+  async geminiRequests(page) {
+    const { parseGeminiMenu } = require('../src/main/gemini-screen.js');
+    const read = async (name) => parseGeminiMenu(await fs.readFile(path.join(APP_ROOT, `test/fixtures/gemini-permission/agy-1.6.4-${name}-120.txt`), 'utf8'));
+    await openChat(page, 'Kill and resume queued Claude sessions');
+    const card = page.locator('.phone-hook-prompt .prompt-form');
+    for (const [name, choices, words] of [['run-command', 4, /Bash needs permission/], ['edit-file', 2, /Edit needs permission/], ['connected-tool', 6, /toy\/paint_boat/], ['child-command-long', 2, /painter agent asks/]]) {
+      const menu = await read(name);
+      screenAsks.set('pane-ask', menu);
+      await expect(card).toContainText(words, { timeout: 10000 });
+      await page.waitForTimeout(300);
+      await shot(page, `22-gemini-${name}`);
+      const box = await card.boundingBox(), found = card.locator('.prompt-option');
+      assert.equal(await found.count(), choices, name);
+      for (let i = 0; i < choices; i += 1) {
+        await found.nth(i).scrollIntoViewIfNeeded();
+        const at = await found.nth(i).boundingBox();
+        assert.ok(at.x >= box.x && at.x + at.width <= box.x + box.width + 0.5, `${name}: choice ${i + 1} is inside the card`);
+      }
+      if (name === 'edit-file') {
+        await card.getByRole('button', { name: 'Amend' }).click();
+        await card.getByPlaceholder('Tell Gemini what to do differently').fill('Keep the first line');
+        await shot(page, '22-gemini-instead');
+        await card.getByRole('button', { name: 'Send feedback' }).click();
+      } else await found.first().click();
+      await expect(card).toBeHidden({ timeout: 10000 });
+      const { expect: sign, gemini, ...rest } = answered.at(-1);
+      assert.equal(sign, menu.gemini.sign, `${name}: the answer names the request`);
+      assert.equal(gemini, true);
+      assert.deepEqual(rest, name === 'edit-file' ? { type: 'notes', index: 2, text: 'Keep the first line' } : { type: 'select', index: 1 });
     }
   },
   // The review's other P0: a question card plus the keyboard pushed the

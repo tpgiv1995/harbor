@@ -58,7 +58,8 @@ test('the composer asks for its own program\'s slash commands, never Claude\'s b
   await composer.settle({ sessionId: 'pane:p1', paneId: 'p1', provider: 'gemini', home: 'g1' });
   const asked = rpc.calls.find((call) => call.method === 'capabilities:get');
   assert.deepEqual({ provider: asked.payload.provider, profileId: asked.payload.profileId }, { provider: 'gemini', profileId: 'g1' });
-  assert.equal(rpc.calls.some((call) => call.method === 'capabilities:permission-mode'), false, 'Gemini has no mode Harbor can read');
+  const mode = rpc.calls.find((call) => call.method === 'capabilities:permission-mode');
+  assert.deepEqual(mode.payload, { paneId: 'p1', sessionId: 'pane:p1' }, 'the session names the record its mode is in');
 });
 
 const options = {
@@ -72,7 +73,7 @@ const options = {
 };
 
 async function sheet(t, provider) {
-  const rpc = client({ 'new-session:options': options, 'capabilities:permission-mode': { mode: 'default' } });
+  const rpc = client({ 'new-session:options': options, 'capabilities:permission-mode': { mode: provider === 'gemini' ? 'Accept edits' : 'default' } });
   const view = component(webFile('capability/CapabilitySheet.jsx'), 'CapabilitySheet');
   t.after(view.unmount);
   const tree = await view.settle({ open: true, client: rpc, session: session(provider), header: null, onClose() {} });
@@ -87,7 +88,8 @@ test('a Gemini or Cursor sheet offers no model, effort or permission control it 
     assert.match(text(tree), new RegExp(`Start a new ${label} session`));
     assert.equal(permission.props.disabled, true, `${provider} permission mode`);
     assert.doesNotMatch(text(permission), /Tap to cycle|Default/);
-    assert.equal(rpc.calls.some((call) => call.method === 'capabilities:permission-mode'), false);
+    if (provider === 'gemini') assert.match(text(permission), /Accept edits.*Set when it starts/);
+    else assert.equal(rpc.calls.some((call) => call.method === 'capabilities:permission-mode'), false);
   }
 });
 

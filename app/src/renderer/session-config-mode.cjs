@@ -25,27 +25,31 @@ const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 // A CODEX session is typed into while it is open (/model takes a model and an
 // effort), and one with no pane is REOPENED with the changes: `codex resume` takes
 // a model, an effort and a permission mode. Only an id codex itself gave can be
-// resumed, so a provisional window with no pane still launches.
+// resumed, so a provisional window with no pane still launches. A closed GEMINI
+// session is reopened the same way; an open one is not typed into (agy writes a
+// /model into the account's own settings).
 //
 // Kept out of the component and pure so the rule has a test rather than a
 // screenshot.
 
-// The permission modes this Harbor can launch codex in. A renderer can be newer than the
+// The permission modes this Harbor can launch codex or gemini in. A renderer can be newer than the
 // main process under it (a reload after an update, before the restart): that process drops
 // the choices, and a session picked read-only would open with full access (2026-12-25). Its
 // answer names no modes, so nothing is offered. No answer yet keeps the list on screen;
 // nothing starts before it comes.
-function codexChoices(options, known = []) {
-  const codex = options?.providers?.codex;
-  if (codex && !Array.isArray(codex.permissions)) return { offered: false, modes: [] };
-  return { offered: true, modes: codex?.permissions || known };
+function permissionChoices(options, provider, known = []) {
+  const own = options?.providers?.[provider];
+  if (own && !Array.isArray(own.permissions)) return { offered: false, modes: [] };
+  return { offered: true, modes: own?.permissions || known };
 }
 
 function isReconfigure({ provider, runningProvider, sessionId, paneId, drivable = true } = {}) {
   if (!sessionId) return false;
   // A provider change is a different tool: that IS a new session.
   if (provider !== runningProvider) return false;
-  if (provider === 'codex') return paneId ? drivable : !/^(pane|live):/.test(String(sessionId));
+  const resumable = !/^(pane|live):/.test(String(sessionId));
+  if (provider === 'codex') return paneId ? drivable : resumable;
+  if (provider === 'gemini') return !paneId && resumable;
   if (provider !== 'claude') return false;
   return !String(sessionId).startsWith('pane:') || Boolean(paneId);
 }
@@ -80,7 +84,7 @@ function currentEffort(header, launched) {
 function pendingSwitch({ provider, header, launchedModel, launchedEffort, model, effort, effortPicked = true } = {}) {
   const baseModel = currentModel(header, launchedModel);
   const baseEffort = currentEffort(header, launchedEffort);
-  const codex = provider === 'codex';
+  const codex = provider === 'codex' || provider === 'gemini';
   const changedModel = model && model !== baseModel && !(codex && model === 'default') ? model : null;
   // /model NAME resets reasoning to that model's default unless it is part
   // of the same command, even if the previous thread had the chosen effort.
@@ -90,4 +94,4 @@ function pendingSwitch({ provider, header, launchedModel, launchedEffort, model,
 }
 
 module.exports = {
-  codexChoices, isReconfigure, currentModel, currentEffort, pendingSwitch };
+  permissionChoices, isReconfigure, currentModel, currentEffort, pendingSwitch };

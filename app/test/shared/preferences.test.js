@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {
   PREFERENCE_DEFAULTS, normalizePreferences, claudePermissionArgs,
-  codexDefaultPermission,
+  codexDefaultPermission, geminiDefaultPermission,
 } = require('../../src/shared/preferences.cjs');
 const { SCHEMA } = require('../../src/main/config/schema.js');
 
@@ -21,7 +21,7 @@ const {
   parseAi, resumeArgv, withCodexPaneControls, withPreferredPromptSuggestions, sessiondChildEnv,
 } = require('../../../bin/harbor-bin.cjs');
 
-const ON = { claudeAutoMode: true, codexAutoMode: true, resumeKeepsMode: true, turnCards: true, promptSuggestions: true, notifications: true, hideContents: 'all', contentProtection: true, theme: 'reading', firstCommand: 'catch-up', usageDebugLog: true };
+const ON = { claudeAutoMode: true, codexAutoMode: true, geminiAutoMode: true, resumeKeepsMode: true, turnCards: true, promptSuggestions: true, notifications: true, hideContents: 'all', contentProtection: true, theme: 'reading', firstCommand: 'catch-up', usageDebugLog: true };
 
 test('every preference is off by default, and only the exact opt-in turns one on', () => {
   for (const raw of [undefined, null, {}, [], 'yes', { claudeAutoMode: 'true', codexAutoMode: 1, promptSuggestions: 'on', theme: 'neon', usageDebugLog: {} }]) {
@@ -87,4 +87,13 @@ test('the Reading theme stylesheet is inert unless its root attribute is set', (
   for (const selector of selectors) {
     assert.ok(selector.startsWith(':root[data-harbor-theme="reading"]'), selector);
   }
+});
+
+test('new Gemini sessions keep full access unless auto is opted into, and a named mode wins', () => {
+  assert.equal(geminiDefaultPermission(), 'full');
+  assert.equal(geminiDefaultPermission(ON), 'auto');
+  const flags = (args, preferences) => parseAi(['--provider', 'gemini', ...args], { preferences }).argv.slice(1).filter((arg, at, all) => arg !== '--settings' && all[at - 1] !== '--settings');
+  assert.deepEqual(flags([]), ['--dangerously-skip-permissions']);
+  assert.deepEqual(flags([], ON), ['--mode', 'auto']);
+  assert.deepEqual(flags(['--permission', 'full'], ON), ['--dangerously-skip-permissions']);
 });

@@ -885,7 +885,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
       const preferences = appPreferences();
       // A mode that cannot be read stops the copy: the command would open a
       // session left in plan with everything allowed.
-      const modeArgs = provider === 'claude' && preferences?.resumeKeepsMode ? await window.harbor.session.resumeMode(session.id) : null;
+      const modeArgs = provider === 'gemini' || (provider === 'claude' && preferences?.resumeKeepsMode) ? await window.harbor.session.resumeMode(session.id) : null;
       const command = resumeCommandForProfile(profile, profiles, session.id, preferences, modeArgs, provider);
       await navigator.clipboard.writeText(command);
       setCopiedSessionId(session.id);

@@ -86,7 +86,7 @@ test('--permission composes the flag set codex accepts for each mode, full acces
     );
   }
   assert.match(refusal(['--permission', 'yolo'], home).stderr, /unknown --permission yolo/);
-  assert.throws(() => execFileSync(process.execPath, [AI, '--permission', 'full'], { env: env(home), stdio: 'pipe', windowsHide: true }), /codex only/);
+  assert.throws(() => execFileSync(process.execPath, [AI, '--permission', 'full'], { env: env(home), stdio: 'pipe', windowsHide: true }), /codex (?:and gemini )?only/);
 });
 
 test('a resume comes back in the mode the session last ran in, and names no model or effort', () => {
@@ -149,7 +149,7 @@ test('web search and extra folders are codex launch choices, and a folder needs 
   assert.match(refusal(['--add-dir', 'relative'], home).stderr, /--add-dir needs a full path/);
   assert.match(refusal(['--add-dir', '--search'], home).stderr, /requires a value, got the flag/);
   for (const flag of [['--search'], ['--add-dir', ROOT]]) {
-    assert.throws(() => execFileSync(process.execPath, [AI, ...flag], { env: env(home), stdio: 'pipe', windowsHide: true }), /codex only/);
+    assert.throws(() => execFileSync(process.execPath, [AI, ...flag], { env: env(home), stdio: 'pipe', windowsHide: true }), /codex (?:and gemini )?only/);
   }
 });
 

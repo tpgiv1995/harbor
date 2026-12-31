@@ -13,11 +13,16 @@
 // Twin rule: this CommonJS file and session-liveness.js must stay identical.
 const EXTERNAL_LIVE_RECENCY_MS = 3 * 60 * 1000;
 
-function externalLiveFromHeader(header, nowMs) {
+// `endedAt` is when Harbor saw the session's own pane close (the link registry in
+// main/session-send.js). Codex, Cursor and Gemini write no beacon, so without it a
+// session closed a moment ago looked like one running elsewhere, and a message to
+// it was refused. A write after that moment is somebody else's again.
+function externalLiveFromHeader(header, nowMs, endedAt = null) {
   if (!header) return false;
   if (header.processAlive === false) return false;
-  if (header.working) return true;
   if (header.processAlive === true) return true;
+  if (endedAt && !(header.lastWriteMs > endedAt)) return false;
+  if (header.working) return true;
   // No beacon ever written: fall back to short transcript recency.
   return Boolean(header.lastWriteMs && nowMs - header.lastWriteMs < EXTERNAL_LIVE_RECENCY_MS);
 }

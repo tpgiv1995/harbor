@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
-// Gemini and Cursor draw their mode in words Harbor does not read, so asking
-// only ever answered "default".
-const NO_MODE = new Set(['gemini', 'cursor']);
+// Cursor draws its mode in words Harbor does not read, so asking only ever
+// answered "default".
+const NO_MODE = new Set(['cursor']);
 
 export function useCapabilities(client, session) {
   const [capabilities, setCapabilities] = useState(null);
@@ -24,7 +24,7 @@ export function useCapabilities(client, session) {
       const [nextOptions, permission] = await Promise.all([
         client.call('new-session:options').catch(() => null),
         session.paneId && !NO_MODE.has(session.provider)
-          ? client.call('capabilities:permission-mode', { paneId: session.paneId }).catch(() => ({ mode: null }))
+          ? client.call('capabilities:permission-mode', { paneId: session.paneId, sessionId: session.id }).catch(() => ({ mode: null }))
           : Promise.resolve({ mode: null }),
       ]);
       setOptions(nextOptions);

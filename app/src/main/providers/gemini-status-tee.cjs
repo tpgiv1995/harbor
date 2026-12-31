@@ -29,6 +29,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { geminiPermissionNow } = require('../../shared/gemini-permission.cjs');
 
 const CONVERSATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AGENT_STATES = new Set(['authenticating', 'idle', 'working', 'tool_use']);
@@ -85,7 +86,7 @@ function quotaTime(quota, previous, now) {
 }
 
 // The record for one payload, or null when the payload has no conversation yet. Pure: tests drive it directly.
-function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previous = null, launchMs = null } = {}) {
+function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previous = null, launchMs = null, permission = null } = {}) {
   if (!payload || typeof payload !== 'object') return null;
   const id = str(payload.conversation_id);
   if (!id || !CONVERSATION_ID_RE.test(id)) return null;
@@ -101,6 +102,8 @@ function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previo
     conversation_id: id,
     agent_state: state,
     tool_confirmation_pending: payload.tool_confirmation_pending === true,
+    // The mode a resume brings back (shared/gemini-permission.cjs). A start outside Harbor names none and unsays none.
+    permission: geminiPermissionNow(permission, payload.cycle_mode) ?? previous?.permission ?? null,
     cwd: str(payload.cwd) || str(payload.workspace?.current_dir),
     model: model ? { id: str(model.id), display_name: str(model.display_name), effort: str(model.effort) } : null,
     context_window: windowInfo ? {
@@ -180,7 +183,7 @@ function main() {
       if (CONVERSATION_ID_RE.test(String(payload.conversation_id))) {
         try { previous = JSON.parse(fs.readFileSync(teePathFor(contextDir, payload.conversation_id), 'utf8')); } catch { /* the first record */ }
       }
-      const record = buildTeeRecord(payload, { home: teeHome(), previous, launchMs: Number(process.env.HARBOR_LAUNCH_MS) || null });
+      const record = buildTeeRecord(payload, { home: teeHome(), previous, launchMs: Number(process.env.HARBOR_LAUNCH_MS) || null, permission: process.env.HARBOR_GEMINI_PERMISSION || null });
       if (record) writeTeeRecord(contextDir, record);
       line = statusLine(payload);
     } catch { /* never draw an error banner in the user's pane */ }

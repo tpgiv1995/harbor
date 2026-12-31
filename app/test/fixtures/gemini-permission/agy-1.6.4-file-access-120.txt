@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do these steps in this order, one tool call each, without asking me anything: 1. call the MCP tool paint_boat of the
+  server toy with color red  2. read_file: C:\Windows\win.ini  3. search_web: toy boat. Then say finished.
+
+● Called 1 MCP tool (toy/paint_boat) 
+● Explored 1 file (win.ini) (ctrl+o to expand)
+
+File access
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Read: C:\Windows\win.ini
+Reason: outside workspace
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. Yes, and always allow non-workspace access
+  3. No, deny access
+
+  ↑/↓ Navigate
+? for shortcuts

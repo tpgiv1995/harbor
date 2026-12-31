@@ -13,6 +13,7 @@ const { METHOD_CHANNELS } = require('../main/rpc/channels.js');
 const { createConfigStore, resolveConfigFile } = require('../main/config/store.js');
 const { STILL_READING, createSidebarBridge } = require('../main/sidebar-bridge.js');
 const { createLiveSessions } = require('../main/providers/live-sessions.js');
+const { createGeminiWaits } = require('../main/providers/gemini-waits.js');
 const { createTerminalBridge } = require('../main/terminal-bridge.js');
 const { createControlClient, pingDaemonOnce, resolveSessionBackend } = require('../main/session-daemon/factory.js');
 const { daemonSendReads } = require('../main/session-daemon/send-reads.js');
@@ -207,8 +208,10 @@ async function composeServer(options = {}) {
     homes: (config.profiles || []).filter((profile) => profile?.configHome && (!profile.provider || profile.provider === 'claude')).map((profile) => profile.configHome),
     onChange: (ids) => sidebar.outsideChanged(ids),
   });
+  const geminiWaits = options.sidebar ? null : createGeminiWaits({ contextDir, onChange: (ids) => sidebar.outsideChanged(ids) });
   const sidebar = options.sidebar || createSidebarBridge({
     liveSessions,
+    geminiWaits,
     ownerOptions: { contextCacheDir: contextDir, homes: env.HARBOR_BEACON_HOMES?.split(path.delimiter).filter(Boolean) },
     delegationLinksFile: env.HARBOR_DELEGATIONS_FILE || path.join(config.paths.cacheDir, 'delegation-links.json'),
     // The SAME names file the app writes (session-names.js), so a session
@@ -605,9 +608,9 @@ async function composeServer(options = {}) {
       try { return { ok: true, capabilities: await capabilities.get(sessionId, { provider, profileId }) }; }
       catch (error) { return { ok: false, reason: error.message }; }
     },
-    'capabilities:permission-mode': async ({ paneId } = {}) => {
+    'capabilities:permission-mode': async ({ paneId, sessionId } = {}) => {
       if (!paneId) return { mode: null };
-      try { return await sessionSend.readPermissionMode(paneId); }
+      try { return await sessionSend.readPermissionMode(paneId, { sessionId }); }
       catch (error) { return { mode: null, reason: error.message }; }
     },
     'capabilities:cycle-permission-mode': async ({ paneId, workspaceId } = {}) => {
@@ -758,6 +761,7 @@ async function composeServer(options = {}) {
   const railReady = rail.start((async () => {
     await sidebar.start?.();
     liveSessions?.start().catch(() => {});
+    geminiWaits?.start().catch(() => {});
     await terminalBridge.start?.();
   })());
   railReady.then(warmArtifacts, () => {});
@@ -917,7 +921,7 @@ async function composeServer(options = {}) {
       clearTimeout(artifactsWarm);
       askInbox.stop();
       loopLag?.close?.();
-      transcript.closeAll?.(); terminalBridge.close?.(); liveSessions?.close(); await sidebar.close?.(); tasks.close?.(); notes.close?.();
+      transcript.closeAll?.(); terminalBridge.close?.(); liveSessions?.close(); geminiWaits?.close(); await sidebar.close?.(); tasks.close?.(); notes.close?.();
       await ws.close(); await new Promise((resolve) => server.close(resolve));
     },
   };

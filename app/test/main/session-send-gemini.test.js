@@ -1003,14 +1003,21 @@ test('Harbor\'s own paste that its Enter never took is pressed again on a resend
   assert.deepEqual(typedKeys(restarted), []);
 });
 
-test('a Gemini permission menu is not read as a Claude menu: the window gets the generic answer panel, not a card that steers by arrow keys', async () => {
+test('a Gemini permission menu is not read as a Claude menu, and a click on its card is one key to that request', async () => {
   const h = makeHarness();
   geminiPane(h, { dialog: 'agy-1.5.14-permission-prompt-120.txt' });
-  const menu = await createSessionSend(h.deps).getMenu({ pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  const s = createSessionSend(h.deps);
+  const menu = await s.getMenu({ pane: target });
   // Old code: parseMenu returned a menu with options 2 to 4 (agy's pointer row "> 1." is not Claude's pointer).
-  assert.equal(menu?.fallback, true, JSON.stringify(menu)?.slice(0, 160));
-  assert.equal(menu.options, undefined);
+  assert.deepEqual(menu.options.map((option) => option.index), [1, 2, 3, 4]);
   assert.deepEqual(typedKeys(h), [], 'reading a dialog presses nothing');
+  // A key meant for the page before it, and an answer to another request, are not for this one.
+  for (const action of [{ type: 'key', key: 'enter' }, { type: 'raw', text: '1' }, { type: 'select', index: 1, gemini: true, expect: 'another' }]) {
+    assert.equal((await s.answerMenu({ pane: target, action })).ok, false, action.type);
+  }
+  assert.deepEqual(typedKeys(h), []);
+  await s.answerMenu({ pane: target, action: { type: 'select', index: 4, gemini: true, expect: menu.gemini.sign } });
+  assert.deepEqual(typedKeys(h), ['4']);
 });
 
 test('geminiDialogOwnsScreen: agy\'s dialogs yes, its idle screens no, and Claude quoting the words above its own composer no', { skip: !NEW_CODE }, () => {

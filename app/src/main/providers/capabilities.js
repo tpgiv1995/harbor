@@ -19,7 +19,8 @@ const { compareVersions } = require('./cli-updates.js');
 const { codexHomes, readCodexCache } = require('./codex-model-catalog.js');
 const { cursorModelOptions } = require('./cursor-model-catalog.js');
 const { CODEX_PERMISSIONS } = require('../../shared/codex-permission.cjs');
-const { codexDefaultPermission } = require('../../shared/preferences.cjs');
+const { GEMINI_PERMISSIONS } = require('../../shared/gemini-permission.cjs');
+const { codexDefaultPermission, geminiDefaultPermission } = require('../../shared/preferences.cjs');
 const { readDir, isFolder, readFrontmatter } = require('./skill-files.js');
 const { codexMenu } = require('./codex-commands.js');
 const { geminiModelOptions } = require('./gemini-model-catalog.js');
@@ -297,7 +298,7 @@ function newSessionOptions(rawConfig, deps = {}) {
   });
   if (gemini) {
     const options = geminiModelOptions(config.paths?.cacheDir && path.join(config.paths.cacheDir, 'gemini-models.json'));
-    registry.gemini = { defaultModel: 'default', ...options };
+    registry.gemini = { defaultModel: 'default', ...options, permissions: GEMINI_PERMISSIONS, defaultPermission: geminiDefaultPermission(config.preferences) };
   }
   for (const [id, provider] of Object.entries(registry)) {
     if (configured[id]?.enabled === false) delete registry[id];

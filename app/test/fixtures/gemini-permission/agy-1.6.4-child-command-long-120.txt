@@ -1,0 +1,34 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use invoke_subagent once to start one subagent with the Role painter whose only job is to run this exact shell
+  command with run_command: node -e "console.log(1); console.log(2); console.log(3); console.log(4); console.log(5);    
+  console.log(6); console.log(7); console.log(8); console.log(9); console.log(10); console.log(11); console.log(12);
+  console.log(13); console.log(14); console.log(15); console.log(16); console.log(17); console.log(18);
+  console.log(19); console.log(20); console.log(21); console.log(22)". Wait for it, then say finished.
+
+○ Thought for 2.7s (Task requires spawning a single subagent designated as a painter to execute a sequential counti...)
+● Spawned 1 subagent (ctrl+o to expand)
+
+  Waiting for the painter subagent to finish.
+
+ ┃ self: painter needs approval for Bash
+ ┃ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ node -e "console.log(1); console.log(2); console.log(3); console.log(4); console.log(5); console.log(6);
+ ┃ console.log(7); console.log(8); console.log(9); console.log(10); console.log(11); console.log(12); console.log(13);  
+ ┃ console.log(14); console.log(15); console.log(16); console.log(17); console.log(18); console.log(19);
+ ┃ console.log(20); console.log(21); console.log(22)"
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: painter) · Gemini Hydrogen  Blocked · Bash · 3s
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts

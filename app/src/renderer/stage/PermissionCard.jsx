@@ -5,7 +5,7 @@ import './prompt-form.css';
 // Both transports supply their own options and actions. This component owns
 // only presentation and local feedback; it never invents a persistent choice.
 export function PermissionCard({ title, children, options, feedbackIndex, amendIndex, canCancel = true,
-  busy = false, error, onChoose, onDecline, device = 'desktop', approval = false }) {
+  busy = false, error, onChoose, onDecline, device = 'desktop', approval = false, asker = 'Claude' }) {
   const [feedbackFor, setFeedbackFor] = useState(null);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState(null);
@@ -51,7 +51,7 @@ export function PermissionCard({ title, children, options, feedbackIndex, amendI
         <button type="button" className={`prompt-option${feedbackFor === option.index ? ' active' : ''}`} disabled={busy}
           onClick={() => choose(option.index)}><kbd>{option.index}</kbd><span>{option.label.replace(/\s+\((?:esc(?:ape)?|enter|(?:ctrl|shift|alt|cmd)\+[a-z0-9+]+)\)\s*$/i, '')}</span><span aria-hidden="true">›</span></button>
         {feedbackFor === option.index ? <div className="permission-denial">
-          <textarea ref={field} rows={1} aria-label="Tell Claude what to do differently" placeholder="Tell Claude what to do differently"
+          <textarea ref={field} rows={1} aria-label={`Tell ${asker} what to do differently`} placeholder={`Tell ${asker} what to do differently`}
             disabled={busy} value={message} onChange={event => setMessage(event.target.value)} />
           {/* Not "Decline": the footer's Decline sits on the same card and
               declines without a message, so two buttons must not share a name. */}
@@ -85,7 +85,7 @@ export function ScrapedPermissionCard({ menu, busy, error, onAction, device }) {
   const feedbackIndex = feedback ? feedback.index : null;
   const negative = menu.options.find(option => /^No\b/i.test(option.label));
   const title = permission.toolName || permission.toolTitle?.replace(/^.+?\s+[-\u2014]\s+/, '').replace(/:?\s*\(MCP\)$/, '');
-  return <PermissionCard title={title} options={menu.options} feedbackIndex={feedbackIndex}
+  return <PermissionCard title={title} asker={{ codex: 'Codex', gemini: 'Gemini' }[menu.provider]} options={menu.options} feedbackIndex={feedbackIndex}
     approval={permission.toolTitle === 'Plan'}
     amendIndex={menu.notesKey ? negative?.index : null} canCancel={permission.canCancel} device={device} busy={busy} error={error}
     onChoose={(index, text) => onAction(text === undefined || !text.trim()

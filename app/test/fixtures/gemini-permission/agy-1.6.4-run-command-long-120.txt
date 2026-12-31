@@ -1,0 +1,38 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do this one step without asking me anything: run_command with a node -e command whose script is 40 separate
+  statements console.log("row 1"); console.log("row 2"); and so on up to row 40, written out in full. Then say
+  finished.
+
+● Ran (node -e 'console.log("row 1"); console.log("row 2"); console.log("row 3"); console.log(...) (ctrl+o to expand)   
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   node -e 'console.log("row 1"); console.log("row 2"); console.log("row 3"); console.log("row 4");
+console.log("row 5"); console.log("row 6"); console.log("row 7"); console.log("row 8"); console.log("row 9");
+console.log("row 10"); console.log("row 11"); console.log("row 12"); console.log("row 13"); console.log("row 14");
+console.log("row 15"); console.log("row 16"); console.log("row 17"); console.log("row 18"); console.log("row 19");
+console.log("row 20"); console.log("row 21"); console.log("row 22"); console.log("row 23"); console.log("row 24");
+console.log("row 25"); console.log("row 26"); console.log("row 27"); console.log("row 28"); console.log("row 29");
+console.log("row 30"); console.log("row 31"); console.log("row 32"); console.log("row 33"); console.log("row 34");
+console.log("row 35"); console.log("row 36"); console.log("row 37"); console.log("row 38"); console.log("row 39");
+console.log("row 40");'
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'node -e 'console.log("row 1");
+console.log("row 2"); console.log("row 3"); conso...'
+  3. Yes, and always allow for commands that start with 'node -e 'console.log("row 1"); console.log("row 2");
+console.log("row 3"); conso...' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+? for shortcuts

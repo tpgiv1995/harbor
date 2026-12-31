@@ -54,6 +54,7 @@ const { createCrashCapture } = require('./crash-capture.js');
 const { createUsageProvider } = require('./providers/usage.js');
 const { createTeamProvider } = require('./providers/team.js');
 const { createLiveSessions } = require('./providers/live-sessions.js');
+const { createGeminiWaits } = require('./providers/gemini-waits.js');
 const { normalizePreferences } = require('../shared/preferences.cjs');
 const { createPlanUsageProvider } = require('./providers/plan-usage.js');
 const { createCodexUsage } = require('./providers/codex-usage.js');
@@ -74,6 +75,8 @@ const { createTranscriptProvider, waitForHandoffPath, findProviderTranscript, re
 const { createAskTranscriptResolver } = require('./ask-transcript-path.js');
 const { createPendingAskReader } = require('./providers/pending-ask.js');
 const { lastPermissionMode, resumeModeArgs } = require('./providers/claude-resume-mode.js');
+const { geminiResumeArgs } = require('./providers/gemini-launch.js');
+const { geminiStateDir } = require('./providers/gemini-config.js');
 const { createSessionSend, createLinkRegistry } = require('./session-send.js');
 const { revealNewSessionWindow } = require('./new-session-window.cjs');
 const { resolveWorkflowLaunch } = require('./workflows.js');
@@ -256,6 +259,7 @@ let preview = null;
 let bootRecovery = null;
 let sidebarBridge = null;
 let liveSessions = null;
+let geminiWaits = null;
 let terminalBridge = null;
 
 // Push an IPC message to the renderer only if the window is still alive. A bare
@@ -1204,8 +1208,8 @@ function registerIpc() {
         provider: meta.provider, cwd: meta.cwd, id,
         ...(meta.profileId ? { profileId: meta.profileId } : {}),
         ...(meta.configHome ? { configHome: meta.configHome } : {}),
-        // What the config popover changed on a closed codex session.
-        ...(overrides && meta.provider === 'codex' ? { overrides } : {}),
+        // What the config popover changed on a closed codex or gemini session.
+        ...(overrides && ['codex', 'gemini'].includes(meta.provider) ? { overrides } : {}),
       });
       startResumeFollowup({
         sessionId: id,
@@ -1430,6 +1434,7 @@ function registerIpc() {
   // rail's copied resume command; null when the launch mode is the right one.
   ipcMain.handle('session:resume-mode', async (_event, sessionId) => {
     const meta = await sidebarBridge.getSessionMeta(sessionId);
+    if (meta?.provider === 'gemini') return geminiResumeArgs({ conversationId: sessionId, cwd: meta.cwd, cacheDir: harborConfig.paths.cacheDir, contextDir: resolveContextDir(process.env), stateDir: geminiStateDir(meta.configHome || null) });
     return resumeModeArgs(await lastPermissionMode(meta?.path || ''));
   });
   // Claude's live working meter for a window header (elapsed + tokens so far).
@@ -1547,10 +1552,10 @@ function registerIpc() {
     openExternalLink(String(url));
     return { ok: true };
   });
-  ipcMain.handle('capabilities:permission-mode', async (_event, { paneId }) => {
+  ipcMain.handle('capabilities:permission-mode', async (_event, { paneId, sessionId }) => {
     if (!paneId) return { mode: null };
     try {
-      return await sessionSend.readPermissionMode(paneId);
+      return await sessionSend.readPermissionMode(paneId, { sessionId });
     } catch (error) {
       return { mode: null, reason: error.message };
     }
@@ -3017,15 +3022,18 @@ app.whenReady().then(async () => {
     },
   });
   titleIndex = { index: historyProvider.titleIndex, titlesFile };
+  const noteStatuses = (ids) => {
+    sidebarBridge.outsideChanged(ids);
+    for (const data of sidebarBridge.paneStatuses(ids)) notifierQueue({ event: 'pane.agent_status_changed', data });
+  };
   liveSessions = createLiveSessions({
     homes: e2eMode ? [] : (harborConfig.profiles || []).filter((profile) => profile?.configHome && (!profile.provider || profile.provider === 'claude')).map((profile) => profile.configHome),
-    onChange: (ids) => {
-      sidebarBridge.outsideChanged(ids);
-      for (const data of sidebarBridge.paneStatuses(ids)) notifierQueue({ event: 'pane.agent_status_changed', data });
-    },
+    onChange: noteStatuses,
   });
+  geminiWaits = createGeminiWaits({ contextDir, onChange: noteStatuses });
   sidebarBridge = createSidebarBridge({
     liveSessions,
+    geminiWaits,
     ownerOptions: { contextCacheDir: contextDir },
     daemonOptions: { env: process.env, sessionStorePolicy },
     projectLabelForCwd,
@@ -3576,6 +3584,7 @@ app.whenReady().then(async () => {
     if (data.agent_status === 'unknown' && data.pane_id) paneLinks?.dropPane(data.pane_id);
     notifierQueue(event);
   });
+  sidebarBridge.emitter.on('pane-closed', ({ paneId, sessionId }) => paneLinks?.ended(paneId, sessionId));
   sidebarBridge.emitter.on('update', () => notifier.onBackgroundChanged());
   sidebarBridge.emitter.on('panes-changed', () => notifier.onBackgroundChanged());
 
@@ -3724,6 +3733,7 @@ app.whenReady().then(async () => {
     sidebarBridge.start().finally(() => {
       bootPhases.sidebarMs = Date.now() - bridgesStarted;
       liveSessions.start().catch((error) => console.warn(`live sessions: ${error.message}`));
+      geminiWaits.start().catch((error) => console.warn(`gemini waits: ${error.message}`));
     }),
     terminalBridge.start().finally(() => { bootPhases.terminalMs = Date.now() - bridgesStarted; }),
   ]);
@@ -3797,6 +3807,7 @@ function shutdownApp() {
   // the one and looked for in the other.
   wayOut.closeDown().then(() => {
     liveSessions?.close();
+    geminiWaits?.close();
     transcriptProvider?.closeAll();
     terminalBridge?.close();
   });

@@ -35,7 +35,7 @@ derived defaults in memory, and logs where the copy went.
   "orchestration": { "enabled": false, "launcher": "...", "researchCommand": "...", "executionCommand": "...", "stateDir": null },
   "newSessionDefaults": { "provider": "claude", "model": "opus", "effort": "xhigh" },
   "sessiond": { "dormantAfterMinutes": 60, "maxLiveSessions": 0 },
-  "preferences": { "claudeAutoMode": false, "codexAutoMode": false, "resumeKeepsMode": false, "turnCards": false, "promptSuggestions": false, "notifications": false, "hideContents": "off", "contentProtection": false, "theme": "default", "usageDebugLog": false, "firstCommand": "" }
+  "preferences": { "claudeAutoMode": false, "codexAutoMode": false, "geminiAutoMode": false, "resumeKeepsMode": false, "turnCards": false, "promptSuggestions": false, "notifications": false, "hideContents": "off", "contentProtection": false, "theme": "default", "usageDebugLog": false, "firstCommand": "" }
 }
 ```
 
@@ -218,6 +218,7 @@ the usage debug log starts with the next Harbor start.
 | `claudeAutoMode` | `false` | New and resumed Claude sessions start with `--permission-mode auto --allow-dangerously-skip-permissions` instead of `--dangerously-skip-permissions`, so bypass stays one Shift+Tab away. A model without auto mode starts in manual. The copy-paste resume command follows. Where `auto-allow.json` is on, Harbor still answers permission prompts for a session in auto or manual mode. |
 | `resumeKeepsMode` | `false` | A Claude session comes back in the permission mode it was left in (plan, manual, accept edits, auto), with bypass one Shift+Tab away, on every resume: the rail, a send to a closed session, a wake from sleep, a move to another plan. Off, every resume starts in the launch mode. |
 | `codexAutoMode` | `false` | New Codex sessions run with `--approve-for-me` instead of `--dangerously-bypass-approvals-and-sandbox`. A resumed session keeps the mode it ran in. |
+| `geminiAutoMode` | `false` | New Gemini sessions run with `--mode auto` instead of `--dangerously-skip-permissions`. A resumed session keeps the mode it was in. |
 | `turnCards` | `false` | A Claude window draws one task checklist per turn in place of a row per task call, and "Edited N files" where a finished turn ends. Windows and phone conversations opened after the change follow it. The phone draws the checklist only. In a transcript over 1 MB, a turn that began before its last 1 MB has no edited-files card, and older pages keep the plain rows. |
 | `promptSuggestions` | `false` | Claude sessions get `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`. Each suggestion is an extra model request per turn. A value already in Harbor's environment wins. |
 | `notifications` | `false` | A desktop notification when a session ends its turn or waits for an answer while you are not looking at it: any Claude session in Harbor, and a Codex or Gemini one while its window is open. Clicking it opens the window, and the bell on a window mutes it. |

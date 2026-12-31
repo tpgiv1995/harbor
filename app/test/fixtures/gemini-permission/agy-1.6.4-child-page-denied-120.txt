@@ -1,0 +1,45 @@
+  main › self: painter
+  ● running · Gemini Hydrogen (Low) · 6s · 3 steps
+  ID: 00000000-0000-4000-8000-000000000001
+  ────────────────────────────────────────────────────────────
+
+  Prompt
+  Run the shell command "node -v" using run_command, and then write the result into
+  C:\work\demo\v.txt using write_file. Do nothing else and reply when done.
+  ────────────────────────────────────────────────────────────
+
+  Tools
+    Bash
+  ────────────────────────────────────────────────────────────
+
+  Trajectory — self: painter (3 steps)
+
+  ● Bash(node -v) (ctrl+o to expand)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑/↓ scroll · pgup/pgdown page · ctrl+end bottom · ctrl+home top · ctrl+o expand · shift+k kill · esc back
+? for shortcuts

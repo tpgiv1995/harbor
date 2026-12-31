@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use invoke_subagent once to start one subagent with the Role painter whose only job is to run the shell command "node
+  -v" with run_command and then to write the result into v.txt with write_file. Wait for it, then say finished.
+
+● Spawned 1 subagent (ctrl+o to expand)
+
+  I've started the painter subagent to run node -v and write the result to v.txt. Waiting for it to complete.
+
+ ┃ self: painter needs approval for Create
+ ┃ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ Write: C:\work\demo\v.txt
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: painter) · Gemini Hydrogen  Blocked · Create · 7s
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts

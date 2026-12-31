@@ -1,0 +1,28 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do these steps in this order, one tool call each, without asking me anything: 1. run_command: node -v  2. write_file:
+  a.txt in this folder with ten lines, the numbers one to ten in words  3. edit_file: change five to FIVE in a.txt  4.  
+  run_command: git --version. Then say finished.
+
+● Ran (node -v) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   node -v
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'node -v'
+  3. Yes, and always allow for commands that start with 'node -v' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+? for shortcuts

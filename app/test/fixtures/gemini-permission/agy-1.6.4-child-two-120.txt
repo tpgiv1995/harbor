@@ -1,0 +1,28 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use invoke_subagent to start two subagents at once, Roles painter and carver. Each has one job: run the shell command
+  "node -v" with run_command and reply with the result. Wait for both, then say finished.
+
+● Spawned 2 subagents (ctrl+o to expand)
+
+  Started both subagents (painter and carver). Waiting for their results.
+
+ ┃ self: carver needs approval for Bash
+ ┃ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ node -v
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: carver) · Gemini Hydrogen  Blocked · Bash · 3s
+  ● Agent(self: painter) · Gemini Hydrogen  Blocked · Bash · 3s
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts

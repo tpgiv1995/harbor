@@ -72,6 +72,35 @@ for item 6, which is their first reader.
   server that is meant to stay up like a test run, so waiting could keep a finished session from ever reading as finished.
 - A session with either is not put to sleep: both die with their agy.
 
+## 5. Permission modes and approvals (item 6)
+
+Measured on `agy` 1.6.4, 2026-12-31, in throwaway sign-ins. Five modes: Auto, Accept edits, Ask, Plan, and Full access, which
+stays the default. They are chosen in the New session window, for a closed session when it is reopened, or with
+`bin/ai --provider gemini --permission`.
+
+**The request is read off the screen, not taken from a hook.** agy's own prompt decides when to ask, and its layout is
+regular. A `PreToolUse` hook fires for every call and is not told whether agy would ask, so it would ask twice or ask for
+nothing. The prompt stays up until it is answered (70 seconds measured, no limit seen).
+
+| What can go wrong | The one rule |
+|---|---|
+| The account's own settings say "never ask" (`toolPermission: always-proceed`). "Ask" then asked nothing | The launch settings name `toolPermission: request-review` for every mode but Full access. Measured: that wins. An account's own `strict` asks for more, and stands |
+| No flag, or `--mode default`, does not mean "ask": agy starts in Auto | The launch settings carry `agentMode: ""` for Ask; the other modes have their flag |
+| Two launches in one folder in different modes | The settings file is named by the mode |
+| Auto is not available on a computer | agy runs its asking mode, and the record says so |
+| A resume is wider than the session was | The status record names the mode, Shift+Tab included. A record of any mode but Full access outlives the two weeks after which records are cleared. Where no status line runs (macOS, Linux, a cache folder with a space), a small file keeps the mode of the launch. Nothing kept: the mode new sessions start in |
+| An answer reaches another request | The card sends back the request it was drawn from, whole. Another one on the screen: nothing is typed |
+| The same request twice in a row | One key for one click, never repeated by Harbor |
+| Esc does not close an edit, and stops the turn on a command | Decline presses the prompt's own "No" |
+| "No, do this instead" lands somewhere else | Tab on the No row, read back; the text, read back; then Enter. A line left open, by Harbor or in the terminal, is closed with Tab before the next answer |
+| A child agent asks: a notice over the message box, keys of its own | Approve is Ctrl+K. Deny opens the agent's page (Alt+J), answers only if the page shows the same agent and the same request, and goes back to the conversation in every case |
+| agy drops a child agent's request after 60 seconds | The card says so |
+| A long change is cut ("... 57 more lines") | The card shows agy's own line and says where the rest is |
+| A prompt with another layout | The panel with the raw screen and its keys, as before |
+| Nobody has the window open | The status record says that a request waits: the row and the notification say "needs you". The folder is watched, nothing is polled |
+| The first request of a session makes no notification: the notifier speaks up only for a pane it has seen at work | "Working" is said before "needs you" |
+| A session that just closed looks open, so its settings start another session; or it looks like one that runs outside Harbor, so a message is refused | When a pane closes, the link registry notes the time (`ended`, `main/session-send.js`). Until something writes to the conversation again, the session is closed. All providers |
+
 ## Order and proof
 
 1, then 3, then 4 in this branch, each with a failing test first; 2 is outside the repo and goes live after a backup.

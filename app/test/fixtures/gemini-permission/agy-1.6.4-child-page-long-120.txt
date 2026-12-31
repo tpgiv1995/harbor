@@ -1,0 +1,45 @@
+  main › self: painter
+  ● running · Gemini Hydrogen (Low) · 4s · 3 steps
+  ID: 00000000-0000-4000-8000-000000000001
+  ────────────────────────────────────────────────────────────
+
+  Prompt
+  Run this exact shell command using run_command and return the output:
+  node -e "console.log(1); console.log(2); console.log(3); console.log(4); console.log(5); console.log(6);
+  console.log(7); console.log(8); console.log(9); console.log(10); console.log(11); console.log(12); console.log(13);   
+  console.log(14); console.log(15); console.log(16); console.log(17); console.log(18); console.log(19);
+  console.log(20); console.log(21); console.log(22)"
+  ────────────────────────────────────────────────────────────
+
+  Tools
+    Bash
+  ────────────────────────────────────────────────────────────
+
+  ⚠ Approval Required
+    > Bash
+      node -e "console.log(1); console.log(2); console.log(3); console.log(4); console.log(5); console.log(6); console.l
+      > 1. Yes, approve
+        2. No, deny
+
+  ────────────────────────────────────────────────────────────
+
+  Trajectory — self: painter (3 steps)
+
+  ● Bash(node -e "console.log(1); console.log(2); console.log(3); console.log(4); console.log(5...) (ctrl+o to expand)  
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ↑/↓ navigate · / select · enter confirm · esc cancel
+? for shortcuts

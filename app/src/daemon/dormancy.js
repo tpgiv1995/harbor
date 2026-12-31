@@ -903,8 +903,7 @@ const PROVIDER_ANSWER_MARKERS = {
   ],
   // Gemini (Google's Antigravity CLI, agy 1.5.14), captured from real screens 2026-11-23 (AGY-FACTS section 2). A
   // pending permission menu writes NOTHING to the transcript until it is answered, so the screen (and the status
-  // tee's tool_confirmation_pending, read in geminiTranscriptFresh) are the only evidence of it. The file-edit prompt's
-  // wording is from Google's docs, not a capture.
+  // tee's tool_confirmation_pending, read in geminiTranscriptFresh) are the only evidence of it.
   gemini: [
     /Choose your color scheme:/i,
     /^\s*▸ 📎 \d+ media attached\b/mu,
@@ -913,6 +912,9 @@ const PROVIDER_ANSWER_MARKERS = {
     /^\s{1,4}● (?:\[\d\d:\d\d:\d\d\].* running|Agent\()/mu,
     /Run this command\?/i,
     /Accept this file edit\?/i,
+    /^\s*Allow (?:creation of this file|calling this tool|access to this file)\?/im,
+    // A child agent's request, over the message box.
+    /^\s*┃ .+ needs approval for /mu,
     /Do you trust the contents of this project\?/i,
     /^\s*>\s*\d+\.\s+Yes\b/m,
     /↑\/↓ Navigate · (?:tab Amend|enter (?:Confirm|Select))/,

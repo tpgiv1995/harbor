@@ -269,7 +269,8 @@ function createNotifier(opts = {}) {
   };
 }
 
-// The programs that keep no status file, so only an open window says they ask.
+// The programs that keep no status file of their own: an open window says they ask (for Gemini, so does Harbor's record of
+// its status line, gemini-waits.js).
 const ASKING_PROVIDERS = new Set(['codex', 'gemini']);
 
 // An open window's own reading of its session says when it works, ends its turn

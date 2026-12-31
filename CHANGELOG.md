@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.7.0 (2026-12-31)
+
+### Highlights
+
+- **Gemini can ask before it acts.** The New session window has a Permissions choice for Gemini: Auto, Accept edits, Ask, Plan, and Full access. Full access stays the default. A session comes back in the mode it was in, and a closed one can be reopened in another.
+- **Its requests stand on a card,** in the window and on the phone: the command, or the file with its changed lines, and Gemini's own choices to press. "Amend" says no and tells Gemini what to do instead. When one of its agents asks, the card names the agent. Gemini drops an agent's request after a minute, and the card says so.
+- **A Gemini session that waits for you says so with its window closed,** in the session list and in a notification.
+
+### Also
+
+- More folders can be opened to a Gemini session when it starts, as for Codex.
+- In Preferences, new Gemini sessions can start in Auto. The command copied from the session list keeps the mode of the session.
+- An account that is set to never ask still asks in the modes that ask, and one that is set to "strict" stays strict.
+- A session that has just closed is shown as closed. For some minutes its window could still look open, and a message to a closed Codex, Cursor, or Gemini session could be refused as "running elsewhere".
+
 ## 0.6.0 (2026-12-31)
 
 ### Highlights

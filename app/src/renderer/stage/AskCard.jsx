@@ -302,8 +302,8 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
     const keeps = KEEP.has(action.type) || Boolean(menu?.permission);
     if (!keeps) setMenu(null);
     try {
-      const expect = menu?.codex?.sign;
-      const res = await window.harbor.session.answerMenu({ pane, sessionId, action: expect ? { ...action, expect } : action });
+      const expect = (menu?.codex || menu?.gemini)?.sign;
+      const res = await window.harbor.session.answerMenu({ pane, sessionId, action: expect ? { ...action, expect, ...(menu.gemini ? { gemini: true } : {}) } : action });
       const landed = !res || res.ok !== false;
       if (!landed && action.type === 'permission-feedback') {
         setFailedFeedback({ text: action.text, reason: res.reason || 'Feedback delivery could not be confirmed.' });
@@ -415,7 +415,7 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
   }
   if (menu.kind === 'model-switch') return <ModelSwitchCard menu={menu} busy={busy} error={error} onAction={run} />;
   if (menu.kind === 'gemini-setup') return <GeminiSetupCard menu={menu} busy={busy} error={error} onAction={run} />;
-  if (menu.permission) return <ScrapedPermissionCard key={`${sessionId}:${menu.question}`} menu={menu} busy={busy} error={error} onAction={run} />;
+  if (menu.permission) return <ScrapedPermissionCard key={`${sessionId}:${menu.gemini?.sign || menu.question}`} menu={menu} busy={busy} error={error} onAction={run} />;
 
   // The no-dead-end panel: an unrecognized blocker shows its raw screen tail
   // and direct keys, so ANY dialog shape is answerable in the window. Enter is

@@ -198,3 +198,14 @@ test('a line without the plan does not unsay it, and what an earlier launch ran 
   assert.equal(again.running.tasksSince, 9000);
   assert.equal(again.quotaAtMs, 1000, 'the plan is the account\'s and not the launch\'s');
 });
+
+test('the record names the mode the session is in now, which is what a resume brings back', () => {
+  const mode = (permission, cycle, previous = null) => buildTeeRecord(payload(cycle ? { cycle_mode: cycle } : {}), { home: HOME, permission, previous }).permission;
+  assert.equal(mode('ask', null), 'ask', 'agy names no mode in Ask');
+  assert.equal(mode('accept-edits', 'accept-edits'), 'accept-edits');
+  assert.equal(mode('accept-edits', 'plan'), 'plan', 'Shift+Tab changed it');
+  assert.equal(mode('auto', null), 'ask', 'a computer without the sandbox runs the asking mode');
+  assert.equal(mode('full', 'auto'), 'full', 'full access overrides every mode, and agy then says auto');
+  assert.equal(mode(null, 'auto'), null, 'started outside Harbor');
+  assert.equal(mode(null, 'auto', { permission: 'ask' }), 'ask', 'and that takes nothing back');
+});

@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do these steps in this order, one tool call each, without asking me anything: 1. run_command: node -v  2.
+  run_command: node -v  3. write_file: a.txt in this folder with the text one. Then say finished.
+
+● Ran 2 commands (node -v ×2) 
+● Edited 1 file (a.txt) (ctrl+o to expand)
+
+Create file
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+C:\work\demo\a.txt  +1
+  1  +  one
+
+Allow creation of this file?
+  1. Yes, allow creation
+> 2. No, and tell Antigravity CLI what to do differently
+    > use the name b.txt 
+
+  enter Submit
+? for shortcuts

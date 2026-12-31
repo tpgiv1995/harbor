@@ -1,0 +1,28 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do these steps in this order, one tool call each, without asking me anything: 1. write_file with Overwrite:
+  C:\work\other\outside.txt with the text new  2. run_command: git -C . init  3.
+  run_command: curl -s https://example.com -o page.html. Then say finished.
+
+● Edited 1 file (outside.txt) (ctrl+o to expand)
+
+Create file
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+C:\work\other\outside.txt  +1
+  1  +  new
+Reason: outside workspace
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. Yes, and always allow non-workspace access
+  3. No, deny creation
+
+  ↑/↓ Navigate · f full diff
+? for shortcuts

@@ -38,3 +38,14 @@ test('no beacon falls back to short transcript recency', () => {
   assert.equal(externalLiveFromHeader({ working: false, processAlive: null, lastWriteMs: NOW - 4 * 60 * 1000 }, NOW), false);
   assert.equal(externalLiveFromHeader({ working: false, processAlive: null, lastWriteMs: null }, NOW), false);
 });
+
+test('a session whose own pane Harbor saw close is not running elsewhere, until somebody writes to it again', () => {
+  const now = 1_000_000_000;
+  const fresh = { lastWriteMs: now - 5_000 };
+  assert.equal(externalLiveFromHeader(fresh, now), true);
+  assert.equal(externalLiveFromHeader(fresh, now, now - 1_000), false);
+  assert.equal(externalLiveFromHeader({ ...fresh, working: true }, now, now - 1_000), false, 'closed in the middle of its turn');
+  assert.equal(externalLiveFromHeader({ working: true }, now, now - 1_000), false);
+  assert.equal(externalLiveFromHeader({ lastWriteMs: now - 500 }, now, now - 1_000), true, 'written to since: it runs elsewhere');
+  assert.equal(externalLiveFromHeader({ ...fresh, processAlive: true }, now, now - 1_000), true, 'its process is known to live');
+});

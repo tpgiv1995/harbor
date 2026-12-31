@@ -85,6 +85,7 @@ function profileStyle(profile) {
 // `modeArgs` are the flags for the mode the session was left in, read from its
 // transcript by main (`session:resume-mode`), when "resume in the mode they were
 // left in" is on; without them the launch mode applies, as it does to a resume.
+// A Gemini session always comes with its own, unless it had full access.
 // Quote only when it would otherwise break: a path with a space is ordinary.
 const shellWord = (value) => (/^[A-Za-z0-9_./:=+-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
 
@@ -107,7 +108,7 @@ function resumeCommandForProfile(profile, profiles = [], sessionId = '', prefere
   // makes agy read the sign-in in it (main/providers/gemini-config.js).
   if (provider === 'gemini') {
     const own = profile?.geminiDir;
-    return `AGY_CLI_DISABLE_AUTO_UPDATE=true ${own ? 'SSH_CONNECTION=1 ' : ''}agy ${own ? `--gemini_dir=${shellWord(own)} ` : ''}--dangerously-skip-permissions --conversation ${sessionId}`;
+    return `AGY_CLI_DISABLE_AUTO_UPDATE=true ${own ? 'SSH_CONNECTION=1 ' : ''}agy ${own ? `--gemini_dir=${shellWord(own)} ` : ''}${(modeArgs?.length ? modeArgs : ['--dangerously-skip-permissions']).map(shellWord).join(' ')} --conversation ${sessionId}`;
   }
   if (provider !== 'claude') return null;
   const flags = modeArgs?.length ? modeArgs : claudePermissionArgs(preferences);

@@ -306,3 +306,9 @@ test('the priority raise reaches a launcher\'s direct agy.exe child, and only th
   assert.deepEqual(raiseLaunchedCli(10, { table, platform: 'win32', os }), [11]);
   assert.deepEqual(raised, [11]);
 });
+
+test('every request agy draws holds the pane, a child agent\'s over the message box included', () => {
+  const seen = (name) => awaitingAnswer(fs.readFileSync(path.join(__dirname, '../fixtures/gemini-permission', `agy-1.6.4-${name}-120.txt`), 'utf8'), 'gemini');
+  for (const name of ['run-command', 'create-file', 'create-file-outside', 'edit-file', 'connected-tool', 'file-access', 'note-open', 'child-command', 'child-create']) assert.equal(seen(name), true, name);
+  assert.equal(seen('answered'), false);
+});

@@ -9,9 +9,16 @@ import first from './stage/first-command.cjs';
 import folderSummary from './folder-summary.cjs';
 import { folderLabel as labelFolder } from './folder-label.cjs';
 import {
-  codexChoices, currentEffort, currentModel, isReconfigure, pendingSwitch,
+  permissionChoices, currentEffort, currentModel, isReconfigure, pendingSwitch,
 } from './session-config-mode.cjs';
 import { CODEX_PERMISSIONS, DEFAULT_CODEX_PERMISSION } from '../shared/codex-permission.cjs';
+import { GEMINI_PERMISSIONS, DEFAULT_GEMINI_PERMISSION } from '../shared/gemini-permission.cjs';
+
+// The programs whose permission mode is chosen here; Claude changes its own while it runs.
+const PERMISSION_MODES = {
+  codex: { modes: CODEX_PERMISSIONS, first: DEFAULT_CODEX_PERMISSION },
+  gemini: { modes: GEMINI_PERMISSIONS, first: DEFAULT_GEMINI_PERMISSION },
+};
 
 const DEFAULT_KEY = 'harbor-new-session-default';
 // Retain the existing format on explicit saves; never reseed on read.
@@ -147,11 +154,12 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
   const [effortPicked, setEffortPicked] = useState(false);
   const pickEffort = (value) => { setEffort(value); setEffortPicked(true); };
   const [permMode, setPermMode] = useState(undefined);
-  // Codex's own launch choices. The mode stays null until one is picked: a launch
-  // then gets the default and a reopened session keeps the mode it last ran in.
-  const [codexPermission, setCodexPermission] = useState(null);
+  // Launch choices Codex and Gemini have. No mode is named until one is picked, and a
+  // pick belongs to its program: a launch then gets the default and a reopened session
+  // keeps the mode it last ran in.
+  const [pickedPermission, setPickedPermission] = useState({});
   const [codexSearch, setCodexSearch] = useState(false);
-  const [codexAddDirs, setCodexAddDirs] = useState([]);
+  const [addDirs, setAddDirs] = useState([]);
   const [showVersions, setShowVersions] = useState(false);
   const [cmdSearch, setCmdSearch] = useState('');
   const [starting, setStarting] = useState(false);
@@ -221,13 +229,14 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
     paneId: request.pane?.paneId,
     drivable: request.drivable !== false,
   });
-  // A Codex mode is set when codex starts, so it is offered for a launch and for a
+  // A mode is set when codex or agy starts, so it is offered for a launch and for a
   // closed session; an open one changes it with its own /permissions.
-  const { offered: codexOffered, modes: codexModes } = codexChoices(options, CODEX_PERMISSIONS);
-  const codexMode = codexPermission
-    || (reconfiguring ? null : options?.providers?.codex?.defaultPermission || DEFAULT_CODEX_PERMISSION);
-  const codexModeInfo = codexModes.find((mode) => mode.id === codexMode) || null;
-  const reopening = provider === 'codex' && reconfiguring && !request.pane?.paneId;
+  const known = PERMISSION_MODES[provider] || null;
+  const { offered: modesOffered, modes } = permissionChoices(options, provider, known?.modes);
+  const permission = pickedPermission[provider] || null;
+  const mode = permission || (reconfiguring || !known ? null : options?.providers?.[provider]?.defaultPermission || known.first);
+  const modeInfo = (known && modes.find((item) => item.id === mode)) || null;
+  const reopening = Boolean(known) && reconfiguring && !request.pane?.paneId;
   // A launch falls back to codex's own default when this plan does not list the
   // model. A session that exists keeps showing the one it runs.
   useEffect(() => {
@@ -311,7 +320,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
     setLaunchError(null);
     try {
       if (makeDefault) saveDefault();
-      if (reopening && !codexOffered) throw Error('Harbor was updated. Restart it, then change these settings.');
+      if (reopening && !modesOffered) throw Error('Harbor was updated. Restart it, then change these settings.');
       if (reconfiguring) {
         // Switch only what the user actually changed. The parent adopts an
         // outside session (or resumes a dead one) as part of the switch, once.
@@ -324,7 +333,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
           effort: selectedEffort,
           effortPicked,
         });
-        if (reopening && codexPermission) next.permission = codexPermission;
+        if (reopening && permission) next.permission = permission;
         // Chosen for a closed session: another client can open it meanwhile.
         if (reopening) next.closedSessionId = request.session.id;
         if ((next.model || next.effort || next.permission) && await onReconfigure(next) === false) throw Error('The session did not accept the change.');
@@ -335,10 +344,10 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
               : await first.lookup(window.harbor, firstCommand, folder, provider, account),
           } : {}),
           account, provider, model, effort: selectedEffort, folder, sessionId: request.session?.id,
-          ...(provider === 'codex' && codexOffered ? {
-            ...(codexPermission ? { permission: codexPermission } : {}),
-            search: codexSearch,
-            addDirs: codexModeInfo?.writesFolder ? codexAddDirs : [],
+          ...(known && modesOffered ? {
+            ...(permission ? { permission } : {}),
+            ...(provider === 'codex' ? { search: codexSearch } : {}),
+            addDirs: modeInfo?.writesFolder ? addDirs : [],
           } : {}),
         });
       }
@@ -362,10 +371,10 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
     if (res?.ok) setPermMode(res.mode ?? null);
   };
 
-  const addCodexDir = async () => {
+  const addFolder = async () => {
     try {
       const dir = await window.harbor.session.pickFolder();
-      if (dir && dir !== folder) setCodexAddDirs((dirs) => (dirs.includes(dir) ? dirs : [...dirs, dir]));
+      if (dir && dir !== folder) setAddDirs((dirs) => (dirs.includes(dir) ? dirs : [...dirs, dir]));
     } catch (error) {
       setLaunchError(`Could not add a folder: ${error?.message || error}`);
     }
@@ -410,7 +419,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
 
           <section className="cap-sec">
             <div className="cap-sec-h">Model</div>
-            <ModelSelect options={reconfiguring && provider === 'codex' ? modelOptions.filter(row => row.value !== 'default') : modelOptions} value={model} onChange={setModel} disabled={!providerOptions} />
+            <ModelSelect options={reconfiguring && known ? modelOptions.filter(row => row.value !== 'default') : modelOptions} value={model} onChange={setModel} disabled={!providerOptions} />
             {provider === 'claude' && (caps?.models?.versions?.length || providerOptions?.modelVersions?.length) ? <button type="button" className="cap-more" onClick={() => setShowVersions((value) => !value)}>{showVersions ? 'Hide pinned versions ▴' : 'Show pinned versions ▾'}</button> : null}
           </section>
 
@@ -420,30 +429,30 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
             {provider === 'claude' && caps?.effort?.note ? <div className="cap-note">{caps.effort.note}</div> : null}
           </section> : null}
 
-          {provider === 'codex' && !codexOffered && (!reconfiguring || reopening) ? <section className="cap-sec">
+          {known && !modesOffered && (!reconfiguring || reopening) ? <section className="cap-sec">
             <div className="cap-sec-h">Permissions</div>
-            <div className="cap-note">Harbor was updated. Restart it to choose permissions, web search and folders. Until then Codex opens the way it did before.</div>
+            <div className="cap-note">Harbor was updated. Restart it to choose permissions and folders. Until then {providerIdentity(provider).label} opens the way it did before.</div>
           </section> : null}
-          {provider === 'codex' && codexOffered && (!reconfiguring || reopening) ? <section className="cap-sec">
+          {known && modesOffered && (!reconfiguring || reopening) ? <section className="cap-sec">
             <div className="cap-sec-h">Permissions</div>
-            <ChoiceRow label="Permissions" options={codexModes.map((mode) => ({ value: mode.id, label: mode.label }))} value={codexMode} onChange={setCodexPermission} />
-            <div className="cap-note">{codexModeInfo?.hint || 'Keeps the mode it last ran in unless you pick one.'}</div>
-            {reopening ? <div className="cap-note">Folders it was given when it started stay open to it, except in Read-only.</div> : null}
+            <ChoiceRow label="Permissions" options={modes.map((item) => ({ value: item.id, label: item.label }))} value={mode} onChange={(id) => setPickedPermission((all) => ({ ...all, [provider]: id }))} />
+            <div className="cap-note">{modeInfo?.hint || 'Keeps the mode it last ran in unless you pick one.'}</div>
+            {reopening && provider === 'codex' ? <div className="cap-note">Folders it was given when it started stay open to it, except in Read-only.</div> : null}
           </section> : null}
 
           {/* For a launch only. Codex itself gives a reopened session the folders it
               had (measured on 0.177.3 and 0.180.0), which the note above says. */}
-          {provider === 'codex' && codexOffered && !reconfiguring ? <section className="cap-sec">
+          {known && modesOffered && !reconfiguring && (provider === 'codex' || modeInfo?.writesFolder) ? <section className="cap-sec">
             <div className="cap-sec-h">Also allow</div>
-            <label className="config-default"><input type="checkbox" checked={codexSearch} onChange={(event) => setCodexSearch(event.target.checked)} /> Live web search</label>
-            {codexModeInfo?.writesFolder ? <>
-              {codexAddDirs.map((dir) => (
+            {provider === 'codex' ? <label className="config-default"><input type="checkbox" checked={codexSearch} onChange={(event) => setCodexSearch(event.target.checked)} /> Live web search</label> : null}
+            {modeInfo?.writesFolder ? <>
+              {addDirs.map((dir) => (
                 <div key={dir} className="config-dir">
                   <span title={dir}>{dir}</span>
-                  <button type="button" aria-label={`Remove ${dir}`} onClick={() => setCodexAddDirs((dirs) => dirs.filter((item) => item !== dir))}><CloseMark /></button>
+                  <button type="button" aria-label={`Remove ${dir}`} onClick={() => setAddDirs((dirs) => dirs.filter((item) => item !== dir))}><CloseMark /></button>
                 </div>
               ))}
-              <button type="button" className="cap-more" onClick={addCodexDir}>Add a folder it can change…</button>
+              <button type="button" className="cap-more" onClick={addFolder}>Add a folder it can change…</button>
             </> : null}
           </section> : null}
 

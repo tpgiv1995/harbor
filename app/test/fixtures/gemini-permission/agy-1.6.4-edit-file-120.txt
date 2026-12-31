@@ -1,0 +1,29 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.4
+     ▀▀▀▀▀▀       someone@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Do these steps in this order, one tool call each, without asking me anything: 1. run_command: node -v  2. write_file:
+  a.txt in this folder with ten lines, the numbers one to ten in words  3. edit_file: change five to FIVE in a.txt  4.  
+  run_command: git --version. Then say finished.
+
+● Ran (node -v) 
+● Edited 1 file (a.txt) (ctrl+o to expand)
+
+Pending edit
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+C:\work\demo\a.txt  +1 -1
+  1  -  five
+  1  +  FIVE
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+? for shortcuts

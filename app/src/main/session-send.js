@@ -33,6 +33,8 @@ const { planResumeNudge } = require('./resume-nudge.js');
 const { parseCodexMenu, rawCodexScreen, isNoneOfAbove } = require('./codex-screen.js');
 const { readCodexResumePermission } = require('./providers/codex-resume-settings.js');
 const { codexPermissionLabel } = require('../shared/codex-permission.cjs');
+const { geminiPermissionLabel } = require('../shared/gemini-permission.cjs');
+const { parseGeminiMenu, answerGeminiMenu } = require('./gemini-screen.js');
 const { sendNowChord, showsSendNowHint } = require('./send-now.js');
 const { sideChat, withoutSideChat, KEYS: SIDE_CHAT_KEYS } = require('./side-chat.js');
 const { createSentPictures, takeBackFromClaude } = require('./queue-take-back.js');
@@ -147,6 +149,7 @@ function sameFolder(a, b, platform = process.platform) {
 function createLinkRegistry({ ttlMs = 15 * 60_000 } = {}) {
   const emitter = new EventEmitter();
   const links = new Map(); // sessionId -> { paneId, workspaceId, at }
+  const endedAt = new Map(); // sessionId -> when Harbor saw its pane close
   const prune = () => {
     const cutoff = Date.now() - ttlMs;
     for (const [id, link] of links) if (link.at < cutoff) links.delete(id);
@@ -155,6 +158,7 @@ function createLinkRegistry({ ttlMs = 15 * 60_000 } = {}) {
     emitter,
     set(sessionId, { paneId, workspaceId }) {
       if (!sessionId || !paneId) return;
+      endedAt.delete(sessionId);
       links.set(sessionId, { paneId, workspaceId: workspaceId || null, at: Date.now() });
       emitter.emit('update');
     },
@@ -164,13 +168,24 @@ function createLinkRegistry({ ttlMs = 15 * 60_000 } = {}) {
       }
       emitter.emit('update');
     },
+    // A session's pane closed. Its window is told, or it would take the session for an open one until the link runs out, and
+    // then for one that runs outside Harbor, because its conversation was written to a moment ago (2026-12-31).
+    ended(paneId, sessionId = null) {
+      const ids = [...links].filter(([, link]) => link.paneId === paneId).map(([id]) => id);
+      if (sessionId && !links.has(sessionId)) ids.push(sessionId);
+      for (const id of ids) { links.delete(id); endedAt.set(id, Date.now()); }
+      if (ids.length) emitter.emit('update');
+    },
     get(sessionId) {
       prune();
       return links.get(sessionId) || null;
     },
     all() {
       prune();
-      return Object.fromEntries([...links].map(([id, l]) => [id, { paneId: l.paneId, workspaceId: l.workspaceId }]));
+      return Object.fromEntries([
+        ...[...endedAt].map(([id, at]) => [id, { endedAt: at }]),
+        ...[...links].map(([id, l]) => [id, { paneId: l.paneId, workspaceId: l.workspaceId }]),
+      ]);
     },
   };
 }
@@ -932,7 +947,7 @@ const GEMINI_RULE_RE = /^\s*\u2500{10,}(?: ctx \d{1,3}% \u2500{2,})?\s*$/u;
 const GEMINI_RECOVERY_RE = /^\s*(?:Quota limit reached|Out of AI credits|Upgrade to keep going|⚠ Settings Error)\s*$/mu;
 const GEMINI_PROMPT_ROW_RE = /^>(?:[ \t]|$)/;
 const GEMINI_MODE_HINT_RE = /^(?:Auto|Accept-edits|Plan) mode:.*\(shift\+tab to cycle\)$/;
-const GEMINI_DIALOG_WORDS_RE = /Run this command\?|Accept this file edit\?|Requesting permission for/;
+const GEMINI_DIALOG_WORDS_RE = /Run this command\?|Accept this file edit\?|Requesting permission for|^\s*Allow (?:creation of this file|calling this tool|access to this file)\?\s*$/m;
 const GEMINI_NAVIGATE_RE = /\u2191\/\u2193 Navigate/;
 const GEMINI_SLASH_MENU_RE = /tab Complete/;
 const GEMINI_FIRST_RUN_RE = /Terms of Service & Data Use|Choose your color scheme|Welcome to Antigravity CLI/;
@@ -1110,7 +1125,8 @@ function geminiBlockedKind(screen) {
 // Claude's pointer: it reads agy's permission menu as a menu with options 2 to
 // 4 (the pointer row "> 1." is not its pointer), and a card built on that would
 // steer by arrow keys it has no way to check, onto "Persist to settings.json".
-// The window shows the generic answer panel (raw screen, direct keys) instead.
+// gemini-screen.js reads the permission requests; any other dialog of agy's gets
+// the generic answer panel (raw screen, direct keys).
 function geminiDialogOwnsScreen(screen) {
   const lines = String(screen || '').split('\n').filter((line) => line.trim()).slice(-30);
   const tail = lines.join('\n');
@@ -3541,6 +3557,7 @@ function createSessionSend(deps) {
       return {
         state: String(tee.agent_state || ''),
         pending: tee.tool_confirmation_pending === true,
+        permission: tee.permission || null,
         cwd: typeof tee.cwd === 'string' ? tee.cwd : null,
         ageMs: Math.max(0, Date.now() - (Number.isFinite(written) ? written : stat.mtimeMs)),
       };
@@ -4510,6 +4527,17 @@ function createSessionSend(deps) {
     return '';
   };
 
+  // A request on a Gemini pane, and the screen it was read from: the window as it is drawn, or, for one that is taller
+  // than the window, with the lines that scrolled off its top.
+  const geminiRequest = async (paneId) => {
+    const drawn = await readPane(paneId, MENU_READ_LINES, 'visible').catch(() => '');
+    const menu = parseGeminiMenu(drawn);
+    if (menu || !GEMINI_NAVIGATE_RE.test(drawn)) return { screen: drawn, menu };
+    const longer = await readPane(paneId, MENU_READ_LINES, 'recent').catch(() => '');
+    const whole = parseGeminiMenu(longer);
+    return whole ? { screen: longer, menu: whole } : { screen: drawn, menu: null };
+  };
+
   const readMenu = async (paneId) => {
     // A Codex pane is read by Codex's grammar alone (codex-screen.js): Claude's takes a
     // Codex approval for a clipped menu, and prose in a reply for a dialog.
@@ -4517,10 +4545,13 @@ function createSessionSend(deps) {
       try { return parseCodexMenu(await readPane(paneId, MENU_READ_LINES, 'recent')); } catch { return null; }
     }
     // An agy question uses a different pointer. Claude's reader silently drops the selected option.
-    if (panePrograms.get(paneId) === 'gemini') return null;
+    const program = panePrograms.get(paneId);
+    if (program === 'gemini') return (await geminiRequest(paneId)).menu;
     for (const source of ['recent', 'visible']) {
       let screen = '';
       try { screen = await readPane(paneId, MENU_READ_LINES, source); } catch { return null; }
+      const request = program ? null : parseGeminiMenu(screen);
+      if (request) return request;
       // agy's drawn prompt box: every agy question REPLACES it, so with the box up nothing is asked, and
       // Claude's reader must not run. Its working status row "esc to cancel" reads as a dialog footer there,
       // which made a reply's numbered list a question card with "needs your answer" (2026-11-25).
@@ -5571,6 +5602,15 @@ function createSessionSend(deps) {
           sleep,
         });
       }
+      // A Gemini request takes only an answer to itself: a key meant for the page before it would answer it too.
+      if ([null, 'gemini'].includes(panePrograms.get(paneId) ?? null) && (action.gemini || (await geminiRequest(paneId)).menu)) {
+        return await answerGeminiMenu(action, {
+          read: async () => (await geminiRequest(paneId)).screen,
+          type: (bytes) => typeInto(paneId, workspaceId, bytes),
+          paste: asPaste,
+          sleep,
+        });
+      }
       if (action.type === 'sheet') return await deliverSheet(paneId, workspaceId, action, ask);
       if (action.type === 'chat') return await chatAbout(paneId, workspaceId, action, ask);
       if (action.type === 'notes') return await noteOn(paneId, workspaceId, action, ask);
@@ -5649,13 +5689,15 @@ function createSessionSend(deps) {
     const program = panePrograms.get(paneId);
     return program ? program !== 'claude' : Boolean(geminiPromptBox(screen) || geminiDialogOwnsScreen(screen));
   };
-  const readPermissionMode = async (paneId) => {
+  const readPermissionMode = async (paneId, { sessionId = null } = {}) => {
     // Codex draws no mode; its own record of the session says what it runs with.
     const codex = await codexPane(paneId) && await codexPane(paneId, { fresh: true });
     if (codex) {
       const mode = codex.sessionId ? await readCodexResumePermission(codex.sessionId, codex.home || undefined).catch(() => null) : null;
       return { mode: mode ? codexPermissionLabel(mode) : null };
     }
+    // Gemini's status line names it, and the record of that line keeps it.
+    if (panePrograms.get(paneId) === 'gemini') return { mode: geminiPermissionLabel((await readGeminiTee(sessionId))?.permission) };
     let screen = '';
     try { screen = await readPane(paneId); } catch { return { mode: null }; }
     if (!screen || notClaude(paneId, screen)) return { mode: null };

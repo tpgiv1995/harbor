@@ -113,8 +113,8 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
     setAnswerError(null);
     if (!keepsCardUp) setMenu(null);
     try {
-      const expect = menu?.codex?.sign;
-      const res = await client.call('session:menu-answer', { pane, sessionId, action: expect ? { ...action, expect } : action });
+      const expect = (menu?.codex || menu?.gemini)?.sign;
+      const res = await client.call('session:menu-answer', { pane, sessionId, action: expect ? { ...action, expect, ...(menu.gemini ? { gemini: true } : {}) } : action });
       if (res?.ok === false) {
         if (action.type === 'permission-feedback') setFailedFeedback({ text: action.text, reason: res.reason || 'Feedback delivery could not be confirmed.' });
         await failed(menu, res.reason || 'that answer did not land');
@@ -177,7 +177,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
   if (menu.kind === 'model-switch') return <ModelSwitchCard menu={menu} busy={busy} error={answerError} onAction={answer} />;
   // Gemini's first-run pages, answered from the phone the same way (2026-11-24).
   if (menu.kind === 'gemini-setup') return <GeminiSetupCard menu={menu} busy={busy} error={answerError} onAction={answer} />;
-  if (menu.permission) return <div className="phone-hook-prompt"><ScrapedPermissionCard key={`${sessionId}:${menu.question}`}
+  if (menu.permission) return <div className="phone-hook-prompt"><ScrapedPermissionCard key={`${sessionId}:${menu.gemini?.sign || menu.question}`}
     menu={menu} device="phone" busy={busy} error={answerError} onAction={answer} /></div>;
 
   // The no-dead-end panel: an unrecognized blocker shows its raw screen tail

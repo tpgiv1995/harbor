@@ -118,6 +118,61 @@ test('--home names another Google account: its own folder on the command line, a
   assert.match(fails(['--provider', 'gemini', '--home', 'nonsense']), /names neither a gemini profile nor a config home/);
 });
 
+// What the status record of a conversation says (gemini-status-tee.cjs).
+function seedRecord(id, record) {
+  const dir = path.join(profile, '.cache', 'harbor', 'context');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `gemini-${id}.json`), typeof record === 'string' ? record : JSON.stringify(record));
+}
+const agy16 = path.join(root, 'tools', '1.6.4', 'agy.exe');
+fs.mkdirSync(path.dirname(agy16), { recursive: true });
+fs.writeFileSync(agy16, '');
+const modern = (args) => words(run(['--provider', 'gemini', ...args], { HARBOR_AGY_BIN: agy16 }));
+const file = (mode) => settingsPathFor(work, cacheDir, true, mode);
+
+test('each permission mode has its flag and a settings file of its own; Ask is the settings file alone', () => {
+  for (const [mode, flags] of [['auto', ['--mode', 'auto']], ['accept-edits', ['--mode', 'accept-edits']], ['ask', []], ['plan', ['--mode', 'plan']], ['full', ['--dangerously-skip-permissions']]]) {
+    assert.deepEqual(modern(['--permission', mode]), [agy16, '--no-server', ...flags, '--settings', file(mode)], mode);
+  }
+  assert.deepEqual(modern([]), modern(['--permission', 'full']), 'full access stays the default');
+  assert.equal(new Set(['auto', 'accept-edits', 'ask', 'plan', 'full'].map(file)).size, 5);
+  assert.match(fails(['--provider', 'gemini', '--permission', 'read-only']), /unknown --permission read-only \(auto, accept-edits, ask, plan, full\)/);
+  assert.match(fails(['--provider', 'gemini', '--search']), /--search is codex only/);
+});
+
+test('more folders go along, each as a full path', () => {
+  assert.deepEqual(modern(['--permission', 'ask', '--add-dir', root, '--add-dir', profile]).slice(-4), ['--add-dir', root, '--add-dir', profile]);
+  assert.match(fails(['--provider', 'gemini', '--add-dir', 'relative']), /--add-dir needs a full path/);
+});
+
+test('a resume comes back in the mode the session was in, and never in a wider one', () => {
+  const id = '22222222-3333-4444-8555-666666666666';
+  const flagsOf = (argv) => argv.slice(2, argv.indexOf('--settings') + 2);
+  seedRecord(id, { conversation_id: id, permission: 'accept-edits' });
+  assert.deepEqual(flagsOf(modern(['--resume-id', id])), ['--mode', 'accept-edits', '--settings', file('accept-edits')]);
+  seedRecord(id, { conversation_id: id, permission: 'ask' });
+  assert.deepEqual(flagsOf(modern(['--resume-id', id])), ['--settings', file('ask')]);
+  assert.deepEqual(flagsOf(modern(['--resume-id', id, '--permission', 'plan'])), ['--mode', 'plan', '--settings', file('plan')], 'a picked mode wins');
+  seedRecord(id, '{"conversation_id":');
+  assert.deepEqual(flagsOf(modern(['--resume-id', id])), ['--settings', file('ask')], 'a record nobody can read');
+  // Nothing kept: the mode new sessions start in, which is full access unless Preferences says otherwise.
+  seedRecord(id, { conversation_id: id });
+  assert.deepEqual(flagsOf(modern(['--resume-id', id])), ['--dangerously-skip-permissions', '--settings', file('full')]);
+});
+
+test('another effort for a closed session keeps its model', () => {
+  seedConversation(profile, CONV, 'gemini-4-hydrogen-low');
+  assert.deepEqual(modern(['--resume-id', CONV, '--effort', 'high']).slice(-6), ['--conversation', CONV, '--model', 'gemini-4-hydrogen', '--effort', 'high']);
+});
+
+test('an agy without modes is told apart from one that has them: only full access starts on it', () => {
+  const old = path.join(root, 'tools', '1.5.14', 'agy.exe');
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.writeFileSync(old, '');
+  assert.match(fails(['--provider', 'gemini', '--permission', 'ask'], { HARBOR_AGY_BIN: old }), /too old to choose permissions/);
+  assert.match(run(['--provider', 'gemini'], { HARBOR_AGY_BIN: old }), /--dangerously-skip-permissions/);
+});
+
 test('without agy installed the launch says so instead of failing on a bare name', () => {
   const message = fails(['--provider', 'gemini'], { HARBOR_AGY_BIN: path.join(root, 'nope', 'agy.exe') });
   assert.match(message, /Gemini's CLI \(agy\) was not found/);
@@ -130,11 +185,12 @@ test('the dry run writes nothing: the per-folder settings file appears only on a
 });
 
 test('the daemon allowlist passes a Gemini pane its USERPROFILE override, no self-update and the context dir, and only to Gemini panes', () => {
-  const source = { USERPROFILE: 'D:\\other-root', HARBOR_CONTEXT_DIR: 'D:\\ctx', CLAUDE_CONFIG_DIR: 'D:\\claude' };
+  const source = { USERPROFILE: 'D:\\other-root', HARBOR_CONTEXT_DIR: 'D:\\ctx', CLAUDE_CONFIG_DIR: 'D:\\claude', HARBOR_GEMINI_PERMISSION: 'ask' };
   const gemini = sessiondChildEnv(source, { agent: 'gemini' });
   assert.equal(gemini.USERPROFILE, 'D:\\other-root');
   assert.equal(gemini.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
   assert.equal(gemini.HARBOR_CONTEXT_DIR, 'D:\\ctx');
+  assert.equal(gemini.HARBOR_GEMINI_PERMISSION, 'ask', 'the status record learns the mode from it');
   const claude = sessiondChildEnv(source, { agent: 'claude' });
   assert.equal(claude.AGY_CLI_DISABLE_AUTO_UPDATE, undefined, 'the allowlist keeps other variables out of every other child');
   assert.equal(claude.HARBOR_CONTEXT_DIR, undefined);
@@ -185,9 +241,10 @@ test('every flag bin/ai passes is one the REAL agy defines', (t) => {
     env: { ...process.env, USERPROFILE: scratch, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
   });
   const text = `${help.stdout}${help.stderr}`;
-  for (const flag of ['--dangerously-skip-permissions', '--settings', '--conversation', '--model', '--effort', '-i']) {
+  for (const flag of ['--dangerously-skip-permissions', '--settings', '--conversation', '--model', '--effort', '-i', '--mode', '--add-dir', '--no-server']) {
     assert.ok(new RegExp(`(^|\\s)${flag}(\\s|,)`, 'm').test(text), `this agy does not define ${flag}, which bin/ai passes`);
   }
+  assert.match(text, /--mode\s.*\(accept-edits, auto, plan\)/, 'the modes bin/ai names; a new one here is one to look at');
   assert.match(text, /--prompt\s+Alias for --print/, '--prompt is --print, which is why a pane uses -i');
 });
 

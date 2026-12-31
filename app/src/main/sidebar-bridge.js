@@ -5,6 +5,7 @@ const fsp = require('node:fs/promises');
 const { createControlClient } = require('./session-daemon/factory.js');
 const { createHistoryProvider } = require('./providers/history.js');
 const { buildProviderPreview } = require('./providers/provider-preview.js');
+const { keepPermissionOfPane } = require('./providers/gemini-launch.js');
 const { acquireStoreLock, saveUnderLock, withFreshDocument, textOf } = require('./store-lock.js');
 const { createProviderSessionLinker, codexTitleIndex } = require('./providers/provider-session-link.js');
 const { mergeSidebarModel, paneProvider, sleptSince } = require('../shared/sidebar-model.cjs');
@@ -635,6 +636,11 @@ function createSidebarBridge(options = {}) {
       },
       annotateSessionIdentity: async (paneId, identity) => {
         if (!daemonClient) throw new Error('provider identity annotation unavailable while daemon is disconnected');
+        const contextDir = options.ownerOptions?.contextCacheDir;
+        if (identity.agent === 'gemini' && contextDir) {
+          try { keepPermissionOfPane(identity.agentSession, liveState.panes.find((pane) => pane.pane_id === paneId)?.argv, { contextDir }); }
+          catch (error) { emitter.emit('error', error); }
+        }
         return daemonClient.annotateSessionIdentity(paneId, identity);
       },
       rememberLink: (fact) => providerHistory?.rememberLink(fact),
@@ -686,7 +692,16 @@ function createSidebarBridge(options = {}) {
     const entry = options.liveSessions?.get(id);
     return entry?.entrypoint === 'cli' && !paneOfLive(entry) ? { status: entry.status, waitingFor: entry.waitingFor } : null;
   };
+  // A Gemini window's request, by the record of its status line (gemini-waits.js). One an earlier launch left says nothing.
+  const geminiPane = (id) => resolvedPanes().find((pane) => pane.agent === 'gemini' && !pane.exited && sessionId(pane) === id) || null;
+  const geminiWaitsHere = (id) => {
+    const asked = options.geminiWaits?.get(id);
+    if (!asked?.waits) return false;
+    const pane = geminiPane(id);
+    return Boolean(pane) && !(asked.atMs < Date.parse(pane.created_at || ''));
+  };
   const waitsHere = (id) => {
+    if (geminiWaitsHere(id)) return true;
     const entry = options.liveSessions?.get(id);
     return entry?.entrypoint === 'cli' && entry.status === 'blocked' && Boolean(paneOfLive(entry));
   };
@@ -925,6 +940,10 @@ function createSidebarBridge(options = {}) {
         },
         onEvent: (event) => {
           liveState = applyWorkspaceEvent(liveState, event);
+          if (event?.event === 'pane.closed') {
+            const pane = resolvedPanes().find((item) => item.pane_id === event.data?.pane_id);
+            emitter.emit('pane-closed', { paneId: event.data?.pane_id, sessionId: pane ? sessionId(pane) : null });
+          }
           if (event?.event === 'pane.agent_status_changed') {
             onPaneAgentStatus(event);
           } else if (event?.event === 'pane.active') {
@@ -1221,6 +1240,12 @@ function createSidebarBridge(options = {}) {
     // events the notifier reads. The rail takes only "it waits" (waitsHere): a
     // window's own transcript says more about the rest.
     paneStatuses: (ids) => ids.flatMap((id) => {
+      const gemini = geminiPane(id);
+      // Nothing else tells the notifier what a Gemini pane does, and it speaks up only for one it has seen at work.
+      if (gemini) {
+        const said = { pane_id: gemini.pane_id, workspace_id: gemini.workspace_id };
+        return [{ ...said, agent_status: 'working', waiting_for: null }, ...(geminiWaitsHere(id) ? [{ ...said, agent_status: 'blocked', waiting_for: 'permission prompt' }] : [])];
+      }
       const entry = options.liveSessions?.get(id);
       const pane = entry?.entrypoint === 'cli' ? paneOfLive(entry) : null;
       return pane ? [{ pane_id: pane.pane_id, workspace_id: pane.workspace_id, agent_status: entry.status, waiting_for: entry.waitingFor }] : [];

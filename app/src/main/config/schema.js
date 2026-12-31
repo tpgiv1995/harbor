@@ -72,6 +72,7 @@ const SCHEMA = Object.freeze({
   preferences: {
     claudeAutoMode: false,
     codexAutoMode: false,
+    geminiAutoMode: false,
     resumeKeepsMode: false,
     turnCards: false,
     promptSuggestions: false,

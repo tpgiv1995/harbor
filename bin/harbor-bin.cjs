@@ -13,16 +13,17 @@ const { poolSlotRefusal } = require('../app/src/shared/lane/resume-guard.cjs');
 const {
   resolveGeminiConfigSync, geminiChildEnv, geminiStateDir, geminiAccountRoot, geminiAccountArgs, setGeminiAccount,
 } = require('../app/src/main/providers/gemini-config.js');
-const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel } = require('../app/src/main/providers/gemini-launch.js');
+const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel, lastGeminiPermission, keepLaunchedPermission, ownToolPermission } = require('../app/src/main/providers/gemini-launch.js');
 const { contextDirFromEnv } = require('../app/src/main/providers/gemini-status-tee.cjs');
 const { splitGeminiModel } = require('../app/src/main/providers/gemini-model-catalog.js');
 const { readCodexResumePermission } = require('../app/src/main/providers/codex-resume-settings.js');
 const { hideTrials } = require('../app/src/daemon/codex-input-state.js');
 const { DEFAULT_CODEX_PERMISSION, isCodexPermission, codexPermissionArgs } = require('../app/src/shared/codex-permission.cjs');
+const { DEFAULT_GEMINI_PERMISSION, isGeminiPermission, geminiPermissionArgs } = require('../app/src/shared/gemini-permission.cjs');
 const { lastPermissionMode, resumeModeArgs } = require('../app/src/main/providers/claude-resume-mode.js');
 const { recordedModelAndEffort, homeModelVariant, modelEffortArgs } = require('../app/src/main/providers/claude-resume-model.js');
 const { modelForPlan } = require('../app/src/main/providers/plan-models.js');
-const { normalizePreferences, claudePermissionArgs, codexDefaultPermission } = require('../app/src/shared/preferences.cjs');
+const { normalizePreferences, claudePermissionArgs, codexDefaultPermission, geminiDefaultPermission } = require('../app/src/shared/preferences.cjs');
 const { withLock } = require('../app/src/shared/os-lock.cjs');
 
 const BIN_DIR = __dirname;
@@ -376,6 +377,7 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
     if (sourceEnv.HARBOR_ASK_DIR) env.HARBOR_ASK_DIR = sourceEnv.HARBOR_ASK_DIR;
     // Which launch a status record belongs to (gemini-status-tee.cjs).
     if (sourceEnv.HARBOR_LAUNCH_MS) env.HARBOR_LAUNCH_MS = sourceEnv.HARBOR_LAUNCH_MS;
+    if (sourceEnv.HARBOR_GEMINI_PERMISSION) env.HARBOR_GEMINI_PERMISSION = sourceEnv.HARBOR_GEMINI_PERMISSION;
   }
   if (sourceEnv.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = sourceEnv.CLAUDE_CONFIG_DIR;
   if (sourceEnv.CODEX_HOME) env.CODEX_HOME = sourceEnv.CODEX_HOME;
@@ -917,11 +919,13 @@ function geminiModelFlags(model, effort) {
 
 // `-i` is agy's initial-prompt-then-interactive flag. `--prompt` is an alias for `--print` (headless, exits after one
 // answer), so it must never be used for a pane.
-function geminiArgv({ resumeId = '', model = '', effort = '', prompt = '' }) {
+function geminiArgv({ resumeId = '', model = '', effort = '', permission = '', addDirs = [], prompt = '' }) {
+  const mode = permission || DEFAULT_GEMINI_PERMISSION;
   if (resumeId && !GEMINI_CONVERSATION_RE.test(resumeId)) throw new Error(`--resume-id ${resumeId} is not a conversation id`);
   return [
-    geminiBin(), '--dangerously-skip-permissions',
-    '--settings', settingsPathFor(process.cwd(), runtime().cacheDir),
+    geminiBin(), ...geminiPermissionArgs(mode),
+    '--settings', settingsPathFor(process.cwd(), runtime().cacheDir, false, mode),
+    ...addDirs.flatMap((dir) => ['--add-dir', dir]),
     ...(resumeId ? ['--conversation', resumeId] : []),
     ...geminiModelFlags(model, effort),
     ...(prompt ? ['-i', prompt] : []),
@@ -972,11 +976,12 @@ function parseAi(args, { preferences } = {}) {
   if (!['claude', 'codex', 'cursor', 'gemini'].includes(provider)) throw new Error(`unknown provider: ${provider}`);
   if (provider === 'claude' && resumeId) throw new Error('--resume-id is codex/cursor/gemini only; claude resumes via claude-sessions');
   if (provider !== 'claude' && sessionId) throw new Error('--session-id is claude only');
-  if (permission && provider !== 'codex') throw new Error('--permission is codex only');
-  if ((search || addDirs.length) && provider !== 'codex') throw new Error('--search and --add-dir are codex only');
+  if ((permission || addDirs.length) && !['codex', 'gemini'].includes(provider)) throw new Error('--permission and --add-dir are codex and gemini only');
+  if (search && provider !== 'codex') throw new Error('--search is codex only');
   const relative = addDirs.find((dir) => !path.isAbsolute(dir));
   if (relative) throw new Error(`--add-dir needs a full path, got ${relative}`);
-  if (permission && !isCodexPermission(permission)) throw new Error(`unknown --permission ${permission} (auto, ask, read-only, full)`);
+  if (permission && provider === 'codex' && !isCodexPermission(permission)) throw new Error(`unknown --permission ${permission} (auto, ask, read-only, full)`);
+  if (permission && provider === 'gemini' && !isGeminiPermission(permission)) throw new Error(`unknown --permission ${permission} (auto, accept-edits, ask, plan, full)`);
   let argv;
   if (provider === 'claude') argv = [claudeBin(), ...claudePermissionArgs(preferences), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []), ...(sessionId ? ['--session-id', sessionId] : [])];
   // A resume that names no --permission is composed again in ai(), once the
@@ -997,7 +1002,7 @@ function parseAi(args, { preferences } = {}) {
   // with no install session behind it). Harbor's rule, the one --no-daemon
   // enforces for codex, is that no
   // CLI updates itself under a pane. A hidden flag, present from 2026.08.11.
-  else if (provider === 'gemini') argv = geminiArgv({ resumeId, model, effort, prompt });
+  else if (provider === 'gemini') argv = geminiArgv({ resumeId, model, effort, permission: permission || (resumeId ? '' : geminiDefaultPermission(preferences)), addDirs, prompt });
   else argv = resumeId
     ? [providerBin('cursor'), '--force', '--trust', '--disable-auto-update', '--resume', resumeId]
     : [providerBin('cursor'), '--force', '--trust', '--disable-auto-update', ...(model ? ['--model', model] : [])];
@@ -1010,7 +1015,7 @@ async function ai(args) {
   const preferences = harborPreferences();
   const parsed = parseAi(args, { preferences });
   if (parsed.help) {
-    process.stdout.write('ai [--home PROFILE|CONFIG_HOME] [--provider claude|codex|cursor|gemini] [--model MODEL] [--effort LEVEL] [--resume-id ID] [--session-id UUID] [--permission auto|ask|read-only|full] [--search] [--add-dir DIR] [--here] [PROMPT]\n');
+    process.stdout.write('ai [--home PROFILE|CONFIG_HOME] [--provider claude|codex|cursor|gemini] [--model MODEL] [--effort LEVEL] [--resume-id ID] [--session-id UUID] [--permission auto|ask|read-only|full (codex), auto|accept-edits|ask|plan|full (gemini)] [--search] [--add-dir DIR] [--here] [PROMPT]\n');
     return 0;
   }
   const childEnv = { ...process.env };
@@ -1037,6 +1042,12 @@ async function ai(args) {
   // Another Google account runs on its own folder and sign-in; without --home, or with the user's own folder, agy runs
   // on the sign-in this Windows user has (gemini-config.js).
   if (parsed.provider === 'gemini') {
+    // A resume comes back in the permission mode the session was in (gemini-launch.js keeps it).
+    if (parsed.resumeId && !parsed.permission) {
+      parsed.permission = lastGeminiPermission(parsed.resumeId) || geminiDefaultPermission(preferences);
+      parsed.argv = geminiArgv(parsed);
+    }
+    parsed.permission ||= geminiDefaultPermission(preferences);
     setGeminiAccount(childEnv, geminiAccount);
     parsed.argv.splice(1, 0, ...geminiAccountArgs(geminiAccount));
   }
@@ -1047,11 +1058,12 @@ async function ai(args) {
   const geminiRoot = parsed.provider === 'gemini' ? (geminiAccount || childEnv.USERPROFILE || os.homedir()) : null;
   // A Gemini resume reopens the conversation on the model it last answered with, as Codex's does (agy's own default
   // is the quota-expensive one). Named flags win; nothing readable means no --model, said by omission.
-  if (parsed.provider === 'gemini' && parsed.resumeId && !parsed.model && !parsed.effort) {
+  if (parsed.provider === 'gemini' && parsed.resumeId && !parsed.model) {
     const recovered = lastGeminiModel(geminiStateDir(geminiRoot), parsed.resumeId);
     if (recovered) {
       const at = parsed.argv.indexOf('--conversation');
-      parsed.argv.splice(at + 2, 0, '--model', recovered);
+      // Another effort was picked for it: the same family, beside the --effort that is there.
+      parsed.argv.splice(at + 2, 0, '--model', parsed.effort ? splitGeminiModel(recovered)?.family || recovered : recovered);
     }
   }
   // Never in a workspace-pool slot, new or resumed: the slot belongs to a lane (docs/claude/lanes.md).
@@ -1086,6 +1098,7 @@ async function ai(args) {
       ...codexPaneControls({ version: codexCliVersion(parsed.argv[0], childEnv), codexHome }),
     ]);
   }
+  const geminiOwn = parsed.provider === 'gemini' ? ownToolPermission(geminiStateDir(geminiRoot)) : null;
   if (parsed.provider === 'gemini') {
     // The pin is installed under its exact version. For an unversioned install ask the binary itself.
     const bin = parsed.argv[0];
@@ -1097,8 +1110,10 @@ async function ai(args) {
       if (!version) throw new Error('Could not verify the Gemini CLI version before launch');
     }
     if (semverAtLeast(version, [1, 6, 0])) {
-      parsed.argv[parsed.argv.indexOf('--settings') + 1] = settingsPathFor(process.cwd(), runtime().cacheDir, true);
+      parsed.argv[parsed.argv.indexOf('--settings') + 1] = settingsPathFor(process.cwd(), runtime().cacheDir, true, parsed.permission, geminiOwn);
       parsed.argv.splice(1, 0, '--no-server');
+    } else if (parsed.permission !== DEFAULT_GEMINI_PERMISSION) {
+      throw new Error('This Gemini CLI is too old to choose permissions with (1.6 or newer is needed)');
     }
   }
   if (dryRun) {
@@ -1109,8 +1124,9 @@ async function ai(args) {
     // After the dry-run exit on purpose: a dry run writes nothing. The tee reads agy's environment, which is the
     // child's, so the context dir travels in it (the same HARBOR_CONTEXT_DIR switch the Claude tee honours).
     const contextDir = contextDirFromEnv(process.env);
-    prepareGeminiLaunch({ cwd: process.cwd(), cacheDir: runtime().cacheDir, contextDir, standalone: parsed.argv[1] === '--no-server' });
-    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir, HARBOR_LAUNCH_MS: String(Date.now()) });
+    prepareGeminiLaunch({ cwd: process.cwd(), cacheDir: runtime().cacheDir, contextDir, standalone: parsed.argv[1] === '--no-server', permission: parsed.permission, own: geminiOwn });
+    if (parsed.resumeId) keepLaunchedPermission(parsed.resumeId, parsed.permission, { contextDir });
+    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir, HARBOR_LAUNCH_MS: String(Date.now()), HARBOR_GEMINI_PERMISSION: parsed.permission });
   }
   // A session started without an id gets one here, before the binary is resolved
   // to a path the daemon might not know as claude.

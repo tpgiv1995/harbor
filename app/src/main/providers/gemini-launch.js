@@ -3,7 +3,7 @@
 // What a Gemini pane needs on disk before `agy` starts (2026-11-23).
 //
 //   <cacheDir>/gemini/statusline.cmd         the status line command agy runs (a `.cmd` wrapper around the tee script)
-//   <cacheDir>/gemini/settings-<hash>.json   one file per working folder, handed to agy as `--settings <file>`:
+//   <cacheDir>/gemini/settings-<hash>.json   one file per working folder and permission mode, handed to agy as `--settings <file>`:
 //                                            { statusLine: { type: 'command', command: <wrapper> },
 //                                              trustedWorkspaces: [<cwd>], showFeedbackSurvey: false }
 //
@@ -20,6 +20,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { readGeminiRows, geminiChosenModel } = require('./gemini-model-catalog.js');
 const { contextDirFromEnv } = require('./gemini-status-tee.cjs');
+const { DEFAULT_GEMINI_PERMISSION, isGeminiPermission, geminiPermissionArgs, geminiPermissionSettings, geminiPermissionOfArgv } = require('../../shared/gemini-permission.cjs');
 
 const TEE_SCRIPT = path.join(__dirname, 'gemini-status-tee.cjs');
 const TEE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
@@ -32,8 +33,11 @@ function geminiDir(cacheDir) {
   return path.join(cacheDir, 'gemini');
 }
 
-function settingsPathFor(cwd, cacheDir, standalone = false) {
-  return path.join(geminiDir(cacheDir), `settings-${folderKey(cwd)}${standalone ? '-standalone' : ''}.json`);
+// The mode is in the name, and so is an account's own "strict": two launches in one folder, one in Ask and one with full
+// access, must never share a file.
+function settingsPathFor(cwd, cacheDir, standalone = false, permission = DEFAULT_GEMINI_PERMISSION, own = null) {
+  const mode = permission === DEFAULT_GEMINI_PERMISSION ? '' : `-${permission}${own === 'strict' ? '-strict' : ''}`;
+  return path.join(geminiDir(cacheDir), `settings-${folderKey(cwd)}${standalone ? '-standalone' : ''}${mode}.json`);
 }
 
 function wrapperPathFor(cacheDir) {
@@ -64,8 +68,52 @@ function writeIfDifferent(file, text, fsImpl) {
   return true;
 }
 
+// The account's own rule for when to ask (toolPermission in its settings.json), or null.
+function ownToolPermission(stateDir, fsImpl = fs) {
+  try { return JSON.parse(fsImpl.readFileSync(path.join(stateDir, 'settings.json'), 'utf8')).toolPermission || null; } catch { return null; }
+}
+
+function permissionIn(file, fsImpl) {
+  try {
+    const { permission } = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+    return isGeminiPermission(permission) ? permission : null;
+  } catch { return null; }
+}
+
+// A SESSION'S MODE IS WRITTEN DOWN TWICE. Its status record has the mode it is in now, but no status line runs on macOS or
+// Linux, or under a cache folder cmd.exe cannot be handed. So the mode it was LAUNCHED in is kept in a small file too: by
+// bin/ai for a resume, which knows the conversation, and by the app when it links a new pane to its conversation. Full access
+// needs no file: a session nobody wrote a mode down for ran with it, or before Harbor offered modes.
+const launchedFile = (contextDir, id) => path.join(contextDir, `gemini-mode-${id}.json`);
+function keepLaunchedPermission(conversationId, permission, { contextDir = contextDirFromEnv(process.env), fsImpl = fs } = {}) {
+  if (!isGeminiPermission(permission)) return;
+  if (permission === DEFAULT_GEMINI_PERMISSION) fsImpl.rmSync(launchedFile(contextDir, conversationId), { force: true });
+  else writeIfDifferent(launchedFile(contextDir, conversationId), JSON.stringify({ permission }), fsImpl);
+}
+const keepPermissionOfPane = (conversationId, argv, options) => keepLaunchedPermission(conversationId, geminiPermissionOfArgv(argv), options);
+
+// The permission mode a conversation was last in; null when nothing says one. A file that is there and cannot be read never
+// widens a session.
+function lastGeminiPermission(conversationId, { contextDir = contextDirFromEnv(process.env), fsImpl = fs } = {}) {
+  for (const file of [path.join(contextDir, `gemini-${conversationId}.json`), launchedFile(contextDir, conversationId)]) {
+    let text;
+    try { text = fsImpl.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') continue; return 'ask'; }
+    try { const { permission } = JSON.parse(text); if (isGeminiPermission(permission)) return permission; } catch { return 'ask'; }
+  }
+  return null;
+}
+
+// The flags for a resume typed by hand (the rail's copied command). Only the launch settings say what Ask is and that the
+// account's own "never ask" does not count, so the command names the file they are in. Null with full access.
+function geminiResumeArgs({ conversationId, cwd, cacheDir, contextDir, stateDir, fsImpl = fs }) {
+  const mode = lastGeminiPermission(conversationId, { contextDir, fsImpl });
+  if (!mode || mode === DEFAULT_GEMINI_PERMISSION) return null;
+  return [...geminiPermissionArgs(mode), '--settings', settingsPathFor(cwd, cacheDir, true, mode, ownToolPermission(stateDir, fsImpl))];
+}
+
 // Old per-conversation tee files: one small file per conversation never goes away on its own, so a launch sweeps the
-// ones nobody has written for two weeks (plus orphaned temp files). Bounded work: one readdir.
+// ones nobody has written for two weeks (plus orphaned temp files). Bounded work: one readdir. The record of a session
+// that asks stays: without it a resume would come back with full access.
 function pruneTeeFiles(contextDir, { fsImpl = fs, now = Date.now(), maxAgeMs = TEE_MAX_AGE_MS } = {}) {
   let removed = 0;
   let names = [];
@@ -74,7 +122,10 @@ function pruneTeeFiles(contextDir, { fsImpl = fs, now = Date.now(), maxAgeMs = T
     if (!/^gemini-[0-9a-f-]{36}\.json(\.tmp-\d+)?$/i.test(name)) continue;
     const file = path.join(contextDir, name);
     try {
-      if (now - fsImpl.statSync(file).mtimeMs > maxAgeMs) { fsImpl.rmSync(file, { force: true }); removed += 1; }
+      if (now - fsImpl.statSync(file).mtimeMs <= maxAgeMs) continue;
+      if (name.endsWith('.json') && ![null, DEFAULT_GEMINI_PERMISSION].includes(permissionIn(file, fsImpl))) continue;
+      fsImpl.rmSync(file, { force: true });
+      removed += 1;
     } catch { /* gone already */ }
   }
   return removed;
@@ -84,13 +135,13 @@ function pruneTeeFiles(contextDir, { fsImpl = fs, now = Date.now(), maxAgeMs = T
 // survive `cmd /c` (a space in the cache folder), the status line is left out rather than shipped broken: the pane
 // still works, the linker falls back to folder and start time.
 function prepareGeminiLaunch({
-  cwd, cacheDir, standalone = false, contextDir = null, execPath = process.execPath, script = TEE_SCRIPT,
+  cwd, cacheDir, standalone = false, permission = DEFAULT_GEMINI_PERMISSION, own = null, contextDir = null, execPath = process.execPath, script = TEE_SCRIPT,
   electron = Boolean(process.versions.electron), platform = process.platform, fsImpl = fs, now = Date.now,
 }) {
   const wrapper = wrapperPathFor(cacheDir);
   // showFeedbackSurvey: agy's "How's the CLI experience so far?" survey replaces the prompt box after a turn and holds
   // it until a key answers it, so every Harbor send to that window failed with "no prompt box" (2026-11-25).
-  const settings = { trustedWorkspaces: [cwd], showFeedbackSurvey: false };
+  const settings = { trustedWorkspaces: [cwd], showFeedbackSurvey: false, ...geminiPermissionSettings(permission, own) };
   // 1.5 rejects unknown keys. Concurrent launches of different builds must never share this file.
   if (standalone) Object.assign(settings, { sharedServer: 'off', agentViewOnStart: false });
   let statusLine = false;
@@ -99,7 +150,7 @@ function prepareGeminiLaunch({
     settings.statusLine = { type: 'command', command: wrapper };
     statusLine = true;
   }
-  const file = settingsPathFor(cwd, cacheDir, standalone);
+  const file = settingsPathFor(cwd, cacheDir, standalone, permission, own);
   writeIfDifferent(file, `${JSON.stringify(settings, null, 2)}\n`, fsImpl);
   if (contextDir) pruneTeeFiles(contextDir, { fsImpl, now: now() });
   return { settingsFile: file, wrapper: statusLine ? wrapper : null, statusLine };
@@ -155,7 +206,7 @@ function lastGeminiModel(stateDir, conversationId, {
 }
 
 module.exports = {
-  lastGeminiModel,
+  lastGeminiModel, lastGeminiPermission, keepLaunchedPermission, keepPermissionOfPane, ownToolPermission, geminiResumeArgs,
   TEE_SCRIPT, TEE_MAX_AGE_MS, CMD_SAFE, folderKey, geminiDir, settingsPathFor, wrapperPathFor, wrapperText,
   pruneTeeFiles, prepareGeminiLaunch,
 };

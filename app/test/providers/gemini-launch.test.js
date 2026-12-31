@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  prepareGeminiLaunch, settingsPathFor, wrapperPathFor, wrapperText, pruneTeeFiles, lastGeminiModel, folderKey, CMD_SAFE,
+  prepareGeminiLaunch, settingsPathFor, wrapperPathFor, wrapperText, pruneTeeFiles, lastGeminiModel, geminiResumeArgs, lastGeminiPermission,
+  keepLaunchedPermission, keepPermissionOfPane, ownToolPermission, folderKey, CMD_SAFE,
 } = require('../../src/main/providers/gemini-launch.js');
 
 const tmp = (t) => {
@@ -102,7 +103,11 @@ test('tee files nobody has written for two weeks are swept, nothing else is', (t
   const freshTee = make('gemini-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.json', 1 * DAY);
   const claudeTee = make('11111111-2222-4333-8444-555555555555.json', 90 * DAY);
   const other = make('gemini-notes.json', 90 * DAY);
+  const asks = make('gemini-bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee.json', 90 * DAY);
+  fs.writeFileSync(asks, '{"permission":"ask"}');
+  fs.utimesSync(asks, new Date(now - 90 * DAY), new Date(now - 90 * DAY));
   assert.equal(pruneTeeFiles(dir, { now }), 2);
+  assert.equal(fs.existsSync(asks), true, 'without its record a session that asks would come back with full access');
   assert.equal(fs.existsSync(oldTee), false);
   assert.equal(fs.existsSync(oldTemp), false);
   for (const kept of [freshTee, claudeTee, other]) assert.equal(fs.existsSync(kept), true, `${path.basename(kept)} is not a stale gemini tee`);
@@ -181,4 +186,50 @@ test('a modern launch overrides Agent View and the server without changing the l
   assert.equal(read(modern).agentViewOnStart, false);
   assert.equal(read(modern).sharedServer, 'off');
   assert.equal(read(legacy).agentViewOnStart, undefined);
+});
+
+test('the launch settings of a mode that asks outrank an account set to never ask', (t) => {
+  const cacheDir = tmp(t);
+  const settings = (permission) => JSON.parse(fs.readFileSync(prepareGeminiLaunch({ cwd: 'C:\\work\\demo', cacheDir, standalone: true, permission }).settingsFile, 'utf8'));
+  // Measured on 1.6.4: an account's own toolPermission "always-proceed" left Ask asking nothing without this.
+  for (const mode of ['auto', 'accept-edits', 'ask', 'plan']) assert.equal(settings(mode).toolPermission, 'request-review', mode);
+  assert.equal(settings('ask').agentMode, '', 'without it agy starts in Auto');
+  assert.equal('agentMode' in settings('auto'), false, 'its flag says it');
+  assert.equal('toolPermission' in settings('full'), false);
+  // "strict" asks for more than any mode here, so an account that has it keeps it, in a file of its own.
+  const strict = prepareGeminiLaunch({ cwd: 'C:\\work\\demo', cacheDir, standalone: true, permission: 'ask', own: 'strict' }).settingsFile;
+  assert.equal(JSON.parse(fs.readFileSync(strict, 'utf8')).toolPermission, 'strict');
+  assert.equal(settings('ask').toolPermission, 'request-review');
+  const stateDir = tmp(t);
+  assert.equal(ownToolPermission(stateDir), null);
+  fs.writeFileSync(path.join(stateDir, 'settings.json'), '{"toolPermission":"strict"}');
+  assert.equal(ownToolPermission(stateDir), 'strict');
+  assert.deepEqual(settings(undefined), settings('full'));
+});
+
+test('a resume command typed by hand keeps the mode, through the settings file that holds it', (t) => {
+  const contextDir = tmp(t);
+  const say = (record) => { fs.writeFileSync(path.join(contextDir, `gemini-${CONV}.json`), JSON.stringify(record)); return geminiResumeArgs({ conversationId: CONV, cwd: 'C:\\work\\demo', cacheDir: 'C:\\cache', contextDir, stateDir: contextDir }); };
+  const file = (mode) => settingsPathFor('C:\\work\\demo', 'C:\\cache', true, mode);
+  assert.deepEqual(say({ permission: 'ask' }), ['--settings', file('ask')]);
+  assert.deepEqual(say({ permission: 'auto' }), ['--mode', 'auto', '--settings', file('auto')]);
+  assert.equal(say({ permission: 'full' }), null);
+  assert.equal(say({}), null, 'from before Harbor offered modes');
+});
+
+test('where no status line runs, the mode a session was launched in is kept all the same', (t) => {
+  const contextDir = tmp(t);
+  const at = (argv) => { keepPermissionOfPane(CONV, argv, { contextDir }); return lastGeminiPermission(CONV, { contextDir }); };
+  assert.equal(at(['agy', '--dangerously-skip-permissions', '--settings', 'x.json']), null, 'full access needs no file');
+  assert.deepEqual(fs.readdirSync(contextDir), []);
+  assert.equal(at(['agy', '--mode', 'plan', '--settings', 'x-plan.json']), 'plan');
+  assert.equal(at(['agy', '--settings', settingsPathFor('/work', '/cache', true, 'ask')]), 'ask');
+  assert.equal(at(['agy', '--settings', settingsPathFor('/work', '/cache', true, 'ask', 'strict')]), 'ask');
+  assert.equal(at(undefined), 'ask', 'a pane whose command is not known says nothing');
+  // The record of the status line knows more: Shift+Tab, too.
+  fs.writeFileSync(path.join(contextDir, `gemini-${CONV}.json`), '{"permission":"auto"}');
+  assert.equal(lastGeminiPermission(CONV, { contextDir }), 'auto');
+  fs.rmSync(path.join(contextDir, `gemini-${CONV}.json`));
+  keepLaunchedPermission(CONV, 'full', { contextDir });
+  assert.equal(lastGeminiPermission(CONV, { contextDir }), null, 'reopened with full access');
 });

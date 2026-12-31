@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { legacyConfig } = require('../config/migrate.js');
 const { scriptExecArgs } = require('../script-exec.js');
 const { isCodexPermission } = require('../../shared/codex-permission.cjs');
+const { isGeminiPermission } = require('../../shared/gemini-permission.cjs');
 
 const CLAUDE_SESSIONS = path.resolve(__dirname, '../../../../bin/claude-sessions');
 const AI_BIN = path.resolve(__dirname, '../../../../bin/ai');
@@ -68,21 +69,22 @@ function buildResumeArgv({ id, detectedHome, profiles = legacyConfig().profiles,
   return argv;
 }
 
-// The launch choices only codex has, as bin/ai takes them. A mode is named only
+// The launch choices codex and gemini have, as bin/ai takes them. A mode is named only
 // when one was picked: without it a launch gets the default (which Preferences can
 // change) and a resume the mode the session last ran in.
-function codexChoiceArgs({ permission = null, search = false, addDirs = [] } = {}) {
-  if (permission && !isCodexPermission(permission)) throw new Error(`unknown Codex permission mode: ${permission}`);
+function choiceArgs(provider, { permission = null, search = false, addDirs = [] } = {}) {
+  if (!['codex', 'gemini'].includes(provider)) return [];
+  if (permission && !(provider === 'codex' ? isCodexPermission : isGeminiPermission)(permission)) throw new Error(`unknown ${provider === 'codex' ? 'Codex' : 'Gemini'} permission mode: ${permission}`);
   return [
     ...(permission ? ['--permission', permission] : []),
-    ...(search === true ? ['--search'] : []),
+    ...(search === true && provider === 'codex' ? ['--search'] : []),
     ...(Array.isArray(addDirs) ? addDirs : []).filter((dir) => typeof dir === 'string' && path.isAbsolute(dir)).flatMap((dir) => ['--add-dir', dir]),
   ];
 }
 
 // Codex/cursor/gemini resume rides bin/ai;
 // claude resume stays on bin/claude-sessions (live-guard, config homes).
-// `overrides` is what the config popover changed on a closed codex session.
+// `overrides` is what the config popover changed on a closed codex or gemini session.
 function buildProviderResumeArgv({ provider, id, detectedHome = null, profiles = legacyConfig().profiles, overrides = null }) {
   const argv = ['--provider', String(provider), '--resume-id', String(id)];
   // A Gemini home is the folder of one Google account (gemini-config.js). No home, no flag: the session resumes on the
@@ -95,10 +97,10 @@ function buildProviderResumeArgv({ provider, id, detectedHome = null, profiles =
     const home = profile?.configHome || (path.isAbsolute(detectedHome) ? detectedHome : null);
     if (home) argv.push('--home', home);
   }
-  if (provider === 'codex' && overrides) {
+  if ((provider === 'codex' || provider === 'gemini') && overrides) {
     if (overrides.model) argv.push('--model', String(overrides.model));
     if (overrides.effort) argv.push('--effort', String(overrides.effort));
-    argv.push(...codexChoiceArgs({ permission: overrides.permission }));
+    argv.push(...choiceArgs(provider, { permission: overrides.permission }));
   }
   return argv;
 }
@@ -131,7 +133,7 @@ function buildNewArgv({ account, profiles = legacyConfig().profiles, provider = 
   // started typing (2026-07-27).
   if (effort && effort !== 'default') argv.push('--effort', effort);
   if (provider === 'claude' && sessionId) argv.push('--session-id', sessionId);
-  if (provider === 'codex') argv.push(...codexChoiceArgs({ permission, search, addDirs }));
+  argv.push(...choiceArgs(provider, { permission, search, addDirs }));
   if (prompt != null && String(prompt)) argv.push(String(prompt));
   return argv;
 }

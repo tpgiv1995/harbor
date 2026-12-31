@@ -37,7 +37,7 @@ async function poll(screen, { blockedHint = false, agent = null } = {}) {
     sendLogFile: path.join(stateDir, 'send-log.jsonl'),
   });
   const menu = await send.getMenu({ pane: { paneId: 'p', workspaceId: 'w' }, blockedHint });
-  const shown = !menu ? 'none' : menu.kind === 'gemini-setup' ? `setup:${menu.page}` : menu.fallback ? 'panel' : 'menu';
+  const shown = !menu ? 'none' : menu.kind === 'gemini-setup' ? `setup:${menu.page}` : menu.fallback ? 'panel' : menu.gemini ? `request: ${menu.question}` : 'menu';
   return { shown, sent };
 }
 
@@ -57,10 +57,10 @@ test('the first-run pages are the Gemini setup card', async () => {
   }
 });
 
-test("agy's own questions (a permission, the folder trust) get the answer panel", async () => {
-  for (const name of ['permission-prompt', 'trust-dialog']) {
+test("agy's permission request gets the card, its folder trust the answer panel", async () => {
+  for (const [name, wanted] of [['permission-prompt', 'request: Run this command?'], ['trust-dialog', 'panel']]) {
     const { shown, sent } = await poll(box(name));
-    assert.equal(shown, 'panel', name);
+    assert.equal(shown, wanted, name);
     assert.deepEqual(sent, [], name);
   }
 });
@@ -105,16 +105,16 @@ test('a numbered list in a reply while agy runs background agents shows no card 
   assert.equal((await poll(idle)).shown, 'none', 'the same screen with agy idle and the agents still running');
 });
 
-// The other side: a real agy question still gets its panel with the agent panel drawn under it. This layout is
+// The other side: a real agy question still gets its card with the agent panel drawn under it. This layout is
 // CONSTRUCTED (the permission fixture over the captured panel): a question while subagents run was not measured.
-test("agy's own question still gets the answer panel with background agents listed under it", async () => {
+test("agy's own question still gets its card with background agents listed under it", async () => {
   const panel = box('agent-panel-numbered-reply').split('\n');
   const from = panel.findIndex((row) => /^\s*● Agent\(/u.test(row)) - 1;
   const rows = box('permission-prompt').split('\n');
   while (rows.length && !rows.at(-1).trim()) rows.pop();
   const screen = [...rows.slice(0, -1), ...panel.slice(from)].join('\n');
   const { shown, sent } = await poll(screen);
-  assert.equal(shown, 'panel');
+  assert.equal(shown, 'request: Run this command?');
   assert.deepEqual(sent, []);
 });
 
@@ -127,9 +127,22 @@ test("a dialog's words quoted in a reply over agy's box raise no answer panel", 
   assert.deepEqual(sent, []);
 });
 
+test('a request is found in a pane Harbor knows is Gemini\'s and in one it does not, over the message box too', async () => {
+  const seen = (name) => fs.readFileSync(path.join(__dirname, '../fixtures/gemini-permission', `agy-1.6.4-${name}-120.txt`), 'utf8');
+  for (const agent of ['gemini', null]) {
+    assert.equal((await poll(seen('create-file'), { agent })).shown, 'request: Allow creation of this file?');
+    assert.equal((await poll(seen('connected-tool'), { agent })).shown, 'request: Allow calling this tool?');
+    assert.equal((await poll(seen('child-command'), { agent })).shown, 'request: The painter agent asks. Allow it?');
+    assert.equal((await poll(seen('answered'), { agent })).shown, 'none');
+  }
+  // Its top scrolled off, and the scrollback does not have it either: the raw screen, never half a request.
+  assert.equal((await poll(seen('edit-file-taller-than-window'), { agent: 'gemini' })).shown, 'panel');
+});
+
 test('Gemini recovery and settings choices get a panel without a blocked hint or automatic key', async () => {
   const screen = name => fs.readFileSync(path.join(__dirname, '../fixtures/gemini-164', name + '.txt'), 'utf8');
-  for (const page of [screen('question'), screen('hello-idle'), screen('ask-end'), screen('trust-end'),
+  assert.deepEqual(await poll(screen('ask-end'), { agent: 'gemini' }), { shown: 'request: Run this command?', sent: [] });
+  for (const page of [screen('question'), screen('hello-idle'), screen('trust-end'),
     'Quota limit reached\n> /upgrade', 'Out of AI credits\n> /upgrade', 'Upgrade to keep going\n> /upgrade']) {
     assert.deepEqual(await poll(page, { agent: 'gemini' }), { shown: 'panel', sent: [] });
   }

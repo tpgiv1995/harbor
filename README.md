@@ -19,7 +19,8 @@ resumes it through Harbor's session daemon.
   `AskUserQuestion` becomes a form with options, multiple selections, notes,
   free text and one Submit. Sessions without the hook use the terminal answer
   card for supported prompts and a fallback panel for unclassified blockers.
-  Gemini's questions use the same form. From the source folder, run
+  Gemini's permission requests stand on a card too. Its questions use the same
+  form once their hook is on. From the source folder, run
   `node app/scripts/install-ask-hook.js --gemini` once. For a second account, add
   the folder that holds its `.gemini`; `--remove` takes it out again. The
   installers do not carry that script yet.

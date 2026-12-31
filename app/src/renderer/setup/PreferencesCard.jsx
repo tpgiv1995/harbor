@@ -36,6 +36,13 @@ export function PreferencesCard({ prefs = {}, setPref, note }) {
         description="New Codex sessions run with --approve-for-me (automatic approval review in a workspace-write sandbox) instead of full access. A resumed session keeps the mode it ran in."
       />
       <Toggle
+        name="geminiAutoMode"
+        checked={prefs.geminiAutoMode}
+        onChange={(value) => setPref({ geminiAutoMode: value })}
+        label="Start Gemini sessions in auto"
+        description="New Gemini sessions run with --mode auto (their own folder, commands in a sandbox, a question before anything risky) instead of full access. A resumed session keeps the mode it ran in."
+      />
+      <Toggle
         name="turnCards"
         checked={prefs.turnCards}
         onChange={(value) => setPref({ turnCards: value })}

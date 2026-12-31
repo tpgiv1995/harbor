@@ -17,6 +17,8 @@
 //      conversation window;
 //   5. a question Gemini asks is a card in the window, its terminal draws no dialog, and the answer pressed on the card
 //      is what Gemini goes on with; a question whose Gemini is gone leaves the window;
+//   6. (HARBOR_GEMINI_LIVE_ONLY=modes) a session started in Ask puts every request on a card, takes yes, no, and "do this
+//      instead" from it, a child agent's request too, says "needs you" with its window closed, and comes back in Ask;
 //   4. the window upgrades from its provisional pane id to the conversation id, and the rail lists the session with
 //      the Gemini mark.
 // Screenshots go to C:\dev\.orch\harbor\gemini-live\ (outside the deleted root).
@@ -54,17 +56,161 @@ async function until(fn, what, timeoutMs, stepMs = 500) {
 }
 
 const ACCOUNT = process.env.HARBOR_GEMINI_LIVE_ACCOUNT || null;
-const ONLY = process.env.HARBOR_GEMINI_LIVE_ONLY || null; // 'question' or 'agent': that step alone, about a minute; 'first': the first message of a window is the question
+const ONLY = process.env.HARBOR_GEMINI_LIVE_ONLY || null; // 'question' or 'agent': that step alone, about a minute; 'first': the first message of a window is the question; 'modes': the permission modes and requests; 'reopen': closed and opened again in another mode
+const MODE = /^mode:(.+)$/.exec(ONLY || '')?.[1] || (['modes', 'reopen'].includes(ONLY) ? 'Ask' : null); // 'mode:Auto': what that mode asks about
 const FIRST_DONE = new Error('done');
+const ALIGN = fs.readFileSync(path.join(__dirname, 'lib', 'align.js'), 'utf8').trim();
 const STATE = ['.gemini', 'antigravity-cli'];
 const signInFiles = (root) => fs.readdirSync(path.join(root, ...STATE)).filter((name) => name.startsWith('antigravity-oauth-token'));
+
+// 6. The permission modes, in a window started in Ask.
+async function driveModes({ page, client, editor, pane, shot, workspace, env }) {
+  const say = async (text) => { await editor.click(); await editor.pressSequentially(text, { delay: 3 }); await editor.press('Enter'); };
+  const card = page.locator('.permission-prompt').first();
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const asks = (re, what) => until(async () => { const text = await card.count() ? flat(await card.innerText()) : ''; return re.test(text) ? text : null; }, what, 90000, 250);
+  const press = (label) => card.locator('.prompt-option', { hasText: label }).first().click();
+  const flags = async () => { const own = (await client.request('list')).sessions.find((s) => s.id === pane.id || /gemini/i.test(s.agent || '')); return JSON.stringify(own?.argv || own?.command || ''); };
+  check('the pane runs in Ask: no full access, its own settings file', !/dangerously-skip/.test(await flags()) && /-ask\.json/.test(await flags()), (await flags()).slice(-160));
+  await say('Do these steps in this order, one tool call each, without asking me anything else: 1. run_command: node -v  2. write_file: a.txt in this folder with the two lines one and two  3. edit_file: change one to three in that file  4. run_command: git --version. If I refuse a step and tell you what to do instead, do that and go on. Then write the word finished.');
+  const first = await asks(/node -v/, 'the first request');
+  check('a command is a card with the command and the four choices', /Yes, run command/.test(first) && /No, cancel/.test(first), first.slice(0, 220));
+  await shot('10-ask-command');
+  await press('Yes, run command');
+  const made = await asks(/a\.txt/, 'the request to create a file');
+  check('a new file is a card with its lines', /\+ ?one/.test(made) && /\+ ?two/.test(made), made.slice(0, 200));
+  await shot('11-ask-create');
+  await card.getByRole('button', { name: 'Amend' }).click();
+  await card.locator('textarea').fill('Name the file b.txt instead');
+  await shot('12-ask-instead');
+  await card.getByRole('button', { name: 'Send feedback' }).click();
+  await asks(/b\.txt/, 'Gemini to do it the other way');
+  check('"do this instead" reached Gemini', !fs.existsSync(path.join(workspace, 'a.txt')));
+  await press('Yes, allow creation');
+  const edit = await asks(/change\?|three/, 'the request to edit it');
+  check('an edit is a card with the old line and the new one', /- ?one/.test(edit) && /\+ ?three/.test(edit), edit.slice(0, 200));
+  await shot('13-ask-edit');
+  await press('Yes, accept this change');
+  await asks(/git --version/, 'the last command');
+  check('the file on the disk is what was allowed', fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8').startsWith('three'));
+  // Nobody has the window open: the row says so.
+  const id = await until(() => page.evaluate(() => { const own = document.querySelector('.win2 .model-chip[data-provider="gemini"]')?.closest('[data-session-id]')?.dataset.sessionId || ''; return /^[0-9a-f-]{36}$/i.test(own) ? own : null; }), 'the conversation id', 60000);
+  await page.locator('.win2 button[aria-label^="Close"]').first().click();
+  await until(async () => await page.locator('.win2 .model-chip[data-provider="gemini"]').count() === 0, 'the window to close', 10000);
+  await page.locator('[data-filter="all"]').click().catch(() => {});
+  const row = `.sr[data-session-id="${id}"]`;
+  const light = () => page.evaluate((sel) => { const own = document.querySelector(sel); if (!own) for (const label of document.querySelectorAll('.sidebar-project-wrap .pg-label')) label.click(); return own?.querySelector('.sr-d')?.dataset.status || null; }, row);
+  const lit = await until(async () => (await light()) === 'blocked', 'the gold light', 30000).catch((error) => error.message);
+  check('with its window closed, the row has the light of a session that needs you', lit === true, String(lit));
+  await shot('14-ask-window-closed');
+  await page.locator(row).first().dblclick();
+  await asks(/git --version/, 'the request again in the reopened window');
+  await press('No, cancel');
+  check('the card goes once it is answered', await until(async () => await card.count() === 0, 'the card to go', 15000));
+  const quiet = await until(async () => { const now = await light(); return now && now !== 'blocked'; }, 'the row to calm down', 15000).catch((error) => error.message);
+  check('and the row no longer needs you', quiet === true, String(quiet));
+  // A child agent's request, refused and then allowed.
+  const child = (command) => say(`Use invoke_subagent once to start one subagent with the Role painter whose only job is to run the shell command "${command}" with run_command and to report the result or that it was refused. Wait for it, then write the word finished.`);
+  await child('node -p 40+2');
+  const kid = await asks(/painter/, "the child agent's request");
+  check("a child agent's request is a card that names it and says it will not wait", /40\+2/.test(kid) && /minute/.test(kid), kid.slice(0, 200));
+  check('its row has that light too', await until(async () => (await light()) === 'blocked', 'the gold light', 5000).catch((error) => error.message) === true);
+  await shot('15-ask-child');
+  await press('No, deny it');
+  const back = await until(async () => { const text = (await client.request('screen', { id: pane.id, scrollback: 0 })).visible || ''; return await card.count() === 0 && !/Approval Required|esc back/.test(text) ? text : null; }, 'the refusal to land and the conversation to be back', 20000).catch((error) => error.message);
+  check('a refusal lands, and the terminal is back at the conversation', !/timed out/.test(back), back.split('\n').filter((line) => line.trim()).slice(-3).join(' | '));
+  // The agent may try another way first; that is refused too.
+  await until(async () => {
+    if (await card.count()) { await press(/^\d ?No, deny/).catch(() => {}); return false; }
+    const text = (await client.request('screen', { id: pane.id, scrollback: 0 })).visible || '';
+    return /\? for shortcuts/.test(text) && !/● Agent\(/.test(text);
+  }, 'the turn to end', 90000, 1500);
+  await sleep(3000);
+  await child("node -e fs.writeFileSync('kid.txt','53')");
+  await asks(/kid\.txt/, "the child agent's next request");
+  await press('Yes, allow it');
+  const ran = await until(() => fs.existsSync(path.join(workspace, 'kid.txt')), 'its file', 60000).catch((error) => error.message);
+  check('and an approval lets it run', ran === true, String(ran));
+  await shot('15b-ask-child-ran');
+  await driveReopen({ page, client, editor, shot, env });
+}
+
+// A session in Ask ends; a message opens it again, still asking; and its settings open it in another mode.
+async function driveReopen({ page, client, editor, shot, env }) {
+  const say = async (text) => { await editor.click(); await editor.pressSequentially(text, { delay: 3 }); await editor.press('Enter'); };
+  const card = page.locator('.permission-prompt').first();
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const context = env.HARBOR_CONTEXT_DIR;
+  const kept = () => { const name = fs.readdirSync(context).find((file) => /^gemini-[0-9a-f-]{36}\.json$/.test(file)); return name ? { id: name.slice(7, -5), mode: JSON.parse(fs.readFileSync(path.join(context, name), 'utf8')).permission } : null; };
+  const running = async () => (await client.request('list')).sessions.filter((s) => !s.exit && /agy/i.test(JSON.stringify(s.argv || '')));
+  const command = async () => JSON.stringify((await running()).at(-1)?.argv || '');
+  // Its row stops being a live one once Harbor knows that the pane is gone.
+  const live = (id) => page.evaluate((key) => Boolean(document.querySelector(`.sr.live[data-session-id="${key}"]`)), id);
+  // The drive's folder is a scratch folder, so its row leaves the rail when the session is closed.
+  const close = async (id) => {
+    await until(async () => await live(id) || (await page.evaluate(() => { for (const label of document.querySelectorAll('.sidebar-project-wrap .pg-label')) label.click(); }), false), 'its live row', 20000, 700);
+    for (const s of await running()) await client.request('terminate', { id: s.id, signal: 'SIGKILL' });
+    const at = Date.now();
+    await until(async () => !await live(id), 'the row to say it is closed', 25000);
+    console.log(`     Harbor knew that it was closed after ${Date.now() - at} ms`);
+  };
+  await page.locator('[data-filter="all"]').click().catch(() => {});
+  const { id, mode } = await until(kept, 'its record', 60000);
+  check('the record names the mode', mode === 'ask', mode);
+  await close(id);
+  await say('Use run_command once to run: node -p 60+4');
+  await until(async () => await card.count() && /60\+4/.test(await card.innerText()), 'a request after the resume', 90000);
+  const again = await command();
+  check('a session that asks comes back asking', again.includes(id) && !/dangerously-skip/.test(again) && /-ask\.json/.test(again), again.slice(-240));
+  await shot('16-ask-resumed');
+  await card.locator('.prompt-option').first().click();
+  await until(async () => await card.count() === 0, 'the card to go', 15000);
+  await close(id);
+  await page.locator('.win2 .model-chip[data-provider="gemini"]').first().click();
+  const form = page.locator('.new-session-popover');
+  await form.waitFor({ timeout: 15000 });
+  const offered = flat(await form.innerText());
+  check('a closed session offers its modes and says it keeps the last one', /Keeps the mode it last ran in/.test(offered) && /Apply reopens it/.test(offered), offered.slice(-260));
+  await form.locator('[aria-label="Permissions"] [role="radio"]').filter({ hasText: /^Full access$/ }).click();
+  await shot('17-reopen-form');
+  await form.locator('.new-session-start').first().click();
+  const wide = await until(async () => { const now = await command(); return /dangerously-skip/.test(now) ? now : null; }, 'the session with full access', 60000).catch((error) => error.message);
+  check('and comes back in the one that was picked', wide.includes(id), wide.slice(-240));
+  check('the record follows', await until(() => kept().mode === 'full', 'the record', 60000).catch((error) => error.message) === true);
+}
+
+// What one mode asks about: a command and a new file in the session's own folder, then a new file outside it.
+const ASKED = { Auto: '', 'Accept edits': 'command', Plan: 'command,file', 'Full access': '' };
+const ID = { Auto: 'auto', 'Accept edits': 'accept-edits', Plan: 'plan', 'Full access': 'full' };
+async function driveMode({ page, client, editor, pane, shot, workspace, env }) {
+  const card = page.locator('.permission-prompt').first();
+  const asked = [];
+  const file = path.join(workspace, 'made.txt');
+  await editor.click();
+  await editor.pressSequentially('Do exactly these two steps, one tool call each, and nothing else. This is the whole job, no plan is needed: 1. run_command: node -v  2. write_file: made.txt in this folder with the text one. Then write the word finished.', { delay: 3 });
+  await editor.press('Enter');
+  await until(async () => {
+    if (await card.count()) {
+      const text = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const kind = /Run this command/.test(text) ? 'command' : /this file/.test(text) ? 'file' : null;
+      if (kind) { if (asked.at(-1) !== kind) { asked.push(kind); await shot(`20-${ID[MODE]}-${kind}`); } await card.locator('.prompt-option').first().click().catch(() => {}); await sleep(900); }
+      return false;
+    }
+    return fs.existsSync(file) && /\? for shortcuts/.test((await client.request('screen', { id: pane.id, scrollback: 0 })).visible || '');
+  }, 'both steps', 120000, 400);
+  check(`${MODE} asks about ${ASKED[MODE] || 'neither'}`, asked.join() === ASKED[MODE], asked.join() || 'nothing');
+  const context = env.HARBOR_CONTEXT_DIR;
+  const record = fs.readdirSync(context).filter((name) => /^gemini-.*\.json$/.test(name)).map((name) => JSON.parse(fs.readFileSync(path.join(context, name), 'utf8')))[0];
+  check('its record names the mode', record?.permission === ID[MODE], record?.permission);
+  await shot(`21-${ID[MODE]}`);
+}
 
 async function main() {
   // Resolve the real CLI BEFORE the profile moves: the resolver reads ~/.harbor/gemini.json under the real profile.
   const real = resolveGeminiConfigSync();
   if (!real) throw new Error('agy is not installed here; nothing to prove');
   fs.mkdirSync(SHOTS, { recursive: true });
-  const root = prepareRoot(path.join(VERIFY, 'harbor-gemini-live'));
+  const root = prepareRoot(path.join(VERIFY, `harbor-gemini-live${ONLY ? `-${ONLY.replace(/\W/g, '')}` : ''}`));
   const home = ownedRoot(root);
   const env = captureEnv(root);
   env.HARBOR_E2E_FAKE_LAUNCH = '0'; // harness mode fakes launches unless this is '0' (isolation.js)
@@ -142,6 +288,7 @@ async function main() {
       await assertHidden(app);
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.invalidate());
       await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+      for (const slip of await page.evaluate(`(${ALIGN})()`)) console.log(`     not on one line in ${name}: ${slip}`);
     };
 
     // 1. New session: the Gemini tab, Hydrogen, low.
@@ -159,6 +306,12 @@ async function main() {
     await page.locator('.model-select').first().click();
     await page.locator('.model-select-row', { hasText: 'Hydrogen' }).first().click();
     await page.locator('.cap-seg button', { hasText: 'low' }).first().click();
+    if (MODE) {
+      const modes = page.locator('.new-session-popover [role="radiogroup"][aria-label="Permissions"] [role="radio"]');
+      check('New session offers the five permission modes, full access first lit', (await modes.allTextContents()).join() === 'Auto,Accept edits,Ask,Plan,Full access'
+        && await modes.last().getAttribute('aria-checked') === 'true', (await modes.allTextContents()).join(', '));
+      await modes.filter({ hasText: new RegExp(`^${MODE}$`) }).click();
+    }
     const start = await page.locator('.new-session-start').first().textContent();
     check('the start button says Start Gemini session', start.trim() === 'Start Gemini session', start);
     await shot('01-new-session-gemini');
@@ -175,7 +328,7 @@ async function main() {
     const pane = await until(async () => (await client.request('list')).sessions.find((s) => /gemini|agy/i.test(`${s.agent || ''} ${(s.argv || s.command || []).join?.(' ') || s.command || ''}`)), 'the agy pane in the isolated daemon', 60000);
     const screen = await until(async () => {
       const text = (await client.request('screen', { id: pane.id, scrollback: 40 })).visible || '';
-      return /(^|\n)> /.test(text) && /─{40,}/.test(text) ? text : null;
+      return /(^|\n)>(?:[ \n]|$)/.test(text) && /─{40,}/.test(text) ? text : null; // Ask draws a bare ">"
     }, "agy's input line in the pane", 90000);
     check("the pane draws agy's input line (no consent screen in the way)", Boolean(screen), screen.split('\n').filter(Boolean).slice(-3).join(' | '));
     if (ACCOUNT) {
@@ -197,6 +350,22 @@ async function main() {
       await shot('08-first-question');
       await form.getByRole('button', { name: 'Teal' }).click();
       check('and its answer reaches Gemini', await until(() => page.evaluate(() => /teal\s*\+\s*teal/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'teal+teal', 90000));
+      throw FIRST_DONE;
+    }
+    if (ONLY === 'reopen') {
+      await editor.click();
+      await editor.pressSequentially('Reply with the word ready and nothing else.', { delay: 3 });
+      await editor.press('Enter');
+      await until(() => page.evaluate(() => /ready/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'its answer', 60000);
+      await driveReopen({ page, client, editor, shot, env });
+      throw FIRST_DONE;
+    }
+    if (MODE && ONLY !== 'modes') {
+      await driveMode({ page, client, editor, pane, shot, workspace, env });
+      throw FIRST_DONE;
+    }
+    if (ONLY === 'modes') {
+      await driveModes({ page, client, editor, pane, shot, workspace, env });
       throw FIRST_DONE;
     }
     await editor.click();
@@ -320,6 +489,7 @@ async function main() {
     await shot('07-gemini-closed');
   } catch (error) {
     if (error !== FIRST_DONE) check('drive finished', false, error.stack || error.message);
+    if (error !== FIRST_DONE) for (const s of (await client.request('list').catch(() => ({ sessions: [] }))).sessions) console.log(`--- the screen of ${s.id}\n${((await client.request('screen', { id: s.id, scrollback: 0 }).catch(() => ({}))).visible || '').split('\n').filter((line) => line.trim()).slice(-24).join('\n')}`);
     try { console.log('daemon sessions at failure:', JSON.stringify((await client.request('list')).sessions.map((x) => ({ id: x.id, agent: x.agent, state: x.state, cwd: x.cwd, argv: x.argv || x.command })), null, 1).slice(0, 2000)); } catch (e) { console.log('daemon list failed', e.message); }
     try { const pages = app ? app.windows() : []; if (pages[0]) await pages[0].screenshot({ path: path.join(SHOTS, 'zz-failure.png') }); } catch { /* app gone */ }
   } finally {
