@@ -12,10 +12,19 @@
 // installer's own default (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows, `~/.local/bin/agy` elsewhere). No file there:
 // no Gemini anywhere (no row, no registry entry, no launcher).
 //
-// Home: agy keeps ALL of its state under `<USERPROFILE>\.gemini\antigravity-cli` and nothing else moves it (HOME does
-// nothing; measured on agy 1.5.14), while its sign-in is a Windows Credential Manager entry every USERPROFILE shares.
-// So a Gemini session runs with USERPROFILE UNCHANGED unless a Gemini profile names another root. `HARBOR_AGY_HOME`
-// or gemini.json's `home` is such a root; it is only ever a USERPROFILE override, never a default for a pane.
+// Home: agy keeps its state under `<USERPROFILE>\.gemini\antigravity-cli` and its sign-in in ONE Windows Credential Manager
+// entry that every USERPROFILE shares. `HARBOR_AGY_HOME` or gemini.json's `home` is only ever a USERPROFILE override for
+// the reads of that first account, never a default for a pane.
+//
+// SEVERAL GOOGLE ACCOUNTS (2026-12-31, measured on agy 1.5.14 and 1.6.4). A Gemini profile whose folder is not the user's
+// own is an account of its own. Two switches make it one, and both are needed:
+//   --gemini_dir=<root>\.gemini   moves the state AND the sign-in file (a flag agy accepts but does not list), so
+//                                 USERPROFILE stays the user's and the session's git, ssh and npm keep their settings;
+//   SSH_CONNECTION                makes agy keep its sign-in in `<gemini_dir>\antigravity-cli`, in a file whose name
+//                                 starts with antigravity-oauth-token (1.6.4's own sign-in adds -unified).
+//                                 Without it agy takes the Credential Manager entry, so the second account would run,
+//                                 and be charged, as the first, with nothing on the screen to say so.
+// HARBOR_GEMINI_HOME carries the root to what runs inside the pane (the status tee, the keeper).
 //
 // Nothing here names a machine path: the pinned install lives in the user's own gemini.json.
 
@@ -96,10 +105,33 @@ function geminiStateDir(root, home = os.homedir()) {
   return path.join(root || home, '.gemini', 'antigravity-cli');
 }
 
+// The root of a Gemini profile that is an account of its own, or null for the user's own folder (the shared sign-in).
+function geminiAccountRoot(root, { home = os.homedir() } = {}) {
+  if (typeof root !== 'string' || !root.trim()) return null;
+  const same = (value) => { const full = path.resolve(value.trim()); return process.platform === 'win32' ? full.toLowerCase() : full; };
+  return same(root) === same(home) ? null : root.trim();
+}
+
+const geminiDirOf = (account) => path.join(account, '.gemini');
+
+function geminiAccountArgs(account) {
+  return account ? [`--gemini_dir=${geminiDirOf(account)}`] : [];
+}
+
+const OWN_SIGN_IN = '127.0.0.1 50000 127.0.0.1 22';
+// Marks `env` for one account. For the first one it takes off the marks of another it was started inside of (an agent of
+// the second account that starts a session), and leaves a real SSH session's variable alone.
+function setGeminiAccount(env, account = null) {
+  if (env.HARBOR_GEMINI_HOME && env.SSH_CONNECTION === OWN_SIGN_IN) delete env.SSH_CONNECTION;
+  delete env.HARBOR_GEMINI_HOME;
+  if (account) Object.assign(env, { HARBOR_GEMINI_HOME: account, SSH_CONNECTION: OWN_SIGN_IN });
+  return env;
+}
+
 // The environment an agy child needs on top of Harbor's allowlisted one: no self-update, and a relocated USERPROFILE
-// only when a Gemini profile named another root. HOME is deliberately untouched (agy ignores it).
-function geminiChildEnv(base = {}, { root = null } = {}) {
-  const env = { ...base, ...AGY_NO_UPDATE_ENV };
+// only when `root` names one. HOME is deliberately untouched (agy ignores it).
+function geminiChildEnv(base = {}, { root = null, account = null } = {}) {
+  const env = setGeminiAccount({ ...base, ...AGY_NO_UPDATE_ENV }, account);
   if (root) env.USERPROFILE = root;
   return env;
 }
@@ -111,4 +143,8 @@ module.exports = {
   resolveGeminiConfig,
   geminiStateDir,
   geminiChildEnv,
+  geminiAccountRoot,
+  geminiAccountArgs,
+  geminiDirOf,
+  setGeminiAccount,
 };

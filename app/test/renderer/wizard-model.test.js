@@ -733,6 +733,17 @@ test('Finish writes the Gemini provider and a Gemini profile that holds no crede
   assert.equal(derived.providers.gemini.bin, GEMINI_BIN);
 });
 
+test('running the wizard again keeps every Gemini account, and edits the one on the user’s own folder', () => {
+  const second = { id: 'gemini-second', label: 'Gemini Second', letter: 'S', color: '#22AA99', provider: 'gemini', configHome: '/home/tester/.gemini-second', email: 'second@example.com', isDefault: false };
+  const own = { id: 'gemini', label: 'Gemini', letter: 'G', color: '#8ab4f8', provider: 'gemini', configHome: '/home/tester', email: null, isDefault: false };
+  const saved = { setup: { completed: true }, profiles: [second, own], providers: { gemini: { enabled: true, bin: GEMINI_BIN } } };
+  const state = model.initialState(detectedLinux(), saved);
+  assert.equal(state.gemini.home, '');
+  const geminis = model.configFromWizard(state, saved).profiles.filter((p) => p.provider === 'gemini');
+  assert.deepEqual(geminis.map((p) => [p.id, p.configHome]), [['gemini', '/home/tester'], ['gemini-second', '/home/tester/.gemini-second']]);
+  assert.deepEqual(geminis[1], second);
+});
+
 test('a named Gemini home becomes the profile’s configHome', () => {
   const config = model.configFromWizard(withGemini(model.initialState(detectedLinux()), { home: '/srv/agy-root ' }), {});
   assert.equal(config.profiles.find((p) => p.provider === 'gemini').configHome, '/srv/agy-root');

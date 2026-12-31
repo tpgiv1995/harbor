@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.5 (2026-12-31)
+
+- **Several Google accounts for Gemini.** A second Gemini plan stands beside the first: you pick it when you start a session, its sessions carry its badge, and the plan table shows what is left of each. Every account keeps its own sign-in and its own conversations. To add one, put a `gemini` entry with a folder of its own into `profiles` in Harbor's `config.json`, start a session on it and sign in with Google there. A Gemini profile that already named another folder used to share the first account's sign-in; it now asks for its own once.
+- **Harbor says when a Gemini plan is signed out.** The plan table used to say that reading its usage timed out.
+- **Running the setup again keeps every Gemini plan** you have in the config.
+
 ## 0.5.4 (2026-12-30)
 
 - **Project icons have one look, and show what the project does.** A dark tile, white shapes and one color of the project's own, drawn as a vector, so it is sharp at any size. Harbor now reads the project's README or CLAUDE.md before it chooses a symbol; before, it only had the folder's name. Icons you have stay as they are.

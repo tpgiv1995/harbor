@@ -226,7 +226,8 @@ function initialState(detected = {}, config = null) {
   const savedClaude = savedProfiles.filter((profile) => profile?.provider === 'claude');
   const savedCodex = savedProfiles.filter((profile) => profile?.provider === 'codex');
   const savedCursor = savedProfiles.find((profile) => profile?.provider === 'cursor') || null;
-  const savedGemini = savedProfiles.find((profile) => profile?.provider === 'gemini') || null;
+  const savedGeminis = savedProfiles.filter((profile) => profile?.provider === 'gemini');
+  const savedGemini = savedGeminis.find((profile) => samePath(profile.configHome, detected.homedir)) || savedGeminis[0] || null;
   const ids = [];
   const profiles = savedClaude.length
     ? mergeSavedProfiles(savedClaude, homes)
@@ -280,13 +281,15 @@ function initialState(detected = {}, config = null) {
     gemini: {
       enabled: completed ? Boolean(config?.providers?.gemini?.enabled) : Boolean(geminiFound),
       bin: (completed && config?.providers?.gemini?.bin) || detected.providers?.gemini?.path || '',
-      // A root agy keeps its state under INSTEAD of the user's own profile folder. Empty is the normal
-      // case: agy runs under the user's own profile and every profile shares one Google sign-in. A
-      // saved profile whose home IS the user's profile folder is that same empty case.
+      // A folder INSTEAD of the user's own, with a Google sign-in of its own. Empty is the normal case:
+      // agy runs on the sign-in this user already has. A saved profile whose home IS the user's
+      // profile folder is that same empty case.
       home: savedGemini?.configHome && !samePath(savedGemini.configHome, detected.homedir)
         ? savedGemini.configHome : '',
       // Read only: what an empty home means, and what the saved profile's configHome becomes then.
       userProfile: detected.homedir || '',
+      // Read only: the other Google accounts in the config, which Finish writes back as they are.
+      others: savedGeminis.filter((profile) => profile !== savedGemini),
     },
     // On a RE-RUN, seeded from what is already saved, because Finish REPLACES
     // config.workflows with whatever this list holds and starting empty would
@@ -691,7 +694,7 @@ function configFromWizard(state, base = {}, meta = {}) {
       configHome: String(state.gemini.home || '').trim() || state.gemini.userProfile,
       email: null,
       isDefault: false,
-    });
+    }, ...(state.gemini.others || []));
   }
   // validateConfig requires a non-empty list, and validateProviders already
   // refuses a zero-account finish, so this only ever fires on a caller that

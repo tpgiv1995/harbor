@@ -29,8 +29,8 @@ export function MeterBar({ pct, reset, title, short = false, stale = false, text
   );
 }
 
-// Gemini and Cursor have one plan each, so their mark stands where the others have a letter. Gemini has the same two
-// windows as Claude. Cursor has a month with two pools and no 5 hours: both pools are named and the bar is the fuller
+// Gemini and Cursor have few plans, told apart by name, so their mark stands where the others have a letter. Gemini has the
+// same two windows as Claude. Cursor has a month with two pools and no 5 hours: both pools are named and the bar is the fuller
 // one, because one number for both once read as room while one of them was spent (formatWindow).
 // Older than this, a reading is what an earlier opening read: a floor, as in the rows above (usage.js SHOWN_STALE_MS).
 const OLD_MS = 15 * 60_000;

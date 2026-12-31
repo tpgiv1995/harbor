@@ -32,6 +32,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const { geminiAccountRoot } = require('./gemini-config.js');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRANSCRIPT_PARTS = ['.system_generated', 'logs', 'transcript_full.jsonl'];
@@ -45,9 +46,9 @@ function geminiTranscriptPath(storeRoot, id) {
   return path.join(storeRoot, 'brain', id, ...TRANSCRIPT_PARTS);
 }
 
-// The stores Harbor lists: the machine's real profile (an interactive session
-// runs with USERPROFILE unchanged), then each Gemini profile that names another
-// root. A profile's configHome is the USERPROFILE its sessions run under, so its
+// The stores Harbor lists: the user's own folder first (it carries the plan of
+// the profile that names it, when one does), then each Gemini profile on a
+// folder of its own, which is another Google account (gemini-config.js); its
 // store is <configHome>\.gemini\antigravity-cli. Never a headless worker's
 // home: nothing names it here, and a home that does not exist lists nothing.
 function geminiStoresFor({ homedir, profiles = [], roots = null } = {}) {
@@ -60,7 +61,10 @@ function geminiStoresFor({ homedir, profiles = [], roots = null } = {}) {
     seen.add(key);
     out.push({ root, profileId, configHome });
   };
-  if (homedir) add(geminiStoreRoot(homedir), null, null);
+  if (homedir) {
+    const first = (profiles || []).find((profile) => profile?.provider === 'gemini' && profile.configHome && !geminiAccountRoot(profile.configHome, { home: homedir }));
+    add(geminiStoreRoot(homedir), first?.id ?? null, first?.configHome ?? null);
+  }
   for (const profile of profiles || []) {
     if (profile?.provider !== 'gemini' || !profile.configHome) continue;
     add(geminiStoreRoot(profile.configHome), profile.id ?? null, profile.configHome);

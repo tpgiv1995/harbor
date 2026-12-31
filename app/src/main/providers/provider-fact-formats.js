@@ -24,4 +24,7 @@ module.exports = {
   '58de2a7381de7160': 'de855f9475efa9c4',
   '173aeb4b43a32730': '1491d28f2cab1809',
   '5b6aa95edfa64b91': '1491d28f2cab1809',
+  // The plan of a Gemini folder is put on a row when the list is made, never saved with its facts.
+  'ef84089fb6c66ab9': 'de855f9475efa9c4',
+  '004a4341027b5142': '1491d28f2cab1809',
 };

@@ -69,7 +69,7 @@ test('a session spawned with an agy executable is named gemini, the way cursor-a
 
 // ---- the keeper: annotate and the recorded home ----------------------------------------------------------------
 
-test('a Gemini keeper accepts an identity annotation, records its USERPROFILE as the provider home, and refuses a foreign agent', async (t) => {
+for (const own of [false, true]) test(`a Gemini keeper accepts an identity annotation, records ${own ? 'the folder of its own Google account' : 'its USERPROFILE'} as the provider home, and refuses a foreign agent`, async (t) => {
   const root = fs.mkdtempSync(path.join(realTmpDir(), 'gemini-keeper-'));
   const statePath = path.join(root, 'state.json');
   const socketPath = path.join(root, 'keeper.sock');
@@ -77,7 +77,7 @@ test('a Gemini keeper accepts an identity annotation, records its USERPROFILE as
   const profile = path.join(root, 'profile');
   const shell = process.platform === 'win32' ? [process.env.ComSpec || 'cmd.exe', '/Q'] : ['/bin/sh'];
   fs.writeFileSync(configPath, JSON.stringify({
-    id: 'keeper-gemini-test', argv: shell, cwd: root, env: { ...process.env, USERPROFILE: profile },
+    id: 'keeper-gemini-test', argv: shell, cwd: root, env: { ...process.env, USERPROFILE: own ? path.join(root, 'user') : profile, ...(own ? { HARBOR_GEMINI_HOME: profile } : {}) },
     cols: 80, rows: 24, agent: 'gemini', agent_session: null,
     created_at: new Date().toISOString(), state_path: statePath, keeper_socket: socketPath,
   }));
@@ -101,7 +101,7 @@ test('a Gemini keeper accepts an identity annotation, records its USERPROFILE as
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   assert.equal(state.agent, 'gemini');
   assert.equal(state.agent_session, CONV);
-  assert.equal(state.provider_home, profile, 'agy\'s state follows USERPROFILE, so that is the pane\'s home');
+  assert.equal(state.provider_home, profile, 'where this pane\'s conversations are');
 });
 
 // ---- the dormancy veto -----------------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { cursorAuthFile } = require('../../shared/cursor-auth.cjs');
-const { resolveGeminiConfig, AGY_NO_UPDATE_ENV } = require('./gemini-config.js');
+const { resolveGeminiConfig, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('./gemini-config.js');
 // The rail's own wording for a plan's login end (usage-reset.cjs), so the
 // title-bar menu, the rail and the phone say it the same way.
 const { loginNotice } = require('../../renderer/sidebar/usage-reset.cjs');
@@ -316,14 +316,23 @@ function geminiWindows(body) {
   return windows.length ? windows.sort((a, b) => a.windowMinutes - b.windowMinutes) : null;
 }
 
-function runAgyUsage(bin, agyHome) {
+function runAgyUsage(bin, agyHome, account = null) {
   return new Promise((resolve) => {
     const { execFile } = require('node:child_process');
-    execFile(bin, ['-p', '/usage', '--output-format', 'json', '--settings', '{"disableSlashCommands":false}'], {
-      cwd: agyHome || undefined,
-      env: { ...process.env, ...(agyHome ? { USERPROFILE: agyHome, HOME: agyHome } : {}), ...AGY_NO_UPDATE_ENV },
+    const root = account ? null : agyHome;
+    let signedOut = false;
+    const child = execFile(bin, [...geminiAccountArgs(account), '-p', '/usage', '--output-format', 'json', '--settings', '{"disableSlashCommands":false}'], {
+      cwd: account || root || undefined,
+      env: { ...geminiChildEnv(process.env, { root, account }), ...(root ? { HOME: root } : {}) },
       windowsHide: true, timeout: 10_000, maxBuffer: 1 << 20, encoding: 'utf8',
-    }, (error, stdout) => resolve({ error, stdout: String(stdout || '') }));
+    }, (error, stdout) => resolve({ error, stdout: String(stdout || ''), signedOut }));
+    // Signed out, agy prints a sign-in link and waits for a code nobody will type, so that is the answer.
+    let said = '';
+    child.stderr?.on('data', (text) => {
+      if (signedOut) return;
+      said = (said + text).slice(-2000);
+      if (/Authentication required/i.test(said)) { signedOut = true; child.kill(); }
+    });
   });
 }
 
@@ -695,26 +704,39 @@ function createPlanUsageProvider({
     return resolveGeminiConfig({ env, home, platform, io });
   }
 
-  async function geminiPlan() {
+  // One row for the sign-in this Windows user has and one for each profile that is an account of its own. A single profile
+  // on another folder is the only account there is, so the first row then stands for nobody and is left out.
+  async function geminiPlans() {
     const cfg = await geminiConfig();
-    if (!cfg) return null;
-    const shape = (sample, reason) => ({
-      provider: 'gemini', id: 'gemini:default', label: 'Gemini', email: null, planType: null,
+    if (!cfg) return [];
+    const named = profiles.filter((p) => p?.provider === 'gemini' && p.configHome).map((p) => ({ ...p, account: geminiAccountRoot(p.configHome, { home }) }));
+    const first = named.find((p) => !p.account);
+    return Promise.all([
+      ...(first || !named.length ? [geminiPlan(cfg, { id: 'gemini:default', label: first?.label || 'Gemini', email: first?.email || null })] : []),
+      ...named.filter((p) => p.account).map((p) => geminiPlan(cfg, { id: `gemini:${p.id}`, label: p.label || p.id, email: p.email || null, account: p.account })),
+    ]);
+  }
+
+  async function geminiPlan(cfg, { id, label, email, account = null }) {
+    const shape = (sample, reason, signedOut) => ({
+      provider: 'gemini', id, label, email, planType: null,
       windows: sample?.windows || [], resets: null, source: sample ? 'cli' : null, updatedAt: sample?.updatedAt || null,
-      unavailable: !sample, reason: sample ? null : reason,
+      unavailable: !sample, reason: sample ? null : reason, ...(signedOut ? { signedOut: true } : {}),
     });
     if (offline) return shape(null, 'Online usage checks are disabled.');
-    const result = await cachedRequest(`gemini:${cfg.bin}`, `${cfg.bin}\0${cfg.agyHome || ''}`, async () => {
-      const run = await runGeminiUsage(cfg.bin, cfg.agyHome);
+    const signedOut = { value: null, reason: `${label} is signed out: start a Gemini session on this plan and sign in with Google there.`, signedOut: true };
+    const result = await cachedRequest(`gemini:${account || cfg.bin}`, `${cfg.bin}\0${account || cfg.agyHome || ''}`, async () => {
+      const run = await runGeminiUsage(cfg.bin, cfg.agyHome, account);
+      if (run.signedOut) return signedOut;
       let body = null;
       try { body = JSON.parse(run.stdout); } catch { body = null; }
       const windows = body ? geminiWindows(body) : null;
       if (windows) return { value: { windows, updatedAt: new Date(now()).toISOString() }, reason: null };
       if (run.error?.killed) return { value: null, reason: 'Gemini usage read timed out after 10 seconds.' };
-      if (body?.error) return { value: null, reason: /sign in|authenticat/i.test(body.error) ? 'Gemini CLI is signed out; sign in again with agy.' : 'Gemini CLI could not read its usage.' };
+      if (body?.error) return /sign in|authenticat/i.test(body.error) ? signedOut : { value: null, reason: 'Gemini CLI could not read its usage.' };
       return { value: null, reason: 'Gemini CLI reported no usage windows.' };
     });
-    return shape(result.value, result.reason);
+    return shape(result.value, result.reason, result.signedOut);
   }
 
   async function collect({ manual = false } = {}) {
@@ -783,8 +805,8 @@ function createPlanUsageProvider({
           : {}),
       };
     }));
-    const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlan()]);
-    return { generatedAt: new Date(now()).toISOString(), plans: [...claudePlans, ...codexPlans, cursor, ...(gemini ? [gemini] : [])] };
+    const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlans()]);
+    return { generatedAt: new Date(now()).toISOString(), plans: [...claudePlans, ...codexPlans, cursor, ...gemini] };
   }
 
   // The rail, Team and the plans menu can all arrive together. Share the

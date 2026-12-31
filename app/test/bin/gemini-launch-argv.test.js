@@ -102,12 +102,17 @@ test('a resume reopens on the model the conversation last answered with, from th
   assert.deepEqual(words(run(['--provider', 'gemini', '--resume-id', other])).slice(4), ['--conversation', other]);
 });
 
-test('--home is a USERPROFILE root: the conversation is found under it, not under the user\'s own profile', () => {
+test('--home names another Google account: its own folder on the command line, and its conversations found there', () => {
   const elsewhere = path.join(root, 'elsewhere');
   fs.mkdirSync(elsewhere, { recursive: true });
   const id = '99999999-8888-4777-8666-555555555555';
   seedConversation(elsewhere, id, 'gemini-4-carbon-high');
-  assert.deepEqual(words(run(['--provider', 'gemini', '--resume-id', id, '--home', elsewhere])).slice(4), ['--conversation', id, '--model', 'gemini-4-carbon-high']);
+  assert.deepEqual(words(run(['--provider', 'gemini', '--resume-id', id, '--home', elsewhere])), [
+    fakeAgy, `--gemini_dir=${path.join(elsewhere, '.gemini')}`, '--dangerously-skip-permissions', '--settings', SETTINGS(work),
+    '--conversation', id, '--model', 'gemini-4-carbon-high',
+  ]);
+  // The user's own folder is the sign-in agy already has, so naming it changes nothing.
+  assert.deepEqual(words(run(['--provider', 'gemini', '--home', profile])), words(run(['--provider', 'gemini'])));
   // Without --home the same id is searched under the user's own profile, where it is not.
   assert.deepEqual(words(run(['--provider', 'gemini', '--resume-id', id])).slice(4), ['--conversation', id]);
   assert.match(fails(['--provider', 'gemini', '--home', 'nonsense']), /names neither a gemini profile nor a config home/);
@@ -135,6 +140,13 @@ test('the daemon allowlist passes a Gemini pane its USERPROFILE override, no sel
   assert.equal(claude.HARBOR_CONTEXT_DIR, undefined);
   assert.equal(gemini.HOME, claude.HOME, 'HOME is untouched: agy ignores it, so a Gemini pane never moves it');
   assert.notEqual(claude.USERPROFILE, 'D:\\other-root', 'another provider\'s child never follows a Gemini root');
+  // Another Google account travels to the pane whole: its folder, and what makes agy read the sign-in in it.
+  const second = sessiondChildEnv({ ...source, HARBOR_GEMINI_HOME: 'D:\\second', SSH_CONNECTION: 'anything' }, { agent: 'gemini' });
+  assert.equal(second.HARBOR_GEMINI_HOME, 'D:\\second');
+  assert.match(second.SSH_CONNECTION, /^127\.0\.0\.1 /);
+  assert.equal(gemini.HARBOR_GEMINI_HOME, undefined);
+  assert.equal(gemini.SSH_CONNECTION, undefined, 'the first account must never look for a sign-in file');
+  assert.equal(sessiondChildEnv({ HARBOR_GEMINI_HOME: 'D:\\second' }, { agent: 'claude' }).HARBOR_GEMINI_HOME, undefined);
   // No override: the pane runs under the profile Harbor itself runs under (USERPROFILE unchanged).
   assert.equal(sessiondChildEnv({}, { agent: 'gemini' }).USERPROFILE, process.env.USERPROFILE);
 });

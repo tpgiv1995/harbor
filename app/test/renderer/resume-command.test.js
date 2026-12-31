@@ -13,7 +13,8 @@ const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const profiles = [
   { id: 'main', provider: 'claude', isDefault: true, configHome: '/home/u/.claude' },
   { id: 'birch', provider: 'codex', isDefault: true, configHome: '/home/u/.codex-birch' },
-  { id: 'gem', provider: 'gemini', configHome: '/home/u/gem root' },
+  { id: 'gem', provider: 'gemini', configHome: '/home/u/gem root', geminiDir: '/home/u/gem root/.gemini' },
+  { id: 'gem-own', provider: 'gemini', configHome: '/home/u' },
 ];
 const command = (profile, provider) => resumeCommandForProfile(profile, profiles, ID, undefined, null, provider);
 
@@ -23,7 +24,8 @@ test('a Codex session is resumed by codex, in its own home', () => {
 });
 
 test('a Gemini session is resumed by agy, which does not update itself on the way', () => {
-  assert.equal(command(profiles[2], 'gemini'), `AGY_CLI_DISABLE_AUTO_UPDATE=true USERPROFILE='/home/u/gem root' agy --dangerously-skip-permissions --conversation ${ID}`);
+  assert.equal(command(profiles[2], 'gemini'), `AGY_CLI_DISABLE_AUTO_UPDATE=true SSH_CONNECTION=1 agy --gemini_dir='/home/u/gem root/.gemini' --dangerously-skip-permissions --conversation ${ID}`);
+  assert.equal(command(profiles[3], 'gemini'), command(undefined, 'gemini'), 'the user\'s own folder needs nothing named');
   assert.equal(command(undefined, 'gemini'), `AGY_CLI_DISABLE_AUTO_UPDATE=true agy --dangerously-skip-permissions --conversation ${ID}`);
 });
 

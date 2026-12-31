@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
 
 const auth = require('../../src/main/setup/auth.js');
 
@@ -59,7 +61,7 @@ test('an unknown provider throws instead of composing a nonsense command', () =>
 
 // Gemini (Google's Antigravity CLI): its sign-in is the CLI's own. Plain `agy` is the command (no
 // login subcommand, and never the worker's unattended `acp --login`); Harbor names no credential,
-// pins the version, and moves agy's state root only when a home is named.
+// pins the version, and a named home is another Google account with a sign-in of its own.
 test('gemini sign-in is plain agy in a terminal, with no credential and no self-update', () => {
   const plain = auth.loginPlan('gemini', {}, { platform: 'linux' });
   assert.deepEqual(plain.argv, ['agy']);
@@ -68,12 +70,17 @@ test('gemini sign-in is plain agy in a terminal, with no credential and no self-
   assert.ok(!plain.argv.includes('acp') && !plain.argv.includes('--login'));
 
   const rooted = auth.loginPlan('gemini', { configHome: 'D:/agy-root', bin: 'agy' }, { platform: 'win32' });
-  assert.deepEqual(rooted.env, { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', USERPROFILE: 'D:/agy-root' });
-  assert.equal(rooted.display, "$env:AGY_CLI_DISABLE_AUTO_UPDATE = 'true'; $env:USERPROFILE = 'D:/agy-root'; agy");
+  const dir = path.join('D:/agy-root', '.gemini');
+  assert.deepEqual(rooted.argv, ['agy', `--gemini_dir=${dir}`]);
+  assert.deepEqual(Object.keys(rooted.env).sort(), ['AGY_CLI_DISABLE_AUTO_UPDATE', 'HARBOR_GEMINI_HOME', 'SSH_CONNECTION']);
+  assert.ok(rooted.display.includes("$env:SSH_CONNECTION = '127.0.0.1 "), rooted.display);
+  assert.ok(rooted.display.includes(`--gemini_dir=${dir}`), rooted.display);
 });
 
-test('a gemini home is pinned to USERPROFILE, never to another provider’s variable', () => {
-  assert.deepEqual(auth.loginEnv('gemini', '/r'), { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', USERPROFILE: '/r' });
+test('signing a second gemini account in never touches the user’s own folder or another provider’s variable', () => {
+  assert.equal(auth.loginEnv('gemini', '/r').HARBOR_GEMINI_HOME, '/r');
+  assert.equal(auth.loginEnv('gemini', '/r').USERPROFILE, undefined);
+  assert.deepEqual(auth.loginEnv('gemini', os.homedir()), { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }, 'the user\'s own folder is the sign-in agy has');
   assert.equal(auth.loginEnv('claude', '/r').USERPROFILE, undefined);
   assert.equal(auth.loginEnv('codex', '/r').USERPROFILE, undefined);
   assert.deepEqual(auth.loginEnv('cursor', null), { AGENT_CLI_CREDENTIAL_STORE: 'file' });

@@ -191,7 +191,7 @@ function GeminiCard({ state, patch, providers, errors }) {
             <Field
               label="Gemini home"
               error={errorFor(errors, 'gemini.home')}
-              hint="Optional. Leave empty to use your own profile folder, which is what agy does on its own."
+              hint="Optional. Leave empty to use the Google sign-in agy already has. Another folder is another Google account, with a sign-in of its own."
             >
               <PathInput
                 value={state.gemini.home}

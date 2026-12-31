@@ -102,9 +102,13 @@ function canCopyResume(session) {
 function resumeCommandForProfile(profile, profiles = [], sessionId = '', preferences = undefined, modeArgs = null, provider = 'claude') {
   const home = (name) => (profile?.configHome ? `${name}=${shellWord(profile.configHome)} ` : '');
   if (provider === 'codex') return `${home('CODEX_HOME')}codex resume ${sessionId}`;
-  // USERPROFILE is agy's only home switch; the other is Harbor's own rule that
-  // no CLI updates itself under a session.
-  if (provider === 'gemini') return `AGY_CLI_DISABLE_AUTO_UPDATE=true ${home('USERPROFILE')}agy --dangerously-skip-permissions --conversation ${sessionId}`;
+  // The first variable is Harbor's own rule that no CLI updates itself under a
+  // session. A Google account of its own needs its folder and the variable that
+  // makes agy read the sign-in in it (main/providers/gemini-config.js).
+  if (provider === 'gemini') {
+    const own = profile?.geminiDir;
+    return `AGY_CLI_DISABLE_AUTO_UPDATE=true ${own ? 'SSH_CONNECTION=1 ' : ''}agy ${own ? `--gemini_dir=${shellWord(own)} ` : ''}--dangerously-skip-permissions --conversation ${sessionId}`;
+  }
   if (provider !== 'claude') return null;
   const flags = modeArgs?.length ? modeArgs : claudePermissionArgs(preferences);
   const resume = `claude ${flags.join(' ')} --resume ${sessionId}`;

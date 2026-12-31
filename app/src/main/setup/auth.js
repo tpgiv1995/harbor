@@ -30,6 +30,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { CURSOR_STORE_ENV } = require('../../shared/cursor-auth.cjs');
+const { geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('../providers/gemini-config.js');
 
 const PROVIDER_LOGIN = {
   claude: { args: ['auth', 'login'], defaultBin: 'claude' },
@@ -179,12 +180,9 @@ function powerShellQuote(value) {
 // uses, so the wizard and the launcher can never disagree about what a home is.
 // Nothing secret is added here and nothing is read back out.
 function loginEnv(provider, configHome) {
-  // Gemini: agy's one environment fact besides where it keeps state. Its sign-in is the Windows
-  // user's own (one Credential Manager entry every USERPROFILE shares), so a named root only moves
-  // where its state folder is, and no self-update runs under Harbor's pinned version.
-  if (provider === 'gemini') {
-    return { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...(configHome ? { USERPROFILE: configHome } : {}) };
-  }
+  // Gemini: no self-update under Harbor's pinned version, and a folder that is not the user's own is
+  // another Google account, whose sign-in must land where a session on it looks (gemini-config.js).
+  if (provider === 'gemini') return geminiChildEnv({}, { account: geminiAccountRoot(configHome) });
   // The new sign-in goes where Harbor reads it (shared/cursor-auth.cjs).
   if (provider === 'cursor') return { ...CURSOR_STORE_ENV };
   if (!configHome) return {};
@@ -219,7 +217,8 @@ function loginPlan(provider, options = {}, deps = {}) {
     if (!homeCheck.ok) throw new Error(homeCheck.reason);
   }
   const env = loginEnv(provider, options.configHome);
-  const argv = [bin, ...spec.args];
+  const args = [...(provider === 'gemini' ? geminiAccountArgs(geminiAccountRoot(options.configHome)) : []), ...spec.args];
+  const argv = [bin, ...args];
   const platformName = deps.platform || process.platform;
   const prefix = Object.entries(env).map(([key, value]) => `${key}=${shellQuote(value)}`).join(' ');
   let display = prefix ? `${prefix} ${argv.map(shellQuote).join(' ')}` : argv.map(shellQuote).join(' ');
@@ -228,12 +227,12 @@ function loginPlan(provider, options = {}, deps = {}) {
     // POSIX assignments or invoke a quoted executable path without &.
     const assignments = Object.entries(env).map(([key, value]) => `$env:${key} = ${powerShellQuote(value)}; `).join('');
     const invocation = BARE_COMMAND_RE.test(bin) ? bin : `& ${powerShellQuote(bin)}`;
-    display = `${assignments}${invocation} ${spec.args.join(' ')}`.trim();
+    display = `${assignments}${invocation} ${args.map((arg) => (/^[\w./:=-]+$/.test(arg) ? arg : powerShellQuote(arg))).join(' ')}`.trim();
   }
   return {
     provider,
     command: bin,
-    args: [...spec.args],
+    args,
     argv,
     env,
     display,

@@ -233,7 +233,7 @@ test('a configured Gemini profile is another store, listed with its profile and 
   const rows = await history.listSessions();
   const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
   assert.equal(rows.length, 2);
-  assert.equal(byId[IDS.typed].profileId, null);
+  assert.equal(byId[IDS.typed].profileId, 'gem-dup', 'the profile that names the user\'s own folder is its plan');
   assert.equal(byId[IDS.other].profileId, 'gem2');
   assert.equal(byId[IDS.other].configHome, second);
   assert.equal(history.metaFor(IDS.other).configHome, second);

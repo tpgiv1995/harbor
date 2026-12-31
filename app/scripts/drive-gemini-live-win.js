@@ -20,7 +20,13 @@
 // Screenshots go to C:\dev\.orch\harbor\gemini-live\ (outside the deleted root).
 //
 //   node scripts/drive-gemini-live-win.js        (from app/; needs a renderer build: npm run build)
+//
+// A SECOND GOOGLE ACCOUNT (2026-12-31): HARBOR_GEMINI_LIVE_ACCOUNT=<folder of a signed-in Gemini profile> runs the same
+// drive on that account. Its sign-in file is copied into the scratch root and deleted with it. Two plans are then offered,
+// the second is picked by its button, and the drive also proves that agy names that account, that the conversation is in
+// the account's folder and not in the first one's, that the window carries its badge, and that the plan table lists both.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { captureEnv, hiddenMain, closeApp, stopChild, assertHidden, ownedRoot, VERIFY } = require('./lib/capture-runtime.cjs');
@@ -45,6 +51,10 @@ async function until(fn, what, timeoutMs, stepMs = 500) {
   throw new Error(`timed out waiting for ${what} (${typeof last === 'string' ? last : JSON.stringify(last)})`);
 }
 
+const ACCOUNT = process.env.HARBOR_GEMINI_LIVE_ACCOUNT || null;
+const STATE = ['.gemini', 'antigravity-cli'];
+const signInFiles = (root) => fs.readdirSync(path.join(root, ...STATE)).filter((name) => name.startsWith('antigravity-oauth-token'));
+
 async function main() {
   // Resolve the real CLI BEFORE the profile moves: the resolver reads ~/.harbor/gemini.json under the real profile.
   const real = resolveGeminiConfigSync();
@@ -57,9 +67,18 @@ async function main() {
   env.HARBOR_ALLOW_REAL_LAUNCH = '1';
   env.HARBOR_AGY_BIN = real.bin;
   // agy's consent screens are seeded in this SCRATCH profile only (AGY-FACTS 0.3): a person's are theirs to answer.
-  const agyCache = path.join(home, '.gemini', 'antigravity-cli', 'cache');
-  fs.mkdirSync(agyCache, { recursive: true });
-  fs.writeFileSync(path.join(agyCache, 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: true, onboardingComplete: true }));
+  const accountHome = ACCOUNT ? path.join(home, 'second-account') : home;
+  for (const owner of new Set([home, accountHome])) {
+    const agyCache = path.join(owner, '.gemini', 'antigravity-cli', 'cache');
+    fs.mkdirSync(agyCache, { recursive: true });
+    fs.writeFileSync(path.join(agyCache, 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: true, onboardingComplete: true }));
+  }
+  let accountEmail = null;
+  for (const name of ACCOUNT ? signInFiles(ACCOUNT) : []) {
+    fs.copyFileSync(path.join(ACCOUNT, ...STATE, name), path.join(accountHome, ...STATE, name));
+    try { accountEmail ||= JSON.parse(fs.readFileSync(path.join(ACCOUNT, ...STATE, name), 'utf8')).id_token_email; } catch { /* a marker file is empty */ }
+  }
+  if (ACCOUNT && !accountEmail) throw new Error(`no Google sign-in in ${path.join(ACCOUNT, ...STATE)}`);
 
   const userData = path.join(root, 'userData');
   const cacheDir = path.join(root, 'cache');
@@ -68,7 +87,14 @@ async function main() {
   const corpus = buildCorpus(root);
   const workspace = path.join(corpus.home, 'demo', 'gemini-live');
   fs.mkdirSync(workspace, { recursive: true });
-  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(buildConfig(root, { projectsDir: corpus.projectsDir, home: corpus.home, cacheDir, userData }), null, 2));
+  const config = buildConfig(root, { projectsDir: corpus.projectsDir, home: corpus.home, cacheDir, userData });
+  if (ACCOUNT) {
+    config.profiles.push(
+      { id: 'gemini', label: 'Gemini', letter: 'G', color: '#8AB4F8', provider: 'gemini', configHome: home, email: null, isDefault: false },
+      { id: 'gemini-second', label: 'Gemini Second', letter: 'O', color: '#D2B48C', provider: 'gemini', configHome: accountHome, email: accountEmail, isDefault: false },
+    );
+  }
+  fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(config, null, 2));
   seedUsage(cacheDir);
   // The isolated app skips model discovery (HARBOR_E2E), so fill its catalog cache once with Harbor's own refresh,
   // run here against the real agy in the scratch profile: the menu then offers exactly what `agy models` lists.
@@ -116,6 +142,11 @@ async function main() {
     await geminiTab.click();
     const tab = await geminiTab.evaluate((b) => ({ active: b.classList.contains('active'), logo: decodeURIComponent(b.querySelector('img')?.getAttribute('src') || ''), loaded: (() => { const i = b.querySelector('img'); return Boolean(i && i.complete && i.naturalWidth > 0); })() }));
     check('New session has a Gemini tab with the Gemini mark', tab.active && tab.loaded && /gemini/i.test(tab.logo) && !/claude/i.test(tab.logo), tab.logo.slice(0, 80));
+    if (ACCOUNT) {
+      const plans = await page.locator('.config-account button').allTextContents();
+      check('New session offers both Gemini plans', plans.length === 2 && plans.some((name) => /Gemini Second/.test(name)), plans.join(' | '));
+      await page.locator('.config-account button', { hasText: 'Gemini Second' }).click();
+    }
     await page.locator('.model-select').first().click();
     await page.locator('.model-select-row', { hasText: 'Hydrogen' }).first().click();
     await page.locator('.cap-seg button', { hasText: 'low' }).first().click();
@@ -138,6 +169,10 @@ async function main() {
       return /(^|\n)> /.test(text) && /─{40,}/.test(text) ? text : null;
     }, "agy's input line in the pane", 90000);
     check("the pane draws agy's input line (no consent screen in the way)", Boolean(screen), screen.split('\n').filter(Boolean).slice(-3).join(' | '));
+    if (ACCOUNT) {
+      check('agy itself names the second account', screen.includes(accountEmail), screen.split('\n').find((line) => line.includes('@'))?.trim().replace(/^.*?(\w{3})[\w.]*@/, '$1***@'));
+      check('the pane belongs to the second account', pane.provider_home === accountHome, String(pane.provider_home).replace(home, '<root>'));
+    }
     await shot('02-gemini-window-open');
 
     // 3. A message from the command bar reaches agy, and the reply renders in the window.
@@ -157,9 +192,24 @@ async function main() {
       return /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id) ? id : null;
     }), 'the window to upgrade to the conversation id', 60000);
     check('the window upgraded from its pane id to the conversation id', /^[0-9a-f-]{36}$/i.test(convId), convId);
-    const transcript = path.join(home, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs', 'transcript_full.jsonl');
+    const transcript = path.join(accountHome, '.gemini', 'antigravity-cli', 'brain', convId, '.system_generated', 'logs', 'transcript_full.jsonl');
     const recorded = fs.existsSync(transcript) && fs.readFileSync(transcript, 'utf8').split('\n').some((line) => line.includes('USER_INPUT') && line.includes('PONG and nothing else'));
     check("agy's own transcript records the message exactly once typed", recorded, transcript.replace(home, '<root>'));
+
+    if (ACCOUNT) {
+      const firstBrain = path.join(home, '.gemini', 'antigravity-cli', 'brain', convId);
+      check("nothing of it is in the first account's folder", !fs.existsSync(firstBrain));
+      const badge = await until(() => page.evaluate(() => document.querySelector('.win2 .model-chip[data-provider="gemini"]')?.closest('.win2')?.innerText.match(/(^|\n)O(\n|$)/) ? 'O' : null), "the second plan's badge on the window", 30000);
+      check("the window carries the second plan's badge", badge === 'O');
+      const read = (await page.evaluate(() => window.harbor.usage.getPlans({ manual: true }))).plans.filter((plan) => plan.provider === 'gemini');
+      check('the plan table has a row for each account', read.map((plan) => plan.id).join() === 'gemini:default,gemini:gemini-second', read.map((plan) => `${plan.label}: ${plan.reason || plan.windows.map((w) => `${w.kind} ${Math.round(w.usedPct)}%`).join(' ')}`).join(' | '));
+      // An isolated Harbor never reads usage (HARBOR_E2E), so the same code reads it here, on the real sign-ins.
+      const { createPlanUsageProvider } = require('../src/main/providers/plan-usage.js');
+      const profiles = [{ id: 'gemini', label: 'Gemini', provider: 'gemini', configHome: os.homedir() }, { id: 'gemini-second', label: 'Gemini Second', provider: 'gemini', configHome: accountHome }];
+      const live = (await createPlanUsageProvider({ usageProvider: { getUsage: async () => ({}) }, profiles }).getPlans()).plans.filter((plan) => plan.provider === 'gemini');
+      const shown = live.map((plan) => `${plan.label}: ${plan.reason || plan.windows.map((w) => `${w.kind} ${w.usedPct.toFixed(1)}% until ${new Date(w.resetsAt * 1000).toISOString().slice(0, 16)}`).join(', ')}`);
+      check('each account answers with its own usage', live.length === 2 && live.every((plan) => plan.windows.length > 0) && JSON.stringify(live[0].windows) !== JSON.stringify(live[1].windows), shown.join(' | '));
+    }
 
     // 4. The rail lists the session with the Gemini mark.
     await page.locator('[data-filter="all"]').click().catch(() => {});

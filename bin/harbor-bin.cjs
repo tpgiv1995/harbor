@@ -10,7 +10,9 @@ const { SessionClient } = require('../app/src/daemon/client.js');
 const { defaultConfigFile } = require('../app/src/shared/tasks-file.cjs');
 const { cursorAuthEnv, CURSOR_STORE_ENV } = require('../app/src/shared/cursor-auth.cjs');
 const { poolSlotRefusal } = require('../app/src/shared/lane/resume-guard.cjs');
-const { resolveGeminiConfigSync, geminiChildEnv, geminiStateDir } = require('../app/src/main/providers/gemini-config.js');
+const {
+  resolveGeminiConfigSync, geminiChildEnv, geminiStateDir, geminiAccountRoot, geminiAccountArgs, setGeminiAccount,
+} = require('../app/src/main/providers/gemini-config.js');
 const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel } = require('../app/src/main/providers/gemini-launch.js');
 const { contextDirFromEnv } = require('../app/src/main/providers/gemini-status-tee.cjs');
 const { splitGeminiModel } = require('../app/src/main/providers/gemini-model-catalog.js');
@@ -363,12 +365,12 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
   // And its credential store pinned to the file (2026-12-12): the 2026.12.10 default on Windows migrates auth.json into a
   // DPAPI secret store on the first run, after which Harbor can no longer read the key (see shared/cursor-auth.cjs).
   if (agent === 'cursor') Object.assign(env, CURSOR_STORE_ENV);
-  // A Gemini pane (agy, 2026-11-23): never self-updates under a pane, and only moves USERPROFILE (the one variable that
-  // relocates its state; HOME does nothing) when ai handed it another root. HARBOR_CONTEXT_DIR tells the status tee
+  // A Gemini pane (agy, 2026-11-23): never self-updates under a pane, and carries the marks of the account ai launched it
+  // on (gemini-config.js setGeminiAccount). HARBOR_CONTEXT_DIR tells the status tee
   // where Harbor's context store is, the same relocation switch the Claude tee honours. Gemini panes only: the
   // allowlist exists to keep other variables out of every other child.
   if (agent === 'gemini') {
-    Object.assign(env, geminiChildEnv({}, { root: null }));
+    Object.assign(env, geminiChildEnv({}, { account: sourceEnv.HARBOR_GEMINI_HOME || null }));
     if (sourceEnv.USERPROFILE) env.USERPROFILE = sourceEnv.USERPROFILE;
     if (sourceEnv.HARBOR_CONTEXT_DIR) env.HARBOR_CONTEXT_DIR = sourceEnv.HARBOR_CONTEXT_DIR;
   }
@@ -1009,6 +1011,7 @@ async function ai(args) {
     return 0;
   }
   const childEnv = { ...process.env };
+  let geminiAccount = null;
   // Through the SAME resolver resume uses: a profile id, a config-home path, or
   // the ~/.claude[-id] convention. This line used to pass the flag value RAW,
   // so `ai --home personal` handed the child CLAUDE_CONFIG_DIR=personal, a
@@ -1026,14 +1029,19 @@ async function ai(args) {
     // A resume under a named plan moves the conversation on purpose; see sessiondChildEnv.
     if (parsed.provider === 'claude' && parsed.resumeId) childEnv.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = '1';
     if (parsed.provider === 'codex') childEnv.CODEX_HOME = selected.configHome;
-    // Gemini's only relocation switch is USERPROFILE (HOME does nothing for agy); without --home it stays the user's own.
-    if (parsed.provider === 'gemini') childEnv.USERPROFILE = selected.configHome;
+    if (parsed.provider === 'gemini') geminiAccount = geminiAccountRoot(selected.configHome);
+  }
+  // Another Google account runs on its own folder and sign-in; without --home, or with the user's own folder, agy runs
+  // on the sign-in this Windows user has (gemini-config.js).
+  if (parsed.provider === 'gemini') {
+    setGeminiAccount(childEnv, geminiAccount);
+    parsed.argv.splice(1, 0, ...geminiAccountArgs(geminiAccount));
   }
   // A cursor pane or resume carries a stored API key: cursor-agent DELETES an
   // API-key sign-in on any run that does not pass the key (2026-10-13).
   if (parsed.provider === 'cursor') Object.assign(childEnv, cursorAuthEnv(childEnv));
   if (parsed.provider === 'claude') withPreferredPromptSuggestions(childEnv, preferences);
-  const geminiRoot = parsed.provider === 'gemini' ? (childEnv.USERPROFILE || os.homedir()) : null;
+  const geminiRoot = parsed.provider === 'gemini' ? (geminiAccount || childEnv.USERPROFILE || os.homedir()) : null;
   // A Gemini resume reopens the conversation on the model it last answered with, as Codex's does (agy's own default
   // is the quota-expensive one). Named flags win; nothing readable means no --model, said by omission.
   if (parsed.provider === 'gemini' && parsed.resumeId && !parsed.model && !parsed.effort) {
@@ -1099,7 +1107,7 @@ async function ai(args) {
     // child's, so the context dir travels in it (the same HARBOR_CONTEXT_DIR switch the Claude tee honours).
     const contextDir = contextDirFromEnv(process.env);
     prepareGeminiLaunch({ cwd: process.cwd(), cacheDir: runtime().cacheDir, contextDir, standalone: parsed.argv[1] === '--no-server' });
-    Object.assign(childEnv, geminiChildEnv({}), { HARBOR_CONTEXT_DIR: contextDir });
+    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir });
   }
   // A session started without an id gets one here, before the binary is resolved
   // to a path the daemon might not know as claude.

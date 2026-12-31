@@ -172,8 +172,9 @@ function persist(extra = {}) {
     agent: config.agent ?? null,
     agent_session: config.agent_session ?? null,
     ...(config.agent === 'codex' ? { provider_home: codexHomeFromEnv(config.env) } : {}),
-    // agy's state follows USERPROFILE (nothing else relocates it), so that is a Gemini pane's home.
-    ...(config.agent === 'gemini' && config.env?.USERPROFILE ? { provider_home: config.env.USERPROFILE } : {}),
+    // A Gemini pane's home: the folder of its own Google account, else the USERPROFILE agy keeps its state under.
+    ...(config.agent === 'gemini' && (config.env?.HARBOR_GEMINI_HOME || config.env?.USERPROFILE)
+      ? { provider_home: config.env.HARBOR_GEMINI_HOME || config.env.USERPROFILE } : {}),
     ...(codexTitle ? { codex_title: codexTitle } : {}),
     cols: screen.terminal.cols,
     rows: screen.terminal.rows,

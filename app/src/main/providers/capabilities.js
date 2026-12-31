@@ -23,7 +23,7 @@ const { codexDefaultPermission } = require('../../shared/preferences.cjs');
 const { readDir, isFolder, readFrontmatter } = require('./skill-files.js');
 const { codexMenu } = require('./codex-commands.js');
 const { geminiModelOptions } = require('./gemini-model-catalog.js');
-const { resolveGeminiConfigSync } = require('./gemini-config.js');
+const { resolveGeminiConfigSync, geminiAccountRoot, geminiDirOf } = require('./gemini-config.js');
 
 // The ONE list allowed to go stale: Claude Code's built-in slash commands,
 // written against v2.1.214 and re-checked against the v2.1.284 binary on
@@ -313,6 +313,8 @@ function newSessionOptions(rawConfig, deps = {}) {
     id, label, letter, color, ...(textColor ? { textColor } : {}),
     provider: provider || 'claude', configHome: configHome || null, isDefault,
     ...(planModels.of(configHome).access ? { access: planModels.of(configHome).access } : {}),
+    // Only an account of its own has one: the copied resume command needs it (renderer/profiles.cjs).
+    ...(provider === 'gemini' && geminiAccountRoot(configHome, { home: deps.homedir?.() }) ? { geminiDir: geminiDirOf(configHome) } : {}),
   }));
   const profilesByProvider = {};
   const defaultProfiles = {};

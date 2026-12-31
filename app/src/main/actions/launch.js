@@ -85,8 +85,8 @@ function codexChoiceArgs({ permission = null, search = false, addDirs = [] } = {
 // `overrides` is what the config popover changed on a closed codex session.
 function buildProviderResumeArgv({ provider, id, detectedHome = null, profiles = legacyConfig().profiles, overrides = null }) {
   const argv = ['--provider', String(provider), '--resume-id', String(id)];
-  // A Gemini home is a USERPROFILE root (agy's only relocation switch); bin/ai exports it as such. No home, no flag: the
-  // session resumes under the user's own profile, which is where a default Gemini pane ran.
+  // A Gemini home is the folder of one Google account (gemini-config.js). No home, no flag: the session resumes on the
+  // sign-in this user has, which is where a default Gemini pane ran.
   if ((provider === 'codex' || provider === 'gemini') && detectedHome) {
     const profile = profiles.find((item) => (
       item.provider === provider

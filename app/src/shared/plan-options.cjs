@@ -19,9 +19,8 @@ function selectedPlan(options, provider, id) {
     || plans.find(p => p.isDefault) || plans[0] || null;
 }
 // Whether the New session form offers a Plan choice for this provider's plans. Cursor never does (its
-// rows have no home). A Gemini 'plan' is only a Windows-profile root a profile MAY name (the sign-in
-// is the Windows user's own, so every root is signed in): one plan is no choice, so the section
-// shows only when there are two to pick between. Claude and Codex show from one plan up.
+// rows have no home). Gemini usually runs on the one Google sign-in agy has, and one plan is no choice,
+// so its section shows from two accounts up. Claude and Codex show from one plan up.
 function showPlanChoice(provider, plans) {
   const count = (plans || []).length;
   if (provider === 'cursor') return false;

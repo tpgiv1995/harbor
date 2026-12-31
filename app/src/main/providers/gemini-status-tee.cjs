@@ -15,8 +15,9 @@
 //   - The payload's `email` (and every other field it does not name here) is never copied: the account is not
 //     Harbor's to record. Only the fields below are kept.
 //   - The payload's `transcript_path` is WRONG for the CLI (it names `antigravity\brain`, the real folder is
-//     `antigravity-cli\brain`), so the record carries a transcriptPath Harbor builds itself from the USERPROFILE agy
-//     was started with (this process inherits agy's environment).
+//     `antigravity-cli\brain`), so the record carries a transcriptPath Harbor builds itself from the folder agy was
+//     started on (this process inherits agy's environment): HARBOR_GEMINI_HOME for an account of its own, else
+//     USERPROFILE.
 //   - `ownerPid` is NOT recorded: agy is this process's GRANDPARENT (through cmd.exe) and Node cannot read that
 //     without a process query that costs seconds on Windows, which would run three times a second per pane. The
 //     linker matches a pane by its folder and start time instead (provider-session-link.js).
@@ -111,6 +112,8 @@ function contextDirFromEnv(env = process.env) {
   return env.HARBOR_CONTEXT_DIR ? path.resolve(env.HARBOR_CONTEXT_DIR) : path.join(os.homedir(), '.cache', 'harbor', 'context');
 }
 
+const teeHome = (env = process.env) => env.HARBOR_GEMINI_HOME || env.USERPROFILE || os.homedir();
+
 function main() {
   let text = '';
   process.stdin.setEncoding('utf8');
@@ -119,7 +122,7 @@ function main() {
     let line = '';
     try {
       const payload = JSON.parse(text);
-      const record = buildTeeRecord(payload, { home: process.env.USERPROFILE || os.homedir() });
+      const record = buildTeeRecord(payload, { home: teeHome() });
       if (record) writeTeeRecord(contextDirFromEnv(), record);
       line = statusLine(payload);
     } catch { /* never draw an error banner in the user's pane */ }
@@ -130,4 +133,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, CONVERSATION_ID_RE };
+module.exports = { buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, teeHome, CONVERSATION_ID_RE };
