@@ -524,7 +524,8 @@ function createSidebarBridge(options = {}) {
     // Links by folder and time are drawn from ALL sessions. One drawn while some are still
     // missing can name the wrong parent, and it is saved for good (CATALOG.md, contract 1).
     if (!listComplete()) return;
-    const result = await delegationIndex.scan(historySessions, liveIds).catch((error) => { settled = true; listedOnce = true; throw error; });
+    const liveSince = Object.fromEntries(resolvedPanes().filter((pane) => pane.agent === 'gemini' && sessionId(pane)).map((pane) => [sessionId(pane), Date.parse(pane.created_at || '') || 0]));
+    const result = await delegationIndex.scan(historySessions, liveIds, liveSince).catch((error) => { settled = true; listedOnce = true; throw error; });
     if (closed || refreshesHeld) return;
     lookAgain(result.nextMs);
     const built = result.built || buildDelegationGroups(result.parents, result.providers);
@@ -554,6 +555,8 @@ function createSidebarBridge(options = {}) {
       const background = parents.get(row.id)?.background;
       row.ownerEvidence = parents.get(row.id)?.ownerEvidence;
       if (background) row.background = { ...background, tasks: undefined, outstanding: (background.outstanding || []).map(({ command, prompt, rounds, ...task }) => (neverEnds({ ...task, command }) ? { ...task, standing: true } : task)) };
+      // Only an open Gemini window has an entry; what a closed one ran died with it.
+      else if (row.provider === 'gemini') row.background = null;
       row.delegatedBy = parentOf(row);
       membershipChanged ||= wasSubSession !== isSubSession(row);
       patches.set(id, { background: row.background || null, ownerEvidence: row.ownerEvidence || null,
@@ -1238,6 +1241,12 @@ function createSidebarBridge(options = {}) {
     // A send is the moment a codex pane's first prompt hits disk; resolving
     // right then names the session in seconds instead of at the next tick.
     resolveProviderSessions: () => providerLinker?.resolveNow() ?? false,
+    // Is a Gemini window open whose conversation is not known yet? Then it is looked for now (ask-inbox.js).
+    awaitsGeminiLink() {
+      if (!resolvedPanes().some((pane) => pane.agent === 'gemini' && !pane.exited && !sessionId(pane))) return false;
+      providerLinker?.resolveNow()?.catch?.(() => {});
+      return true;
+    },
     recheckProviderTitle: paneId => providerLinker?.recheckTitle?.(paneId) ?? false,
     providerSessionForPane: (paneId) => providerLinker?.get(paneId) ?? null,
     getLivePaneIds: () => liveState.panes.map((pane) => pane.pane_id),

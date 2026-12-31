@@ -13,6 +13,7 @@ import { composerActions, hasDraft } from './composer-actions.cjs';
 import { readPlain, setSelectionOffsets, writePlain } from './plain-text.cjs';
 import './composer.css';
 import { replyStore, useQuestionReply } from '../../../src/renderer/stage/use-question-reply.js';
+import { askerOf } from '../../../src/renderer/stage/question-reply.cjs';
 import '../slash/slash.css';
 import '../voice/voice.css';
 
@@ -223,7 +224,7 @@ export function Composer({
     boxRef.current?.focus();
   };
 
-  const placeholder = questionReply ? "Reply to Claude's questions" : 'Message this session';
+  const placeholder = questionReply ? `Reply to ${askerOf(questionReply)}'s questions` : 'Message this session';
 
   // Slash validity colours the card's border (it was an inset bar down the text
   // box's left edge, which a rounded card cannot hold cleanly).
@@ -238,7 +239,7 @@ export function Composer({
       data-pane={paneId || ''}
     >
       <div className="composer-extras">
-      {questionReply ? <div className="question-reply-banner" role="status"><span>Replying to Claude&apos;s questions</span><button type="button" onClick={() => replyStore.cancel(sessionId)}>Cancel reply</button></div> : null}
+      {questionReply ? <div className="question-reply-banner" role="status"><span>Replying to {askerOf(questionReply)}&apos;s questions</span><button type="button" onClick={() => replyStore.cancel(sessionId)}>Cancel reply</button></div> : null}
       {queue.count > 0 ? (
         <div className="composer-queue" aria-live="polite">
           {queue.items.map((item) => (
@@ -417,8 +418,8 @@ export function Composer({
               onPointerDown={keepFocus}
               disabled={disabled || offline || sending || uploading || !actions.sendReady}
               onClick={submit}
-              aria-label={sending ? 'Sending' : questionReply ? "Reply to Claude's questions" : 'Send'}
-              title={questionReply ? "Reply to Claude's questions" : 'Send to this session'}
+              aria-label={sending ? 'Sending' : questionReply ? `Reply to ${askerOf(questionReply)}'s questions` : 'Send'}
+              title={questionReply ? `Reply to ${askerOf(questionReply)}'s questions` : 'Send to this session'}
             >
               {sending ? (
                 <span className="composer-send-spinner" aria-hidden="true" />

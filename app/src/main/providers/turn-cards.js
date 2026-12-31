@@ -12,9 +12,9 @@
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { countLines } = require('./text-lines.js');
 
 const clip = (value, max) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
-const countLines = (value) => (value ? String(value).split('\n').length : 0);
 
 // Diff previews are kept for the expandable rows, but only so many: they are
 // the only large thing a row carries, and a prompt block is kept for a long

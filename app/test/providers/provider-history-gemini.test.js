@@ -118,6 +118,7 @@ test('the folder comes from the summaries database (the folder it STARTED in); t
   assert.equal(row.project, 'demo-site');
   assert.equal(history.metaFor(IDS.typed).cwd, WORK);
   assert.equal(row.headless, false, 'a summaries title is only ever written for a typed conversation');
+  assert.equal(row.title, 'Pricing page', "agy's own name for it is the title");
 });
 
 test('without node:sqlite the folder falls back to history.jsonl, then last_conversations.json', async (t) => {

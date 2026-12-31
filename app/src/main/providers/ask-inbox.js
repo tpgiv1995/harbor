@@ -29,6 +29,14 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; }
 }
 
+// A Gemini hook can outlive its agy. How long a question stays without a window: a card on screen, and one from before
+// Harbor was started again, whose windows are still being listed. And how long a new one waits to learn its window.
+const UNOWNED_MS = 5000;
+const ORPHAN_MS = 60_000;
+const LINK_WAIT_MS = 2500;
+const LOCK_MS = 60_000; // how long the answer file outlives its question (ask-protocol.cjs, retire)
+const askerOf = (entry) => (entry.provider === 'gemini' ? 'Gemini' : 'Claude');
+
 function normalizeQuestions(toolInput) {
   const questions = Array.isArray(toolInput?.questions) ? toolInput.questions : [];
   return questions.map((q, index) => ({
@@ -55,6 +63,8 @@ function createAskInbox(options = {}) {
   const log = typeof options.log === 'function' ? options.log : () => {};
   const isPidAlive = options.pidAlive || pidAlive;
   const emitter = new EventEmitter();
+  const locks = new Map(); // answer files without a question -> since when
+  const orphans = new Map(); // id -> since when a claimed Gemini question has no window
   const pending = new Map(); // id -> { id, sessionId, paneId, workspaceId, cwd, transcriptPath, questions, at, hookPid, answered }
   let heartbeatTimer = null;
   let pollTimer = null;
@@ -98,6 +108,29 @@ function createAskInbox(options = {}) {
     fs.writeFileSync(proto.filesFor(dir, id, kind).answer, JSON.stringify({ ...response, at: now() }), { flag: 'wx' });
   };
 
+  // Does this window still belong to the agy that asked? The claim names the pane it was made for, and a conversation
+  // that is resumed has another one. No readable claim: nobody can say, so no. (An older Harbor's claim names no pane.)
+  const sameWindow = (files, owner) => {
+    const claim = proto.readJson(files.claim);
+    return Boolean(claim) && (claim.paneId === undefined || claim.paneId === (owner.paneId || null));
+  };
+  const withdraw = (id, kind, why) => {
+    proto.retire(proto.filesFor(dir, id, kind));
+    pending.delete(id);
+    orphans.delete(id);
+    log(`ask-inbox: withdrew ${id}: ${why}`);
+  };
+  // WHY AN ANSWER WOULD REACH NOBODY, asked at the press and not at the last scan. The hook takes its request away as it
+  // hands the answer over, so a request that is gone was answered on the other surface or given up.
+  const whyNot = (id, entry) => {
+    const files = proto.filesFor(dir, id, entry.kind);
+    const request = proto.readJson(files.request);
+    if (!request || (request.hookPid || null) !== entry.hookPid) return 'that question is no longer pending';
+    if (entry.provider !== 'gemini') return null;
+    const owner = ownsSession(entry.sessionId);
+    return owner && (owner.paneId || null) === entry.paneId && sameWindow(files, owner) ? null : 'that question belongs to a window that is no longer open';
+  };
+
   function list() {
     return [...pending.values()].map((entry) => ({
       id: entry.id,
@@ -109,6 +142,7 @@ function createAskInbox(options = {}) {
       answered: entry.answered,
       questions: entry.questions,
       kind: entry.kind,
+      provider: entry.provider,
       prompt: entry.prompt,
     }));
   }
@@ -173,13 +207,25 @@ function createAskInbox(options = {}) {
       const tooOld = now() - Number(request.at || 0) > proto.REQUEST_MAX_AGE_MS;
       if (tooOld || (request.hookPid && !isPidAlive(request.hookPid))) {
         if (observeOnly) continue;
-        for (const file of [files.request, files.claim, files.answer, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
+        proto.retire(files);
         log(`ask-inbox: dropped ghost request ${id} (${tooOld ? 'too old' : 'hook gone'})`);
         continue;
       }
       const owner = request.sessionId ? ownsSession(request.sessionId) : null;
+      const gemini = request.provider === 'gemini';
+      if (gemini && !observeOnly && fs.existsSync(files.claim)) {
+        // Claimed before this Harbor started. Its hook looks for an answer now and no longer for a pass.
+        if (owner && !sameWindow(files, owner)) { withdraw(id, kind, 'its window is another one now'); continue; }
+        if (!owner) {
+          if (!orphans.has(id)) orphans.set(id, now());
+          if (now() - orphans.get(id) >= ORPHAN_MS) withdraw(id, kind, 'no window came for it');
+          continue;
+        }
+      }
       if (!owner) {
         if (observeOnly) continue;
+        // The first question of a new Gemini window can come before Harbor knows which conversation the window holds.
+        if (gemini && now() - request.at < LINK_WAIT_MS && options.awaitsLink?.()) continue;
         // Not ours (a terminal claude, a worker, a session with no window):
         // say so at once, so the hook steps aside now rather than waiting out
         // its claim window. The hook removes the pass with its request.
@@ -189,13 +235,14 @@ function createAskInbox(options = {}) {
         continue;
       }
       if (!observeOnly) {
-        try { proto.writeJsonAtomic(files.claim, { pid: process.pid, at: now() }); }
+        try { proto.writeJsonAtomic(files.claim, { pid: process.pid, at: now(), paneId: owner.paneId || null }); }
         catch (error) { log(`ask-inbox: claim failed for ${id}: ${error.message}`); continue; }
       }
       pending.set(id, {
         id,
         kind,
         prompt: request.prompt,
+        provider: request.provider || 'claude',
         sessionId: request.sessionId,
         paneId: owner.paneId || null,
         workspaceId: owner.workspaceId || null,
@@ -217,14 +264,33 @@ function createAskInbox(options = {}) {
     // than sitting on screen as a question that can never be delivered.
     for (const [id, entry] of [...pending.entries()]) {
       if (!seen.has(id)) { pending.delete(id); changed = true; continue; }
-      if (entry.hookPid && !isPidAlive(entry.hookPid)) {
-        const files = proto.filesFor(dir, id, entry.kind);
-        if (!observeOnly) {
-          for (const file of [files.request, files.claim, files.answer, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
+      // A Gemini hook can outlive its agy (bin/harbor-ask-hook). Its window closing says so; a few seconds of grace,
+      // because the list of live windows is rebuilt now and then. The hook ends when its request is gone.
+      if (!observeOnly && entry.provider === 'gemini') {
+        const owner = ownsSession(entry.sessionId);
+        if (owner) entry.unownedAt = null;
+        const another = owner && (owner.paneId || null) !== entry.paneId;
+        if (another || (!owner && (entry.unownedAt ??= now()) + UNOWNED_MS <= now())) {
+          withdraw(id, entry.kind, another ? 'its window is another one now' : 'its window is no longer open');
+          changed = true;
+          continue;
         }
+      }
+      if (entry.hookPid && !isPidAlive(entry.hookPid)) {
+        if (!observeOnly) proto.retire(proto.filesFor(dir, id, entry.kind));
         pending.delete(id);
         log(`ask-inbox: dropped ${id}: its hook (pid ${entry.hookPid}) is gone`);
         changed = true;
+      }
+    }
+    for (const id of orphans.keys()) if (!seen.has(id)) orphans.delete(id);
+    // The locks of questions that are over. A hook that starts makes its own place clean, so late is never wrong.
+    if (!observeOnly) {
+      const left = new Set(names.filter((name) => name.endsWith('.answer.json') && !seen.has(name.slice(0, -'.answer.json'.length))));
+      for (const name of locks.keys()) if (!left.has(name)) locks.delete(name);
+      for (const name of left) {
+        if (!locks.has(name)) locks.set(name, now());
+        else if (now() - locks.get(name) >= LOCK_MS) { try { fs.unlinkSync(path.join(dir, name)); } catch { /* absent */ } }
       }
     }
     if (changed) publish();
@@ -250,7 +316,9 @@ function createAskInbox(options = {}) {
     if (!entry) return { ok: false, reason: 'that question is no longer pending' };
     if (observeOnly && !observable(id, entry.kind)) return { ok: false, reason: 'the desktop no longer owns this prompt' };
     if (entry.answered) return { ok: false, reason: 'that prompt was already answered' };
-    if (hookGone(id, entry)) return { ok: false, reason: 'the question timed out before this answer; if Claude drew its own dialog, answer it there' };
+    if (hookGone(id, entry)) return { ok: false, reason: `the question timed out before this answer; if ${askerOf(entry)} drew its own dialog, answer it there` };
+    const why = whyNot(id, entry);
+    if (why) return { ok: false, reason: why };
     if (entry.kind !== 'ask') {
       let response;
       if (entry.kind === 'permission') {
@@ -292,7 +360,7 @@ function createAskInbox(options = {}) {
       try {
         writeAnswer(id, entry.kind, response);
       } catch (error) {
-        return { ok: false, reason: `could not write the answer: ${error.message}` };
+        return { ok: false, reason: error.code === 'EEXIST' ? 'that question was already answered' : `could not write the answer: ${error.message}` };
       }
       entry.answered = true;
       publish();
@@ -305,7 +373,7 @@ function createAskInbox(options = {}) {
     try {
       writeAnswer(id, entry.kind, { answers, ...(annotations ? { annotations } : {}) });
     } catch (error) {
-      return { ok: false, reason: `could not write the answer: ${error.message}` };
+      return { ok: false, reason: error.code === 'EEXIST' ? 'that question was already answered' : `could not write the answer: ${error.message}` };
     }
     entry.answered = true;
     publish();
@@ -319,12 +387,14 @@ function createAskInbox(options = {}) {
     if (entry.kind === 'permission') return answer(id, { choice: 'deny', message: reason });
     if (entry.kind === 'elicitation') return answer(id, { action: 'decline' });
     if (entry.answered) return { ok: false, reason: 'that prompt was already answered' };
-    if (hookGone(id, entry)) return { ok: false, reason: 'the question timed out before this reply; if Claude drew its own dialog, answer it there' };
+    if (hookGone(id, entry)) return { ok: false, reason: `the question timed out before this reply; if ${askerOf(entry)} drew its own dialog, answer it there` };
+    const why = whyNot(id, entry);
+    if (why) return { ok: false, reason: why };
     const text = String(reason || '').trim() || 'The user declined to answer this question in Harbor.';
     try {
       writeAnswer(id, entry.kind, { decline: text });
     } catch (error) {
-      return { ok: false, reason: `could not write the decline: ${error.message}` };
+      return { ok: false, reason: error.code === 'EEXIST' ? 'that question was already answered' : `could not write the decline: ${error.message}` };
     }
     entry.answered = true;
     publish();

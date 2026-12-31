@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Caret, CloseMark } from '../Marks.jsx';
 import { replyStore, useQuestionReply } from './use-question-reply.js';
-import { frameReply } from './question-reply.cjs';
+import { askerOf, frameReply } from './question-reply.cjs';
 import { sendNowCount } from './send-now.cjs';
 import './question-reply.css';
 import { createPortal } from 'react-dom';
@@ -360,7 +360,7 @@ export function CommandBar({
   }, [canType]);
 
   const startWith = !questionReply && !externalLive && pane && firstTicket?.command;
-  const placeholder = questionReply ? "Reply to Claude's questions…" : !session
+  const placeholder = questionReply ? `Reply to ${askerOf(questionReply)}'s questions…` : !session
     ? 'Select a session…'
     : disabledReason
       ? disabledReason
@@ -801,7 +801,7 @@ export function CommandBar({
   return (
     <div className="ubar">
       {questionReply ? <div className="question-reply-banner" role="status">
-        <span>Replying to Claude&apos;s questions</span>
+        <span>Replying to {askerOf(questionReply)}&apos;s questions</span>
         <button type="button" onClick={() => replyStore.cancel(session.id)}>Cancel reply</button>
       </div> : null}
       <div className="ubar-row">
@@ -1008,7 +1008,7 @@ export function CommandBar({
               type="button"
               className="send"
               aria-label="Send"
-              title={questionReply ? "Reply to Claude's questions (Enter)" : 'Send to the selected session (Enter)'}
+              title={questionReply ? `Reply to ${askerOf(questionReply)}'s questions (Enter)` : 'Send to the selected session (Enter)'}
               onClick={submit}
               disabled={!canType}
             >

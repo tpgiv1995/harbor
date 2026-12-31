@@ -837,6 +837,8 @@ function createProviderHistory(options = {}) {
         row.cwd = facts.cwd;
         row.project = projectLabelForCwd(facts.cwd) || row.project;
       }
+      // agy names a conversation once it has begun, as Codex does.
+      if (facts.title) row.title = oneLine(facts.title);
       const remembered = Boolean(durableMetadata?.[row.id]);
       const recent = now() - (row.lastWriteMs || 0) < GEMINI_GRACE_MS;
       row.headless = !(facts.interactive || remembered || recent);

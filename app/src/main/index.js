@@ -3660,6 +3660,7 @@ app.whenReady().then(async () => {
       if (link?.paneId && livePanes.has(link.paneId)) return { paneId: link.paneId, workspaceId: link.workspaceId || null };
       return null;
     },
+    awaitsLink: () => sidebarBridge?.awaitsGeminiLink?.() ?? false,
     log: (line) => { console.warn(line); lifecycle.note('ask-inbox', { message: String(line).slice(0, 300) }); },
   });
   askInbox.emitter.on('changed', (list) => sendToRenderer('ask:changed', list));

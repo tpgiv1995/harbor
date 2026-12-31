@@ -68,6 +68,17 @@ const filesFor = (dir, id, kind = 'ask') => ({
 });
 const heartbeatPath = (dir) => path.join(dir, 'harbor.alive');
 
+// ONE ANSWER TO ONE QUESTION, across the desktop, the phone server and the hook. The answer file is the lock: whoever
+// creates it first has the question, and everybody else's creation fails. It therefore stays when the question is over,
+// and the desktop clears it away a minute later (ask-inbox.js). `retire` is how a question ends without an answer: it
+// takes the lock too, so nobody can answer it any more. False: an answer was there first.
+function retire(files) {
+  let first = true;
+  try { fs.writeFileSync(files.answer, JSON.stringify({ over: true, at: Date.now() }), { flag: 'wx' }); } catch (error) { first = error.code !== 'EEXIST'; }
+  for (const file of [files.request, files.claim, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
+  return first;
+}
+
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
@@ -183,8 +194,67 @@ function requestId(input, kind) {
     : `${kind}.${randomUUID()}`;
 }
 
+// GEMINI'S QUESTIONS (2026-12-31). agy runs its PreToolUse hooks with a payload of its own, and has no field that takes an
+// answer. Measured on 1.6.4: a hook that refuses `ask_question` with the answer as its reason is read as the answer, no
+// dialog is drawn and the turn goes on. So its payload is put in the shape above at the door and the answer is written
+// out as that refusal; the inbox, the card and the phone are the same ones. Null: not a Gemini question, or one the card
+// could not show whole or answer apart (an option it cannot read, two questions or two options of the same words): agy
+// then asks itself. Answers travel by the words of the question and the option, so those must tell them apart.
+const toldApart = (words) => new Set(words).size === words.length && !words.some((word) => word in {});
+function fromGemini(input) {
+  const call = input?.toolCall;
+  if (input?.hookEventName !== 'PreToolUse' || call?.name !== 'ask_question') return null;
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  const questions = (Array.isArray(call.args?.questions) ? call.args.questions : []).map((q) => ({
+    question: text(q?.question),
+    header: '',
+    multiSelect: q?.is_multi_select === true,
+    options: (Array.isArray(q?.options) ? q.options : q?.options == null ? [] : [null])
+      .map((option) => ({ label: text(typeof option === 'string' ? option : option?.label), description: text(option?.description) })),
+  }));
+  const readable = questions.length > 0 && toldApart(questions.map((q) => q.question)) && questions.every((q) => {
+    const labels = q.options.map((option) => option.label);
+    return q.question && labels.every(Boolean) && toldApart(labels);
+  });
+  if (!readable || !input.conversationId) return null;
+  return {
+    provider: 'gemini',
+    hook_event_name: 'PreToolUse',
+    tool_name: 'AskUserQuestion',
+    // A child agent's question belongs to the window the person has open.
+    session_id: input.rootConversationId || input.conversationId,
+    // One name for each run of the hook: agy's call ids can be missing, and a second try of one call is another question.
+    tool_use_id: `${input.conversationId}-${randomUUID()}`,
+    transcript_path: input.transcriptPath || null,
+    cwd: input.cwd || null,
+    tool_input: { questions },
+  };
+}
+
+// agy records the refusal as a failed call. These openings are how a transcript tells an answer from a real refusal.
+const GEMINI_ANSWERED = 'The person already answered this in Harbor';
+const GEMINI_REPLIED = 'The person replied in Harbor';
+const isGeminiReply = (error) => [GEMINI_ANSWERED, GEMINI_REPLIED].some((words) => String(error || '').includes(`denied by pre-tool hook: ${words}`));
+
+function geminiOutputFor(toolInput, answer) {
+  if (typeof answer?.decline === 'string') return { decision: 'deny', reason: `${GEMINI_REPLIED} instead of picking an answer.\n\n${answer.decline}` };
+  const lines = (toolInput?.questions || []).map(({ question }) => {
+    const said = answer?.answers?.[question];
+    const note = answer?.annotations?.[question]?.notes;
+    return [question, said ? `  Answer: ${said}` : '  Skipped: use your own judgement.', ...(note ? [`  Note: ${note}`] : [])].join('\n');
+  });
+  return {
+    decision: 'deny',
+    reason: `${GEMINI_ANSWERED}, so the question was not shown again here.\n\n${lines.join('\n\n')}\n\nGo on with these answers, and do not ask these questions again.`,
+  };
+}
+
 module.exports = {
+  retire,
   LANES,
+  fromGemini,
+  geminiOutputFor,
+  isGeminiReply,
   promptForInput,
   requestId,
   HEARTBEAT_MS,

@@ -15,6 +15,8 @@
 //   2. the window opens with the Gemini mark on its model chip, and the pane draws agy's input line;
 //   3. a message typed in the command bar reaches agy (its own transcript records it) and the reply renders in the
 //      conversation window;
+//   5. a question Gemini asks is a card in the window, its terminal draws no dialog, and the answer pressed on the card
+//      is what Gemini goes on with; a question whose Gemini is gone leaves the window;
 //   4. the window upgrades from its provisional pane id to the conversation id, and the rail lists the session with
 //      the Gemini mark.
 // Screenshots go to C:\dev\.orch\harbor\gemini-live\ (outside the deleted root).
@@ -28,7 +30,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { captureEnv, hiddenMain, closeApp, stopChild, assertHidden, ownedRoot, VERIFY } = require('./lib/capture-runtime.cjs');
 const { prepareRoot, buildCorpus, buildConfig, seedUsage } = require('./lib/demo-corpus.cjs');
 const { resolveGeminiConfigSync } = require('../src/main/providers/gemini-config.js');
@@ -52,6 +54,8 @@ async function until(fn, what, timeoutMs, stepMs = 500) {
 }
 
 const ACCOUNT = process.env.HARBOR_GEMINI_LIVE_ACCOUNT || null;
+const ONLY = process.env.HARBOR_GEMINI_LIVE_ONLY || null; // 'question' or 'agent': that step alone, about a minute; 'first': the first message of a window is the question
+const FIRST_DONE = new Error('done');
 const STATE = ['.gemini', 'antigravity-cli'];
 const signInFiles = (root) => fs.readdirSync(path.join(root, ...STATE)).filter((name) => name.startsWith('antigravity-oauth-token'));
 
@@ -66,6 +70,8 @@ async function main() {
   env.HARBOR_E2E_FAKE_LAUNCH = '0'; // harness mode fakes launches unless this is '0' (isolation.js)
   env.HARBOR_ALLOW_REAL_LAUNCH = '1';
   env.HARBOR_AGY_BIN = real.bin;
+  // A pane is never handed HARBOR_ASK_DIR, so the app and the hook meet in the scratch profile's own default folder.
+  env.HARBOR_ASK_DIR = path.join(home, '.harbor', 'asks');
   // agy's consent screens are seeded in this SCRATCH profile only (AGY-FACTS 0.3): a person's are theirs to answer.
   const accountHome = ACCOUNT ? path.join(home, 'second-account') : home;
   for (const owner of new Set([home, accountHome])) {
@@ -73,6 +79,9 @@ async function main() {
     fs.mkdirSync(agyCache, { recursive: true });
     fs.writeFileSync(path.join(agyCache, 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: true, onboardingComplete: true }));
   }
+  const hook = spawnSync(process.execPath, [path.join(__dirname, 'install-ask-hook.js'), '--gemini', accountHome],
+    { encoding: 'utf8', windowsHide: true, env: { ...process.env, HARBOR_HOOK_DIR: path.join(home, '.harbor') } });
+  check("the question hook installs in the account's folder", hook.status === 0, (hook.stdout || hook.stderr).trim().replace(home, '<root>'));
   let accountEmail = null;
   for (const name of ACCOUNT ? signInFiles(ACCOUNT) : []) {
     fs.copyFileSync(path.join(ACCOUNT, ...STATE, name), path.join(accountHome, ...STATE, name));
@@ -177,6 +186,19 @@ async function main() {
 
     // 3. A message from the command bar reaches agy, and the reply renders in the window.
     const editor = page.getByRole('textbox', { name: 'Message the selected session' });
+    if (ONLY === 'first') {
+      const form = page.locator('.win2 [data-ask-form="hook"]').first();
+      await editor.click();
+      await editor.pressSequentially('Use the ask_question tool once to ask me which color I want, with the options Red, Teal and Gold. Then answer with my color twice, joined by a plus sign.', { delay: 5 });
+      await editor.press('Enter');
+      const dialog = async () => /Red[\s\S]*Teal[\s\S]*Gold[\s\S]*Navigate/.test((await client.request('screen', { id: pane.id, scrollback: 0 })).visible || '');
+      const where = await until(async () => ((await form.count()) ? 'card' : (await dialog()) ? 'terminal' : null), 'the first question', 120000, 250);
+      check('the first message of a new window can be a question on a card', where === 'card', where);
+      await shot('08-first-question');
+      await form.getByRole('button', { name: 'Teal' }).click();
+      check('and its answer reaches Gemini', await until(() => page.evaluate(() => /teal\s*\+\s*teal/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'teal+teal', 90000));
+      throw FIRST_DONE;
+    }
     await editor.click();
     await editor.pressSequentially(PROMPT, { delay: 5 });
     await editor.press('Enter');
@@ -236,8 +258,68 @@ async function main() {
     fs.writeFileSync(path.join(SHOTS, 'merge-debug.json'), JSON.stringify(merged, null, 2));
     check('the rail shows ONE row for the session: the live pane merged into its conversation', Boolean(merged?.mergedAfterMs !== undefined), merged?.mergedAfterMs !== undefined ? `merged ${merged.mergedAfterMs} ms after the rail check` : 'rows in merge-debug.json');
     await shot('03-gemini-reply-and-rail');
+
+    // 5. A question: on the card, not in the terminal, and the answer reaches the model.
+    const ask = async (text) => { await editor.click(); await editor.pressSequentially(text, { delay: 5 }); await editor.press('Enter'); };
+    const card = () => page.locator('.win2 [data-ask-form="hook"]').first();
+    if (!ONLY || ONLY === 'question') {
+    await ask('Use the ask_question tool once to ask me which color I want, with the options Red, Teal and Gold. Then write only my color into a file color.txt in this folder with write_file, change its first letter to lower case with edit_file, and answer with one short sentence that names the color.');
+    await card().waitFor({ timeout: 120000 });
+    const words = await card().innerText();
+    check('the question is a card in the window, with its options', /Red/.test(words) && /Teal/.test(words) && /Gold/.test(words), words.replace(/\s+/g, ' ').slice(0, 160));
+    const behind = (await client.request('screen', { id: pane.id, scrollback: 0 })).visible || '';
+    check('the terminal draws no dialog of its own while the card is up', !/1\. Red/.test(behind), behind.split('\n').filter((line) => line.trim()).slice(-4).join(' | '));
+    await shot('04-gemini-question-card');
+    await card().getByRole('button', { name: 'Teal' }).click();
+    const colour = path.join(workspace, 'color.txt');
+    await until(() => (fs.existsSync(colour) && fs.readFileSync(colour, 'utf8').trim() === 'teal'), 'Gemini to go on with the answer', 120000);
+    check('Gemini went on with the answer pressed on the card', true, fs.readFileSync(colour, 'utf8').trim());
+    check('the card is gone once it is answered', await until(async () => await card().count() === 0, 'the card to go', 15000));
+    check('an answered question does not read as a failure', !/failed/.test(await page.locator('.win2').first().innerText()));
+    const rows = await until(() => page.evaluate(() => { document.querySelectorAll('.win2 .conv-act-group-toggle[aria-expanded="false"]').forEach((fold) => fold.click()); const text = document.querySelector('.win2 .model-chip[data-provider="gemini"]')?.closest('.win2')?.innerText || ''; return /\+1 −1/.test(text) ? text : null; }), 'the edit row with its lines', 60000).catch((error) => error.message);
+    check('the edit shows its lines in the window', /\+1 −1/.test(rows), rows.replace(/\s+/g, ' ').slice(-200));
+    await shot('05-gemini-went-on');
+
+    // Escape while a question waits: agy ends the shell of the hook and not the hook.
+    await ask('Use the ask_question tool once to ask me which shape I want, with the options Round and Square. Do nothing else.');
+    await card().waitFor({ timeout: 120000 });
+    await client.request('input', { id: pane.id, text: '\u001b' });
+    const pressed = Date.now();
+    const taken = await until(async () => await card().count() === 0, 'the interrupted question to go', 20000).catch((error) => error.message);
+    check('a question interrupted with Escape leaves the window', taken === true, taken === true ? `after ${Date.now() - pressed} ms` : taken);
+    }
+
+    // A child agent that still works, after the turn has ended.
+    if (!ONLY || ONLY === 'agent') {
+    await ask('Use invoke_subagent once to start one subagent with the Role pinger whose only job is to run the shell command "ping -n 20 127.0.0.1" and report done. Do not wait for it: answer with the word started and end your turn.');
+    const waiting = await until(() => page.evaluate(() => { const text = document.body.innerText; return /waiting on 1 agent/.test(text) ? 'waiting on 1 agent' : null; }), 'the session to say what it waits for', 60000, 300).catch((error) => error.message);
+    check('a session whose child agent still works says so', waiting === 'waiting on 1 agent', waiting);
+    if (waiting !== 'waiting on 1 agent') {
+      const tee = JSON.parse(fs.readFileSync(path.join(env.HARBOR_CONTEXT_DIR, `gemini-${convId}.json`), 'utf8'));
+      console.log('its status line says:', JSON.stringify({ state: tee.agent_state, running: tee.running, at: tee.writtenAt }), 'its pane:', (await client.request('list')).sessions.find((s) => s.id === pane.id)?.agent_status);
+    }
+    await shot('06-gemini-waits-for-its-agent');
+    await until(() => page.evaluate(() => !/waiting on 1 agent/.test(document.body.innerText)), 'the agent to finish', 90000);
+    const named = await page.evaluate((id) => document.querySelector(`.sr[data-session-id="${id}"] .sr-t`)?.textContent, convId);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(accountHome, ...STATE, 'conversation_summaries.db'), { readOnly: true });
+    const own = db.prepare('select title from conversation_summaries where conversation_id = ?').get(convId)?.title || null;
+    db.close();
+    // agy does not name every conversation; without a name the first message stands.
+    check("the rail carries agy's own name for the conversation", own ? named === own.trim() : /^Reply with exactly/.test(named), `rail "${named}", agy "${own}"`);
+    }
+
+    // The question outlives nothing: its Gemini closes, and the card and its files go too.
+    await ask('Use the ask_question tool once to ask me which size I want, with the options Small and Large. Do nothing else.');
+    await card().waitFor({ timeout: 120000 });
+    await client.request('terminate', { id: pane.id, signal: 'SIGKILL' });
+    const asks = () => fs.readdirSync(env.HARBOR_ASK_DIR).filter((name) => name.endsWith('.request.json'));
+    const goneAt = Date.now();
+    const gone = await until(async () => (asks().length === 0 && await card().count() === 0), 'the orphaned question to go', 45000).catch((error) => error.message);
+    check('a question whose Gemini was closed leaves the window', gone === true, gone === true ? `after ${Date.now() - goneAt} ms` : gone);
+    await shot('07-gemini-closed');
   } catch (error) {
-    check('drive finished', false, error.stack || error.message);
+    if (error !== FIRST_DONE) check('drive finished', false, error.stack || error.message);
     try { console.log('daemon sessions at failure:', JSON.stringify((await client.request('list')).sessions.map((x) => ({ id: x.id, agent: x.agent, state: x.state, cwd: x.cwd, argv: x.argv || x.command })), null, 1).slice(0, 2000)); } catch (e) { console.log('daemon list failed', e.message); }
     try { const pages = app ? app.windows() : []; if (pages[0]) await pages[0].screenshot({ path: path.join(SHOTS, 'zz-failure.png') }); } catch { /* app gone */ }
   } finally {

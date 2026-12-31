@@ -27,4 +27,9 @@ module.exports = {
   // The plan of a Gemini folder is put on a row when the list is made, never saved with its facts.
   'ef84089fb6c66ab9': 'de855f9475efa9c4',
   '004a4341027b5142': '1491d28f2cab1809',
+  // Gemini's rows, its own title, and which window a conversation belongs to: made when the list is, never saved with its facts.
+  'e15042535b11d346': 'de855f9475efa9c4',
+  '1dcdaf0eb384d8b2': '1491d28f2cab1809',
+  'b7d28500fee1c0c6': 'de855f9475efa9c4',
+  '4d862a649d0092d3': '1491d28f2cab1809',
 };

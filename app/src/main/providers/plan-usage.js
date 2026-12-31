@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { cursorAuthFile } = require('../../shared/cursor-auth.cjs');
-const { resolveGeminiConfig, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('./gemini-config.js');
+const { resolveGeminiConfig, folderKey, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('./gemini-config.js');
+const { QUOTA_WINDOWS, contextDirFromEnv } = require('./gemini-status-tee.cjs');
 // The rail's own wording for a plan's login end (usage-reset.cjs), so the
 // title-bar menu, the rail and the phone say it the same way.
 const { loginNotice } = require('../../renderer/sidebar/usage-reset.cjs');
@@ -314,6 +315,33 @@ function geminiWindows(body) {
       resetsAt: reset > 0 ? Math.floor(reset / 1000) : null, rolled: false });
   }
   return windows.length ? windows.sort((a, b) => a.windowMinutes - b.windowMinutes) : null;
+}
+
+// The same two windows from the status lines of the sessions in use (gemini-status-tee.cjs), the newest of each account,
+// so a look at the usage starts no process while one was used in the last minutes. An account that is absent: ask the CLI.
+const STATUS_LINE_MS = 3 * 60_000;
+async function statusLineUsage(contextDir, nowMs, io) {
+  const newest = new Map();
+  for (const name of await io.readdir(contextDir).catch(() => [])) {
+    if (!/^gemini-[0-9a-f-]{36}\.json$/i.test(name)) continue;
+    const file = path.join(contextDir, name);
+    try {
+      if (nowMs - (await io.stat(file)).mtimeMs > STATUS_LINE_MS) continue;
+      const record = JSON.parse(await io.readFile(file, 'utf8'));
+      const age = nowMs - record.quotaAtMs;
+      const key = record.home && folderKey(record.home);
+      if (record.quota && key && age >= 0 && age <= STATUS_LINE_MS && !(newest.get(key)?.quotaAtMs > record.quotaAtMs)) newest.set(key, record);
+    } catch { /* being replaced: the next look has it */ }
+  }
+  const usage = new Map();
+  for (const [key, record] of newest) {
+    const buckets = QUOTA_WINDOWS.filter((id) => record.quota[id]).map((id) => ({ ...record.quota[id], window: id.slice('gemini-'.length) }));
+    const windows = geminiWindows({ command: { data: { groups: [{ name: 'Gemini Models', buckets }] } } });
+    // Enough by itself only when it knows both windows and neither has begun anew since.
+    const whole = QUOTA_WINDOWS.every((id) => Date.parse(record.quota[id]?.reset_time) > nowMs);
+    if (windows) usage.set(key, { windows, atMs: record.quotaAtMs, whole });
+  }
+  return usage;
 }
 
 function runAgyUsage(bin, agyHome, account = null) {
@@ -706,37 +734,59 @@ function createPlanUsageProvider({
 
   // One row for the sign-in this Windows user has and one for each profile that is an account of its own. A single profile
   // on another folder is the only account there is, so the first row then stands for nobody and is left out.
-  async function geminiPlans() {
+  async function geminiPlans({ manual = false } = {}) {
     const cfg = await geminiConfig();
     if (!cfg) return [];
     const named = profiles.filter((p) => p?.provider === 'gemini' && p.configHome).map((p) => ({ ...p, account: geminiAccountRoot(p.configHome, { home }) }));
     const first = named.find((p) => !p.account);
+    const seen = offline ? new Map() : await statusLineUsage(contextDirFromEnv(env), now(), io);
     return Promise.all([
-      ...(first || !named.length ? [geminiPlan(cfg, { id: 'gemini:default', label: first?.label || 'Gemini', email: first?.email || null })] : []),
-      ...named.filter((p) => p.account).map((p) => geminiPlan(cfg, { id: `gemini:${p.id}`, label: p.label || p.id, email: p.email || null, account: p.account })),
+      ...(first || !named.length ? [geminiPlan(cfg, { manual, seen: seen.get(folderKey(home)), id: 'gemini:default', label: first?.label || 'Gemini', email: first?.email || null })] : []),
+      ...named.filter((p) => p.account).map((p) => geminiPlan(cfg, { manual, seen: seen.get(folderKey(p.account)), id: `gemini:${p.id}`, label: p.label || p.id, email: p.email || null, account: p.account })),
     ]);
   }
 
-  async function geminiPlan(cfg, { id, label, email, account = null }) {
-    const shape = (sample, reason, signedOut) => ({
-      provider: 'gemini', id, label, email, planType: null,
-      windows: sample?.windows || [], resets: null, source: sample ? 'cli' : null, updatedAt: sample?.updatedAt || null,
-      unavailable: !sample, reason: sample ? null : reason, ...(signedOut ? { signedOut: true } : {}),
-    });
-    if (offline) return shape(null, 'Online usage checks are disabled.');
-    const signedOut = { value: null, reason: `${label} is signed out: start a Gemini session on this plan and sign in with Google there.`, signedOut: true };
-    const result = await cachedRequest(`gemini:${account || cfg.bin}`, `${cfg.bin}\0${account || cfg.agyHome || ''}`, async () => {
+  // Two can answer: the CLI, asked at most once a minute, and the status line of a session in use. What is known is kept
+  // for each window by itself, and only a newer reading replaces it, so neither can take the other back in time.
+  const geminiKnown = new Map(); // account -> { windows: kind -> { window, atMs }, signedOutMs }
+  async function geminiPlan(cfg, { id, label, email, seen, account = null, manual = false }) {
+    const key = account || cfg.bin;
+    if (!geminiKnown.has(key)) geminiKnown.set(key, { windows: new Map(), signedOutMs: 0 });
+    const known = geminiKnown.get(key);
+    const observe = ({ windows, atMs }) => { for (const window of windows) if (!(known.windows.get(window.kind)?.atMs > atMs)) known.windows.set(window.kind, { window, atMs }); };
+    const newestMs = () => Math.max(0, ...[...known.windows.values()].map((reading) => reading.atMs));
+    const shape = (reason, signedOut = false) => {
+      const good = !reason;
+      return {
+        provider: 'gemini', id, label, email, planType: null,
+        // A window whose time has passed since it was read has begun anew.
+        windows: good ? [...known.windows.values()].map(({ window }) => (window.resetsAt && window.resetsAt * 1000 <= now() ? { ...window, usedPct: 0, resetsAt: null, rolled: true } : window))
+          .sort((a, b) => a.windowMinutes - b.windowMinutes) : [],
+        resets: null, source: good ? 'cli' : null, updatedAt: good ? new Date(newestMs()).toISOString() : null,
+        unavailable: !good, reason: reason || null, ...(signedOut ? { signedOut: true } : {}),
+      };
+    };
+    if (offline) return shape('Online usage checks are disabled.');
+    if (seen) observe(seen);
+    const lineIsEnough = seen?.whole && seen.atMs >= newestMs() && seen.atMs > known.signedOutMs;
+    if (!manual && lineIsEnough) return shape(null);
+    const signedOut = `${label} is signed out: start a Gemini session on this plan and sign in with Google there.`;
+    const result = await cachedRequest(`gemini:${key}`, `${cfg.bin}\0${account || cfg.agyHome || ''}`, async () => {
       const run = await runGeminiUsage(cfg.bin, cfg.agyHome, account);
-      if (run.signedOut) return signedOut;
+      if (run.signedOut) return { signedOut: true, atMs: now() };
       let body = null;
       try { body = JSON.parse(run.stdout); } catch { body = null; }
       const windows = body ? geminiWindows(body) : null;
-      if (windows) return { value: { windows, updatedAt: new Date(now()).toISOString() }, reason: null };
-      if (run.error?.killed) return { value: null, reason: 'Gemini usage read timed out after 10 seconds.' };
-      if (body?.error) return /sign in|authenticat/i.test(body.error) ? signedOut : { value: null, reason: 'Gemini CLI could not read its usage.' };
-      return { value: null, reason: 'Gemini CLI reported no usage windows.' };
+      if (windows) return { windows, atMs: now() };
+      if (run.error?.killed) return { reason: 'Gemini usage read timed out after 10 seconds.' };
+      if (body?.error) return /sign in|authenticat/i.test(body.error) ? { signedOut: true, atMs: now() } : { reason: 'Gemini CLI could not read its usage.' };
+      return { reason: 'Gemini CLI reported no usage windows.' };
     });
-    return shape(result.value, result.reason, result.signedOut);
+    if (result.windows) observe(result);
+    if (result.signedOut) known.signedOutMs = result.atMs;
+    if (known.signedOutMs && known.signedOutMs >= newestMs()) return shape(signedOut, true);
+    // A CLI that gave no answer does not hide a reading of the last minutes.
+    return now() - newestMs() <= STATUS_LINE_MS ? shape(null) : shape(result.reason);
   }
 
   async function collect({ manual = false } = {}) {
@@ -805,7 +855,7 @@ function createPlanUsageProvider({
           : {}),
       };
     }));
-    const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlans()]);
+    const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlans({ manual })]);
     return { generatedAt: new Date(now()).toISOString(), plans: [...claudePlans, ...codexPlans, cursor, ...gemini] };
   }
 

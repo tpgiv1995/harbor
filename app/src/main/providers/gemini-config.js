@@ -105,11 +105,16 @@ function geminiStateDir(root, home = os.homedir()) {
   return path.join(root || home, '.gemini', 'antigravity-cli');
 }
 
+// One folder, one key: letters differ in size on Windows only.
+function folderKey(folder, platform = process.platform) {
+  const full = path.resolve(String(folder || '').trim());
+  return platform === 'win32' ? full.toLowerCase() : full;
+}
+
 // The root of a Gemini profile that is an account of its own, or null for the user's own folder (the shared sign-in).
 function geminiAccountRoot(root, { home = os.homedir() } = {}) {
   if (typeof root !== 'string' || !root.trim()) return null;
-  const same = (value) => { const full = path.resolve(value.trim()); return process.platform === 'win32' ? full.toLowerCase() : full; };
-  return same(root) === same(home) ? null : root.trim();
+  return folderKey(root) === folderKey(home) ? null : root.trim();
 }
 
 const geminiDirOf = (account) => path.join(account, '.gemini');
@@ -143,6 +148,7 @@ module.exports = {
   resolveGeminiConfig,
   geminiStateDir,
   geminiChildEnv,
+  folderKey,
   geminiAccountRoot,
   geminiAccountArgs,
   geminiDirOf,

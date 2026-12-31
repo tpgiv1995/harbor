@@ -16,7 +16,7 @@ const { spawn } = require('node:child_process');
 const { SessionClient } = require('../../src/daemon/client.js');
 const { realTmpDir } = require('../support/real-tmpdir.js');
 const {
-  providerTranscriptFresh, geminiTranscriptFresh, awaitingAnswer, sweepDormancy, findGeminiTranscript,
+  providerTranscriptFresh, geminiTranscriptFresh, awaitingAnswer, sweepDormancy, findGeminiTranscript, geminiSweepScreen,
 } = require('../../src/daemon/dormancy.js');
 const { raiseLaunchedCli } = require('../../src/daemon/interactive-priority.js');
 
@@ -134,8 +134,8 @@ test('the status tee vetoes sleep while agy works or holds a permission menu, wh
   const context = path.join(root, 'context');
   await fsp.mkdir(context, { recursive: true });
   await brain(root, CONV, [rec(7200)]);
-  const tee = (over) => fsp.writeFile(path.join(context, `gemini-${CONV}.json`), JSON.stringify({ conversation_id: CONV, ...over }));
-  const ask = () => geminiTranscriptFresh({ sessionId: CONV, roots: [root], now: NOW, freshMs: FRESH_MS, contextDir: context });
+  const tee = (over) => fsp.writeFile(path.join(context, `gemini-${CONV}.json`), JSON.stringify({ conversation_id: CONV, writtenAtMs: NOW, ...over }));
+  const ask = (createdAt) => geminiTranscriptFresh({ sessionId: CONV, roots: [root], now: NOW, freshMs: FRESH_MS, contextDir: context, createdAt });
   assert.equal(await ask(), false, 'no tee, old records: sleep may proceed');
   await tee({ agent_state: 'idle' });
   assert.equal(await ask(), false);
@@ -145,6 +145,26 @@ test('the status tee vetoes sleep while agy works or holds a permission menu, wh
   assert.equal(await ask(), true, 'a pending permission menu is work');
   await tee({ agent_state: 'idle', tool_confirmation_pending: true });
   assert.equal(await ask(), true, 'a pending confirmation alone is enough');
+  await tee({ agent_state: 'idle', running: { agents: [{ id: 'a#1', since: NOW - 60_000 }], tasks: 0, tasksSince: null } });
+  assert.equal(await ask(), true, 'a child agent dies with its parent');
+  await tee({ agent_state: 'idle', running: { agents: [], tasks: 1, tasksSince: NOW - 60_000 } });
+  assert.equal(await ask(), true, 'and so does a command');
+  await tee({ agent_state: 'idle', running: { agents: [], tasks: 1, tasksSince: NOW - 10 * 3600_000 } });
+  assert.equal(await ask(), false, 'a server that stays up holds the pane 9 hours, as with Claude');
+  // The row agy draws for that server holds it no longer either; a menu on the same screen does.
+  const server = '\n  ● [01:10:00] npm run dev running\n';
+  const seen = async (screen, state = {}) => awaitingAnswer(await geminiSweepScreen({ agent: 'gemini', agent_session: CONV, ...state }, screen, { contextDir: context, now: NOW }), 'gemini');
+  assert.equal(await seen(server), false);
+  assert.equal(await seen(`${server}Run this command?\n`), true);
+  assert.equal(await seen(server, { created_at: new Date(NOW + 1000).toISOString() }), true, 'the record of an earlier launch says nothing');
+  await tee({ agent_state: 'idle', running: { agents: [], tasks: 1, tasksSince: NOW - 60_000 } });
+  assert.equal(await seen(server), true);
+  await tee({ agent_state: 'idle', running: { agents: [{ id: 'a#1', since: NOW - 10 * 3600_000 }], tasks: 0, tasksSince: null } });
+  assert.equal(await ask(), true, 'an agent ends by itself, so it is never put down');
+  await tee({ agent_state: 'working', writtenAtMs: NOW - 7200_000 });
+  assert.equal(await ask(new Date(NOW - 3600_000).toISOString()), false, 'what an earlier launch was doing holds nothing');
+  await tee({ agent_state: 'idle', running: null });
+  assert.equal(await ask(), false);
   await fsp.writeFile(path.join(context, `gemini-${CONV}.json`), '{torn');
   assert.equal(await ask(), false, 'an unreadable tee is an absent one, not a veto and not a crash');
 });

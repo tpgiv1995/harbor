@@ -154,3 +154,14 @@ test('Tab and modified keys are never taken; Escape only leaves a field', () => 
   assert.equal(form.keyAction({ key: 'Escape' }, QUESTIONS, state), null);
   assert.deepEqual(form.keyAction({ key: 'Escape' }, QUESTIONS, state, { inTextField: true }), { type: 'blur' });
 });
+
+test('several picks for Gemini never read like other picks, and Claude gets what its own dialog sends', () => {
+  const label = (text) => ({ label: text, description: '' });
+  const ask = [{ question: 'Where?', multiSelect: true, options: ['North, South', 'East', 'North', 'South, East'].map(label) }];
+  const said = (picks, options) => form.toPayload(ask, { byIndex: { 0: { picks, text: '', note: '', skipped: false } } }, options).answers['Where?'];
+  assert.equal(said([0, 1], { quoted: true }), '"North, South", "East"');
+  assert.equal(said([2, 3], { quoted: true }), '"North", "South, East"');
+  assert.equal(said([0, 1]), 'North, South, East');
+  const plain = [{ question: 'Where?', multiSelect: true, options: ['North', 'East'].map(label) }];
+  assert.equal(form.toPayload(plain, { byIndex: { 0: { picks: [0, 1], text: '', note: '', skipped: false } } }, { quoted: true }).answers['Where?'], 'North, East');
+});

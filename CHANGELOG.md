@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.6.0 (2026-12-31)
+
+### Highlights
+
+- **Gemini asks you on a card.** Its questions stand in the window and on the phone like Claude's, with the options to press, your own words, and a note. Your answer goes straight back to it. Turn it on once, from the source folder: `node app/scripts/install-ask-hook.js --gemini`. For a second account, name the folder that holds its `.gemini`: `node app/scripts/install-ask-hook.js --gemini <folder>`. The same line with `--remove` takes it out. With Harbor closed, Gemini asks in its terminal as before.
+- **Gemini's edits show what changed.** Since the Antigravity CLI renamed what it writes, an edit said "+0 −0" with nothing under it. The lines are back, in the sessions you already have too.
+- **You see what a Gemini session still waits for (Windows).** While one of its agents works, the session says "waiting on 1 agent", and Harbor does not put it to sleep. The commands it left running stand in the list of running jobs and keep it awake for up to 9 hours, as with Claude.
+
+### Also
+
+- Plans, questions, server tools, and pictures of a Gemini session have rows of their own. The window says where the conversation was compacted, and a command that went to the background no longer looks finished.
+- The session list shows the name Gemini gives a conversation.
+- On Windows, the usage under the session list and in the New session window comes from a Gemini session you just used, without starting the CLI. The newest reading always wins.
+- Line counts are right for a file that ends with a line break, in every provider's rows and in the summary of a turn: one line says "1 line", where it said "2 lines".
+- A question answered on the phone can no longer be answered a second time on the desktop, or the other way around.
+- With two Gemini accounts working in one folder, a conversation is no longer linked to the other account's window.
+
 ## 0.5.5 (2026-12-31)
 
 - **Several Google accounts for Gemini.** A second Gemini plan stands beside the first: you pick it when you start a session, its sessions carry its badge, and the plan table shows what is left of each. Every account keeps its own sign-in and its own conversations. To add one, put a `gemini` entry with a folder of its own into `profiles` in Harbor's `config.json`, start a session on it and sign in with Google there. A Gemini profile that already named another folder used to share the first account's sign-in; it now asks for its own once.

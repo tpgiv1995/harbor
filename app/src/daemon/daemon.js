@@ -22,7 +22,7 @@ const { resolveScopePolicy, ensureSliceUnit, probeScopeSupport, scopeCommand } =
 const {
   createSessiondConfigReader, resolveDormancyPolicy, cgroupCpuUsec, sweepDormancy, winCpuSnapshot, winProcessTreeCpuUsec,
   posixCpuSnapshot, posixProcessTreeCpuUsec, lastTouchedAt,
-  transcriptTreeFresh, providerTranscriptFresh, transcriptBackgroundWork,
+  transcriptTreeFresh, providerTranscriptFresh, geminiSweepScreen, transcriptBackgroundWork,
 } = require('./dormancy.js');
 const { countMute, keeperVerdict } = require('./keeper-verdict.js');
 const { defaultConfigFile } = require('../shared/tasks-file.cjs');
@@ -1210,6 +1210,7 @@ async function sessionWorkFresh(state, freshMs = dormancyPolicy.afterMs) {
       cursorRoots: providerTranscriptRoots.cursor,
       geminiRoots: providerTranscriptRoots.gemini,
       contextDir: geminiContextDir(),
+      backgroundMaxMs: dormancyPolicy.backgroundMaxMs,
       now: Date.now(),
       freshMs,
     });
@@ -1275,7 +1276,10 @@ async function runDormancySweep() {
       const forwarded = await keeperRequest(state.id, 'screen', {});
       forwarded.socket.destroy();
       const result = forwarded.result || {};
-      return result.text || result.screen || '';
+      const screen = result.text || result.screen || '';
+      return state.agent === 'gemini'
+        ? geminiSweepScreen(state, screen, { contextDir: geminiContextDir(), backgroundMaxMs: dormancyPolicy.backgroundMaxMs })
+        : screen;
     },
     // Through the KEEPER's own terminate verb, not a signal from here. That
     // path already carries the SIGTERM-then-SIGKILL grace escalation, kills the

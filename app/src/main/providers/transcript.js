@@ -26,6 +26,7 @@ const readline = require('node:readline');
 const { beaconHomes, readSessionBeacon, readOwnerProcessAlive } = require('./session-owner.js');
 const facts = require('./turn-results.cjs');
 const { TurnCards, readTaskDirSeed } = require('./turn-cards.js');
+const { linesOf, countLines } = require('./text-lines.js');
 const { processAliveFromEvidence } = require('../../shared/session-run-state.cjs');
 const { pastTense, progressive, unfinished } = require('./plain-english.js');
 const { noteQueuePop } = require('./queue-pop.js');
@@ -45,6 +46,7 @@ const { contextPercent, transcriptCountsBetter } = require('./context-tee.js');
 const { accessHint } = require('./plan-models.js');
 const { cursorProjectDir } = require('../../shared/cursor-project-dir.cjs');
 const { dropSentFrom } = require('../../shared/sent-from.cjs');
+const { isGeminiReply } = require('../../shared/ask-protocol.cjs');
 
 
 // Cap what one tile renders; a 2-day session transcript can be tens of MB.
@@ -276,11 +278,7 @@ function clip(text, max = MAX_TEXT_CHARS) {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
-function countLines(text) {
-  const s = String(text ?? '');
-  if (!s) return 0;
-  return s.split('\n').length;
-}
+const counted = (n) => n.toLocaleString('en-US');
 
 // Both separators: on Windows Claude, codex and cursor all write backslash
 // paths, and splitting on '/' alone put the whole C:\dev\... path in the chip.
@@ -573,17 +571,19 @@ function drawAction(block) {
   switch (name) {
     case 'Edit':
     case 'StrReplace': {
-      const added = countLines(input.new_string);
-      const removed = countLines(input.old_string);
+      // Several at once (Gemini): each has its own lines, which are put one after the other.
+      const parts = Array.isArray(input.edits) ? input.edits : [input];
+      const added = parts.flatMap((part) => linesOf(part.new_string));
+      const removed = parts.flatMap((part) => linesOf(part.old_string));
       return mk('Edited', basename(file), {
-        pill: { text: `+${added} −${removed}`, tone: 'ok' },
-        diff: buildDiffPreview(input.old_string, input.new_string),
+        pill: { text: `+${counted(added.length)} −${counted(removed.length)}`, tone: 'ok' },
+        diff: buildDiffPreview(removed, added),
       });
     }
-    case 'Write':
-      return mk('Wrote', basename(file), {
-        pill: { text: `${countLines(input.content ?? input.contents)} lines`, tone: 'ok' },
-      });
+    case 'Write': {
+      const lines = countLines(input.content ?? input.contents);
+      return mk('Wrote', basename(file), { pill: { text: `${counted(lines)} line${lines === 1 ? '' : 's'}`, tone: 'ok' } });
+    }
     case 'NotebookEdit':
       return mk('Edited', basename(file));
     case 'apply_patch':
@@ -703,6 +703,8 @@ function drawAction(block) {
       return mk('Proposed plan', null);
     case 'EnterPlanMode':
       return mk('Entered plan mode', null);
+    case 'generate_image':
+      return mk('Made picture', input.description);
     case 'CallDynamicTool':
       // cursor's wrapper around a tool it loaded on demand.
       if (input.toolName) return actionForToolUse({ name: input.toolName, input: input.arguments || {} });
@@ -736,16 +738,17 @@ function geminiToolUse(call) {
     case 'write_file':
     case 'write_to_file':
       return { name: 'Write', input: { file_path: file, content: args.Content ?? args.CodeContent } };
+    // Target and Replacement since agy renamed them (every one of 915 edits in 39 real conversations, 2026-12-31; the
+    // rows had read "+0 −0" with an empty preview), or a list of them under Edits. The names before stay for old files.
     case 'edit_file':
     case 'replace_file_content':
-      return { name: 'Edit', input: { file_path: file, old_string: args.TargetContent ?? args.OldString ?? args.old_string, new_string: args.ReplacementContent ?? args.NewString ?? args.new_string } };
     case 'multi_replace_file_content': {
-      const chunks = Array.isArray(args.ReplacementChunks) ? args.ReplacementChunks : [];
-      return { name: 'Edit', input: {
-        file_path: file,
-        old_string: chunks.map((chunk) => chunk?.TargetContent ?? '').join('\n'),
-        new_string: chunks.map((chunk) => chunk?.ReplacementContent ?? '').join('\n'),
-      } };
+      const list = [args.Edits, args.ReplacementChunks].find((edits) => Array.isArray(edits) && edits.length) || [args];
+      const one = (edit, ...keys) => keys.map((key) => edit?.[key]).find((value) => typeof value === 'string') ?? '';
+      return { name: 'Edit', input: { file_path: file, edits: list.map((edit) => ({
+        old_string: one(edit, 'Target', 'TargetContent', 'OldString', 'old_string'),
+        new_string: one(edit, 'Replacement', 'ReplacementContent', 'NewString', 'new_string'),
+      })) } };
     }
     case 'run_command':
       return { name: 'Bash', input: { command: args.CommandLine ?? args.command, description: args.toolSummary } };
@@ -779,6 +782,16 @@ function geminiToolUse(call) {
         : { name: 'ScheduleWakeup', input: { delaySeconds: args.DurationSeconds, reason: args.Prompt } };
     case 'ask_permission':
       return { name: 'request_user_input_async', input: { questions: [{ question: args.Reason || args.Target }] } };
+    case 'ask_question':
+      return { name: 'request_user_input', input: { questions: Array.isArray(args.questions) ? args.questions : [] } };
+    case 'exit_plan_mode':
+      return { name: 'ExitPlanMode', input: { plan: args.plan } };
+    case 'enter_plan_mode':
+      return { name: 'EnterPlanMode', input: {} };
+    case 'call_mcp_tool':
+      return { name: `mcp__${args.ServerName || 'server'}__${args.ToolName || 'tool'}`, input: args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : {} };
+    case 'generate_image':
+      return { name, input: { description: args.ImageName || args.Prompt } };
     default:
       return { name, input: args };
   }
@@ -1126,8 +1139,8 @@ function primaryInputValue(input) {
 // A compact diff preview for Edit blocks: a few removed lines then a few added
 // lines, enough to see the shape of the change without opening anything.
 function buildDiffPreview(oldString, newString) {
-  const removed = String(oldString ?? '').split('\n');
-  const added = String(newString ?? '').split('\n');
+  const removed = Array.isArray(oldString) ? oldString : linesOf(oldString);
+  const added = Array.isArray(newString) ? newString : linesOf(newString);
   if (removed.length + added.length > MAX_DIFF_LINES * 4) return null;
   const lines = [];
   for (const line of removed.slice(0, MAX_DIFF_LINES / 2)) lines.push({ t: 'del', s: clip(line, 160) });
@@ -2573,7 +2586,9 @@ class TranscriptParser {
   //  - GENERIC: a tool's RESULT. It names no tool, and results arrive one per
   //    call in the order the calls were made, so they settle the oldest pending
   //    row first (the same order pendingTools holds them). status ERROR, or a
-  //    "Command exited with code N" with N not 0, is a failed row.
+  //    "Command exited with code N" with N not 0, is a failed row, and so is
+  //    INVALID (agy could not read the call). RUNNING: it went to the background.
+  //  - CHECKPOINT: the conversation was compacted.
   //  - SYSTEM_MESSAGE: bookkeeping. "...stopped due to server restart" after a
   //    resume means the calls still pending will never finish.
   // The step schema has no id to pair on and no context window: the percentage
@@ -2627,15 +2642,26 @@ class TranscriptParser {
       const first = this.pendingTools.keys().next();
       if (!first.done) {
         const action = this.pendingTools.get(first.value);
-        const failed = obj.status === 'ERROR' || Boolean(obj.error) || /Command exited with code [1-9]/.test(String(obj.content || ''));
+        // A question answered on Harbor's card is a refused call in agy's log (ask-protocol.cjs), and no failure.
+        const answered = action.verb === 'Asked' && isGeminiReply(obj.error || obj.content);
+        const failed = !answered && (obj.status === 'ERROR' || obj.status === 'INVALID' || Boolean(obj.error) || /Command exited with code [1-9]/.test(String(obj.content || '')));
         action.status = failed ? 'err' : 'ok';
-        if (ts) action.endTs = ts;
-        facts.result(action, obj.content);
+        if (obj.status === 'RUNNING') {
+          // The command went to the background: the model goes on, and nothing here says how it ended.
+          if (action.saying) action.said = action.saying;
+          action.pill = { text: 'in the background', tone: 'ok' };
+        } else {
+          if (ts) action.endTs = ts;
+          facts.result(action, obj.content);
+        }
         this.pendingTools.delete(first.value);
         changed.push(action.key);
         // More results owed: still running tools. None owed: the model reads them next.
         this.header.lastSignal = this.pendingTools.size ? 'tool-pending' : 'user-turn';
       }
+    } else if (obj.type === 'CHECKPOINT') {
+      // agy compacted the conversation. The text is its summary for the model, never a message.
+      this.noteCompaction(ts);
     } else if (obj.type === 'SYSTEM_MESSAGE' && /stopped due to server restart/i.test(String(obj.content || ''))) {
       for (const action of this.pendingTools.values()) {
         action.status = 'err';

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// harbor-ask-hook: PreToolUse AskUserQuestion, PermissionRequest and Elicitation.
+// harbor-ask-hook: PreToolUse AskUserQuestion, PermissionRequest and Elicitation,
+// and Gemini's PreToolUse ask_question (installed by install-ask-hook.js --gemini).
 //
 // Ask answers update tool input; the new lanes return their event decisions.
 // Unsupported prompt shapes, absent/stale heartbeat, absent lane capability,
@@ -28,6 +29,7 @@ const proto = require(path.join(path.dirname(__dirname), 'app', 'src', 'shared',
 const autoAllow = require(path.join(path.dirname(__dirname), 'app', 'src', 'shared', 'permission-auto-allow.cjs'));
 
 const dir = proto.defaultAskDir(process.env);
+const startedBy = process.ppid;
 const now = () => Date.now();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -40,7 +42,7 @@ function log(line) {
 
 function stepAside(why, files) {
   log(`step aside: ${why}`);
-  if (files) for (const file of [files.request, files.claim, files.answer, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
+  if (files) proto.retire(files);
   process.exit(0);
 }
 
@@ -50,6 +52,11 @@ async function main() {
   for await (const chunk of process.stdin) raw += chunk;
   let input;
   try { input = JSON.parse(raw); } catch { return stepAside('unreadable stdin'); }
+  // Gemini's CLI sends another shape (ask-protocol.cjs, fromGemini). Its other tools are none of this hook's business.
+  if (input?.toolCall) {
+    input = proto.fromGemini(input);
+    if (!input) return stepAside('not a Gemini question');
+  }
   // The opt-in auto-allow lane (permission-auto-allow.cjs) answers before any
   // card: with it on, a permission prompt never waits for Harbor or a person
   // unless it is a question, a plan, plan mode, or a hook held it on purpose.
@@ -71,6 +78,15 @@ async function main() {
     return stepAside(`unsupported prompt (${[input.hook_event_name, input.tool_name].filter(Boolean).join(' ')}${shape ? `; suggestions ${shape}` : ''})`);
   }
   const { kind } = prompt;
+  // An interrupted agy ends the shell it started this hook through and not the hook (measured on 1.6.4, half a second
+  // after Escape). Without this the card stays up and takes an answer nobody reads. When agy alone dies the shell lives
+  // on; then Harbor withdraws the request (ask-inbox.js), which is the second thing asked here.
+  const nobodyWaits = (request) => {
+    if (input.provider !== 'gemini') return false;
+    if (process.ppid !== startedBy) return true;
+    try { process.kill(startedBy, 0); } catch (error) { if (error.code !== 'EPERM') return true; }
+    return Boolean(request) && !fs.existsSync(request);
+  };
   const heartbeatFresh = () => proto.heartbeatFresh(dir, now(), proto.HEARTBEAT_STALE_MS, kind);
   if (!heartbeatFresh()) return stepAside('no fresh Harbor heartbeat for this lane');
 
@@ -83,12 +99,15 @@ async function main() {
     id,
     at: now(),
     hookPid: process.pid,
+    provider: input.provider || 'claude',
     sessionId: input.session_id || null,
     transcriptPath: input.transcript_path || null,
     cwd: input.cwd || null,
     toolUseId: input.tool_use_id || null,
     toolInput: input.tool_input || {},
   };
+  // A question is new even when the CLI gives it a name it used before.
+  for (const file of [files.answer, files.claim, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
   try { proto.writeJsonAtomic(files.request, request); } catch (error) { return stepAside(`could not write request: ${error.message}`); }
   log(`request ${id} session=${request.sessionId} kind=${kind} questions=${input.tool_input?.questions?.length || 0}`);
 
@@ -98,6 +117,7 @@ async function main() {
   let claimed = false;
   while (now() < claimDeadline) {
     if (!heartbeatFresh()) return stepAside('Harbor went away before claim', files);
+    if (nobodyWaits()) return stepAside('agy went on without the answer', files);
     if (fs.existsSync(files.claim)) { claimed = true; break; }
     if (fs.existsSync(files.pass)) return stepAside('Harbor passed (not a session it shows)', files);
     await sleep(100);
@@ -107,13 +127,16 @@ async function main() {
 
   // Wait for the answer as long as Harbor stays alive.
   for (;;) {
+    if (nobodyWaits(files.request)) return stepAside('agy went on without the answer', files);
     const answer = proto.readJson(files.answer);
+    if (answer?.over) return stepAside('Harbor took the question back', files);
     if (answer) {
       if (!heartbeatFresh()) return stepAside('Harbor went away before answer', files);
-      const output = proto.hookOutputFor(input.tool_input, answer, kind);
-      process.stdout.write(JSON.stringify(output));
+      const output = input.provider === 'gemini' ? proto.geminiOutputFor(input.tool_input, answer) : proto.hookOutputFor(input.tool_input, answer, kind);
+      // Out of this process before anything else goes: a pipe may take a long answer in pieces.
+      await new Promise((resolve) => process.stdout.write(JSON.stringify(output), resolve));
       log(`answered ${id}: ${answer.decline ? 'declined' : `${Object.keys(answer.answers || {}).length} answer(s)`}`);
-      for (const file of [files.request, files.claim, files.answer, files.pass]) { try { fs.unlinkSync(file); } catch { /* absent */ } }
+      proto.retire(files);
       return process.exit(0);
     }
     if (!heartbeatFresh()) return stepAside('Harbor went away while waiting', files);

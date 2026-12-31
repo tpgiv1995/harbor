@@ -93,10 +93,15 @@ function status(questions, state) {
   return { complete: missing.length === 0, missing, answered, skipped, total: questions.length };
 }
 
-function answerText(question, entry) {
+// `quoted` (Gemini, which gets the answer as a sentence): several picks from options that hold commas themselves are put
+// in quotes, or "North, South, East" could be two different answers.
+function answerText(question, entry, quoted = false) {
   const labels = entry.picks.map((p) => question.options[p]?.label).filter(Boolean);
   const text = entry.text.trim();
-  if (question.multiSelect) return [...labels, ...(text ? [text] : [])].join(', ');
+  if (question.multiSelect) {
+    const picks = [...labels, ...(text ? [text] : [])];
+    return (quoted && [...picks, ...question.options.map((option) => option.label)].some((pick) => pick.includes(',')) ? picks.map((pick) => JSON.stringify(pick)) : picks).join(', ');
+  }
   return text || labels[0] || '';
 }
 
@@ -105,7 +110,7 @@ function answerText(question, entry) {
 // question with a note still tells Claude something (review finding,
 // 2026-09-05: the first shape dropped that note on the floor while the button
 // kept saying "Note added").
-function toPayload(questions, state) {
+function toPayload(questions, state, { quoted = false } = {}) {
   const answers = {};
   const annotations = {};
   questions.forEach((question, i) => {
@@ -116,7 +121,7 @@ function toPayload(questions, state) {
       annotations[question.question] = { notes: note, ...(selected?.preview && !entry.skipped ? { preview: selected.preview } : {}) };
     }
     if (entry.skipped || !settled(entry)) return;
-    answers[question.question] = answerText(question, entry);
+    answers[question.question] = answerText(question, entry, quoted);
   });
   return { answers, annotations };
 }

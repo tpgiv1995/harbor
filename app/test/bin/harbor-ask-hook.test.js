@@ -32,6 +32,7 @@ const INPUT = {
   },
 };
 
+const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 function tmpDir() {
   return fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'hb-ask-hook-'));
 }
@@ -130,7 +131,7 @@ test('claimed and answered: the hook prints the allow decision with answers and 
   assert.deepEqual(out.hookSpecificOutput.updatedInput.answers, { 'Which path?': 'Careful', 'Deliver how? (pick any)': 'File, Note' });
   assert.deepEqual(out.hookSpecificOutput.updatedInput.annotations, { 'Which path?': { notes: 'go slow' } });
   assert.equal(out.hookSpecificOutput.updatedInput.questions.length, 2, 'the questions ride along unchanged');
-  for (const file of Object.values(files)) assert.equal(fs.existsSync(file), false, `${path.basename(file)} cleaned up`);
+  for (const [what, file] of Object.entries(files)) assert.equal(fs.existsSync(file), what === 'answer', `${what}: only the lock stays (ask-protocol.cjs, retire)`);
 });
 
 test('claimed then declined: the hook prints a deny decision carrying the reason', async () => {
@@ -231,4 +232,87 @@ test('auto-allow on: an AskUserQuestion is never auto-answered, on either lane',
   assert.equal(viaPermission.stdout, '');
   const viaPreToolUse = await runHook(dir, INPUT);
   assert.equal(viaPreToolUse.stdout, '', 'no heartbeat: the question goes to the terminal as before');
+});
+
+const GEMINI = { hookEventName: 'PreToolUse', conversationId: 'conv-1', rootConversationId: 'conv-1', cwd: 'C:\\w', stepIdx: 1,
+  toolCall: { id: 'c1', name: 'ask_question', args: { questions: [{ question: 'Which colour?', options: ['Teal', 'Red'], is_multi_select: false }] } } };
+
+async function geminiRequest(dir) {
+  for (let i = 0; i < 100; i += 1) {
+    const name = fs.readdirSync(dir).find((n) => n.endsWith('.request.json'));
+    const request = name && proto.readJson(path.join(dir, name));
+    if (request) return request;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('no request was written');
+}
+
+test('Gemini: the question reaches Harbor and the answer goes back in the words agy reads', async () => {
+  const dir = tmpDir();
+  heartbeat(dir);
+  const r = await runHook(dir, GEMINI, { during: async () => {
+    const request = await geminiRequest(dir);
+    assert.equal(request.provider, 'gemini');
+    assert.equal(request.sessionId, 'conv-1');
+    const files = proto.filesFor(dir, request.id);
+    proto.writeJsonAtomic(files.claim, { pid: 1 });
+    proto.writeJsonAtomic(files.answer, { answers: { 'Which colour?': 'Teal' } });
+  } });
+  assert.equal(r.code, 0);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.decision, 'deny');
+  assert.match(out.reason, /Answer: Teal/);
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.startsWith('conv-1')).map((n) => n.split('.').slice(1).join('.')), ['answer.json'], 'only the lock');
+});
+
+test('Gemini: with no Harbor, a session Harbor does not show, or another tool, agy keeps its own dialog', async () => {
+  const dir = tmpDir();
+  assert.equal((await runHook(dir, GEMINI)).stdout, '');
+  heartbeat(dir);
+  const passed = await runHook(dir, GEMINI, { during: async () => {
+    const request = await geminiRequest(dir);
+    proto.writeJsonAtomic(proto.filesFor(dir, request.id).pass, { pid: 1 });
+  } });
+  assert.equal(passed.stdout, '');
+  assert.equal(passed.code, 0);
+  assert.equal((await runHook(dir, { ...GEMINI, toolCall: { id: 'c2', name: 'run_command', args: {} } })).stdout, '');
+});
+
+// Measured on agy 1.6.4: Escape ends the shell the hook was started through, never the hook itself.
+test('Gemini: the hook ends with the program that started it, and takes its question along', { timeout: 30_000 }, async () => {
+  const dir = tmpDir();
+  heartbeat(dir);
+  // Through a shell, as agy does. (A Node parent would take its child along on Windows.)
+  const line = `"${process.execPath}" "${HOOK}"`;
+  let starter;
+  const options = { env: { ...process.env, HARBOR_ASK_DIR: dir }, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true };
+  if (process.platform === 'win32') {
+    const wrapper = path.join(dir, 'hook.cmd');
+    fs.writeFileSync(wrapper, `@echo off\r\n${line}\r\n`);
+    starter = spawn('cmd.exe', ['/c', wrapper], options);
+  } else starter = spawn('sh', ['-c', `${line}; true`], options);
+  starter.stdin.on('error', () => {});
+  starter.stdin.end(JSON.stringify(GEMINI));
+  const request = await geminiRequest(dir);
+  proto.writeJsonAtomic(proto.filesFor(dir, request.id).claim, { pid: 1 });
+  starter.kill('SIGKILL');
+  const files = proto.filesFor(dir, request.id);
+  for (let i = 0; i < 100 && fs.existsSync(files.request); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(fs.existsSync(files.request), false);
+  assert.equal(proto.readJson(files.answer).over, true, 'and nobody can answer it any more');
+  for (let i = 0; i < 50 && isAlive(request.hookPid); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(isAlive(request.hookPid), false, 'the hook itself is gone');
+});
+
+test('Gemini: a request Harbor takes back lets agy ask itself', { timeout: 30_000 }, async () => {
+  const dir = tmpDir();
+  heartbeat(dir);
+  const r = await runHook(dir, GEMINI, { during: async () => {
+    const files = proto.filesFor(dir, (await geminiRequest(dir)).id);
+    proto.writeJsonAtomic(files.claim, { pid: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    fs.unlinkSync(files.request);
+  } });
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout, '');
 });

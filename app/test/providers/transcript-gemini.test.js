@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { realTmpDir } = require('../support/real-tmpdir.js');
+const stepRows = require('../../src/renderer/stage/step-rows.cjs');
 
 const {
   createTranscriptProvider,
@@ -46,7 +47,7 @@ test('a real-shaped Gemini transcript maps to prompt, action rows, results and t
   assert.equal(p.blocks[2].chip, 'notes.txt', 'a Path wrapped in extra quotes still names the file');
   assert.equal(p.blocks[3].chip, 'npm test');
   assert.equal(p.blocks[3].said, 'Ran the test suite');
-  assert.equal(p.blocks[4].pill.text, '4 lines');
+  assert.equal(p.blocks[4].pill.text, '3 lines');
   assert.equal(p.blocks[5].text, 'One test failed: the suite reported 1 failing. I could not write the report.');
   assert.equal(p.pendingTools.size, 0);
 });
@@ -140,6 +141,8 @@ test('tool names map to the verbs every provider draws', () => {
   assert.equal(verb('view_file', { AbsolutePath: '/w/a.js', StartLine: 20 }).verb, 'Read');
   assert.equal(verb('view_file', { AbsolutePath: '/w/a.js', StartLine: 20 }).cv, 'from :20');
   assert.equal(verb('write_to_file', { TargetFile: '/w/b.js', CodeContent: 'x\ny' }).pill.text, '2 lines');
+  assert.equal(verb('write_file', { Path: '/w/b.js', Content: 'x' }).pill.text, '1 line');
+  assert.equal(verb('write_file', { Path: '/w/b.js', Content: 'x\n'.repeat(1200) + 'x' }).pill.text, '1,201 lines');
   const edit = verb('replace_file_content', { TargetFile: '/w/c.js', TargetContent: 'a', ReplacementContent: 'b\nc' });
   assert.equal(edit.verb, 'Edited');
   assert.equal(edit.pill.text, '+2 −1');
@@ -161,6 +164,89 @@ test('tool names map to the verbs every provider draws', () => {
   assert.equal(verb('ask_permission', { Action: 'read_file', Target: '/x', Reason: 'need the log' }).verb, 'Asked');
   // An unknown tool keeps its own name and still draws a row.
   assert.equal(verb('brand_new_tool', { Path: 'x' }).verb, 'Brand New Tool');
+});
+
+test('an edit shows its lines under the names agy sends now, alone and as a list', () => {
+  const draw = (name, args) => actionForToolUse(geminiToolUse({ name, args }));
+  const one = draw('edit_file', { Path: '/w/c.js', Target: 'a', Replacement: 'b\nc' });
+  assert.equal(one.verb, 'Edited');
+  assert.equal(one.chip, 'c.js');
+  assert.equal(one.pill.text, '+2 −1');
+  assert.deepEqual(one.diff.map((line) => [line.t, line.s]), [['del', 'a'], ['add', 'b'], ['add', 'c']]);
+  const list = draw('edit_file', { Path: '/w/c.js', Edits: [{ Target: 'a', Replacement: 'b' }, { Target: 'c', Replacement: 'd\ne' }] });
+  assert.equal(list.pill.text, '+3 −2');
+  assert.equal(draw('edit_file', { Path: '/w/c.js', Edits: [{ Target: 'a', Replacement: '' }, { Target: 'b', Replacement: 'c' }] }).pill.text, '+1 −2');
+  assert.equal(draw('edit_file', { Path: '/w/c.js', Edits: [], Target: 'a', Replacement: 'b' }).pill.text, '+1 −1');
+  // The line end that closes the last line begins no other, in the count and in the preview.
+  const cut = draw('edit_file', { Path: '/w/c.js', Target: 'one\r\ntwo\r\n', Replacement: '' });
+  assert.equal(cut.pill.text, '+0 −2');
+  assert.deepEqual(cut.diff, [{ t: 'del', s: 'one' }, { t: 'del', s: 'two' }]);
+  assert.equal(draw('edit_file', { Path: '/w/c.js', Edits: [{ Target: 'a\n', Replacement: 'b\n' }, { Target: 'c\n', Replacement: 'd\n' }] }).pill.text, '+2 −2');
+  const blank = draw('edit_file', { Path: '/w/c.js', Edits: [{ Target: 'a\r\n', Replacement: 'b\n' }, { Target: '\r\n', Replacement: '\n' }] });
+  assert.equal(blank.pill.text, '+2 −2', 'an empty line is a line');
+  assert.equal(blank.diff.length, 4);
+  assert.equal(draw('write_file', { Path: '/w/c.js', Content: 'abc\r\n' }).pill.text, '1 line');
+  assert.equal(stepRows.runLine([{ kind: 'action', status: 'ok', ...draw('generate_image', { ImageName: 'boat' }) }]), 'Made a picture');
+  // Conversations from before the rename keep their lines.
+  assert.equal(draw('edit_file', { Path: '/w/c.js', OldString: 'a', NewString: 'b' }).pill.text, '+1 −1');
+  // Text taken out counts as nothing added.
+  assert.equal(draw('edit_file', { Path: '/w/c.js', Target: 'a\nb', Replacement: '' }).pill.text, '+0 −2');
+});
+
+test('questions, plans, server tools and pictures draw as what they are', () => {
+  const draw = (name, args) => actionForToolUse(geminiToolUse({ name, args }));
+  const asked = draw('ask_question', { questions: [{ question: 'Which colour?', options: ['Teal', 'Red'], is_multi_select: false }] });
+  assert.equal(asked.verb, 'Asked');
+  assert.match(asked.chip, /Which colour\?/);
+  assert.equal(draw('exit_plan_mode', { plan: '# Plan' }).verb, 'Proposed plan');
+  assert.equal(draw('enter_plan_mode', { reason: 'big change' }).verb, 'Entered plan mode');
+  const lazy = draw('call_mcp_tool', { ServerName: 'portal', ToolName: 'find_tools', Arguments: { query: 'x' } });
+  assert.equal(lazy.verb, 'Find Tools');
+  assert.equal(lazy.cv, 'portal');
+  assert.equal(draw('generate_image', { Prompt: 'a red boat', ImageName: 'boat' }).chip, 'boat');
+});
+
+test('a compaction is a note, and its summary is never a message', () => {
+  const p = parse([
+    step('USER_INPUT', { content: '<USER_REQUEST>\ngo\n</USER_REQUEST>' }),
+    step('CHECKPOINT', { content: '# Resuming from a compaction\n\nsecret summary words' }),
+    step('PLANNER_RESPONSE', { content: 'Going on.' }),
+  ]);
+  assert.deepEqual(p.blocks.map((block) => block.kind), ['user', 'note', 'assistant']);
+  assert.match(p.blocks[1].text, /compacted/);
+  assert.equal(JSON.stringify(p.blocks).includes('secret summary words'), false);
+});
+
+test('a command that went to the background is settled but does not read as finished', () => {
+  const p = parse([
+    step('PLANNER_RESPONSE', { tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm test', toolSummary: 'Run the test suite' } }] }),
+    step('GENERIC', { status: 'RUNNING', content: 'Created At: 2026-11-24T02:00:00Z\nTool is running as a background task with task id: 4f6a/task-9\nTask Description: npm test' }),
+  ]);
+  const row = p.blocks[0];
+  assert.equal(row.pill.text, 'in the background');
+  assert.equal(row.status, 'ok');
+  assert.equal(p.pendingTools.size, 0, 'the model goes on, so the call waits for nothing');
+  assert.notEqual(row.said, 'Ran the test suite');
+});
+
+test('a question answered on the card is no failure; a call another hook refused is', () => {
+  const refused = (name, args, error) => parse([
+    step('PLANNER_RESPONSE', { tool_calls: [{ name, args }] }),
+    step('GENERIC', { status: 'ERROR', error, content: `Encountered error in step execution: ${error}` }),
+  ]).blocks[0].status;
+  const question = { questions: [{ question: 'Red or teal?', options: ['red', 'teal'], is_multi_select: false }] };
+  assert.equal(refused('ask_question', question, 'tool call denied by pre-tool hook: The person already answered this in Harbor, so the question was not shown again here.'), 'ok');
+  assert.equal(refused('ask_question', question, 'tool call denied by pre-tool hook: The person replied in Harbor instead of picking an answer.'), 'ok');
+  assert.equal(refused('ask_question', question, 'tool call denied by pre-tool hook: no questions here'), 'err');
+  assert.equal(refused('run_command', { CommandLine: 'x' }, 'tool call denied by pre-tool hook: The person already answered this in Harbor'), 'err');
+});
+
+test('a call agy could not read is a failed row', () => {
+  const p = parse([
+    step('PLANNER_RESPONSE', { tool_calls: [{ name: 'read_file', args: { Path: '/w/a', output: 1 } }] }),
+    step('GENERIC', { status: 'INVALID', content: 'Error invalid tool call: invalid arguments' }),
+  ]);
+  assert.equal(p.blocks[0].status, 'err');
 });
 
 test('provider paths: a Gemini conversation is derived from its id alone, and never from Claude\'s project dir', () => {

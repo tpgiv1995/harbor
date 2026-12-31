@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { replyStore, useQuestionReply } from './use-question-reply.js';
-import { quotePath } from './question-reply.cjs';
+import { askerOf, quotePath } from './question-reply.cjs';
 import { splitDroppedFiles, imageExtension } from './file-drop.cjs';
 import './question-reply.css';
 import { CheckMark } from '../Marks.jsx';
@@ -41,7 +41,7 @@ function OptionRow({ q, option, picked, multi, onPick, onHover, focusRef }) {
   );
 }
 
-function QuestionBlock({ question, entry, index, total, focused, missing, dispatch, blockRef }) {
+function QuestionBlock({ question, entry, index, total, focused, missing, dispatch, blockRef, asker }) {
   const [hover, setHover] = useState(null);
   const preview = previewFor(question, entry, hover);
   const multi = question.multiSelect;
@@ -108,7 +108,7 @@ function QuestionBlock({ question, entry, index, total, focused, missing, dispat
           className="askf-note"
           data-askf-field="note"
           rows={2}
-          placeholder="A note for Claude about this answer (kept with your answer, never required)"
+          placeholder={`A note for ${asker} about this answer (kept with your answer, never required)`}
           value={entry.note}
           autoFocus
           onChange={(event) => dispatch({ type: 'note', q: index, value: event.target.value })}
@@ -121,6 +121,7 @@ function QuestionBlock({ question, entry, index, total, focused, missing, dispat
 
 export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = false }) {
   const questions = ask?.questions || [];
+  const asker = askerOf(ask);
   const [state, setState] = useState(() => initialForm(questions));
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(0);
@@ -150,7 +151,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
 
   const send = useCallback(async (form) => {
     if (busy || saving) return;
-    const payload = toPayload(questions, form);
+    const payload = toPayload(questions, form, { quoted: ask.provider === 'gemini' });
     setBusy(true);
     setError(null);
     try {
@@ -216,7 +217,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
   const skipped = st.missing.length + st.skipped;
   const submitLabel = busy ? 'Sending…' : skipped ? `Submit · ${skipped} will be skipped` : 'Submit';
   if (replying?.id === ask.id && replying.collapsed) return <div className="question-reply-collapsed">
-    Claude asked {questions.length} question{questions.length === 1 ? '' : 's'} <button type="button" onClick={() => replyStore.show(ask.sessionId)}>Show</button>
+    {asker} asked {questions.length} question{questions.length === 1 ? '' : 's'} <button type="button" onClick={() => replyStore.show(ask.sessionId)}>Show</button>
   </div>;
 
   const mine = quick ? entryFor(state, 0) : null;
@@ -260,7 +261,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
         {error ? <span className="askf-err" role="alert">{error}</span> : null}
       </> : <>
       <header className="askf-head">
-        <span className="askf-eyebrow">Claude asked {st.total} question{st.total === 1 ? '' : 's'}</span>
+        <span className="askf-eyebrow">{asker} asked {st.total} question{st.total === 1 ? '' : 's'}</span>
         <span className="askf-progress" aria-label={`${st.answered + st.skipped} of ${st.total} settled`}>
           {questions.map((q, i) => {
             const e = entryFor(state, i);
@@ -286,6 +287,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
             focused={state.focus === i}
             missing={st.missing.includes(i)}
             dispatch={dispatch}
+            asker={asker}
             blockRef={(el) => { blockRefs.current[i] = el; }}
           />
         ))}
@@ -297,7 +299,7 @@ export function AskForm({ ask, onAnswer, onChat, attachments = true, selected = 
           type="button"
           className="askf-primary"
           disabled={busy || saving > 0}
-          title={skipped ? `Submit answered questions and skip ${skipped}` : 'Send every answer to Claude'}
+          title={skipped ? `Submit answered questions and skip ${skipped}` : `Send every answer to ${asker}`}
           onClick={submit}
         >
           {submitLabel}

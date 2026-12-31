@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const {
-  buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv,
+  buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, geminiBackground,
 } = require('../../src/main/providers/gemini-status-tee.cjs');
 const { contextPercent } = require('../../src/main/providers/context-tee.js');
 
@@ -59,7 +59,8 @@ test('the record keeps exactly what Harbor reads and never the account', () => {
   assert.equal(text.includes('someone@example.invalid'), false, 'the email is never written');
   assert.equal(text.includes('Google AI Ultra'), false, 'nothing outside the named fields is copied');
   assert.equal('email' in record, false);
-  assert.equal('quota' in record, false);
+  assert.deepEqual(record.quota, { 'gemini-5h': { remaining_fraction: 0.87, reset_time: null } });
+  assert.equal(record.running, null, 'nothing runs');
 });
 
 // The meter counts the latest request (context-tee.js), so the record has to carry it.
@@ -146,4 +147,54 @@ test('run as agy runs it: JSON on stdin makes the record, no conversation makes 
   const broken = run('{not json');
   assert.equal(broken.status, 0, 'a failure never draws agy\'s Statusline Error banner');
   assert.equal(run('').status, 0);
+});
+
+test('the plan left is kept for the Gemini windows only', () => {
+  const quota = { 'gemini-5h': { remaining_fraction: 0.94, reset_time: '2026-12-31T11:48:30Z', reset_in_seconds: 9 }, 'gemini-weekly': { remaining_fraction: 0.98, reset_time: '2027-01-07T06:48:30Z' }, '3p-weekly': { remaining_fraction: 1 } };
+  assert.deepEqual(Object.keys(buildTeeRecord(payload({ quota }), { home: HOME }).quota), ['gemini-5h', 'gemini-weekly']);
+  assert.equal(buildTeeRecord(payload({ quota: undefined }), { home: HOME }).quota, null);
+  // A line drawn again at rest repeats old figures; one after an answer, or with other figures, brings new ones.
+  const first = buildTeeRecord(payload({ quota, agent_state: 'working' }), { home: HOME, now: 1000 });
+  assert.equal(first.quotaAtMs, 1000);
+  assert.equal(buildTeeRecord(payload({ quota }), { home: HOME, now: 9000, previous: first }).quotaAtMs, 1000);
+  assert.equal(buildTeeRecord(payload({ quota, agent_state: 'working' }), { home: HOME, now: 9000, previous: first }).quotaAtMs, 1000, 'also while it works: the same figures are the same reading');
+  assert.equal(buildTeeRecord(payload({ quota: { ...quota, 'gemini-5h': { remaining_fraction: 0.5 } } }), { home: HOME, now: 9000, previous: first }).quotaAtMs, 9000);
+});
+
+test('what still runs keeps the time it was first seen, and only a child agent is waited for', () => {
+  const agent = (role, status = 'running') => ({ name: 'self', role, model: 'x', status });
+  const first = buildTeeRecord(payload({ task_count: 1, subagents: [agent('Review the diff'), agent('Old one', 'completed')] }), { home: HOME, now: 1000 });
+  assert.deepEqual(first.running, { agents: [{ id: 'Review the diff#1', role: 'Review the diff', since: 1000 }], tasks: 1, tasksSince: 1000 });
+  const later = buildTeeRecord(payload({ task_count: 2, subagents: [agent('Review the diff'), agent('Review the diff')] }), { home: HOME, now: 9000, previous: first });
+  assert.deepEqual(later.running.agents.map((one) => one.since), [1000, 9000]);
+  assert.equal(later.running.tasksSince, 9000, 'the newest start: one more command began');
+  assert.equal(buildTeeRecord(payload({ task_count: 2 }), { home: HOME, now: 9500, previous: later }).running.tasksSince, 9000);
+  const { outstanding } = geminiBackground(later);
+  assert.deepEqual(outstanding.map((job) => [job.kind, Boolean(job.standing)]), [['agent', false], ['agent', false], ['command', true], ['command', true]]);
+  const { awaitsWork } = require('../../src/shared/session-run-state.cjs');
+  assert.equal(awaitsWork(geminiBackground(later), 9000), true);
+  const server = buildTeeRecord(payload({ task_count: 1 }), { home: HOME, now: 1000 });
+  assert.equal(awaitsWork(geminiBackground(server), 9000), false, 'a server that stays up does not keep the session from reading as finished');
+  assert.deepEqual(geminiBackground(buildTeeRecord(payload(), { home: HOME })).outstanding, [], 'nothing runs is an answer');
+  assert.equal(geminiBackground(null), null);
+});
+
+test('of several agents with one role, those that are left keep the newest starts', () => {
+  const at = (now, count, previous) => buildTeeRecord(payload({ subagents: Array.from({ length: count }, () => ({ role: 'Review', status: 'running' })) }), { home: HOME, now, previous });
+  const one = at(1000, 1);
+  const two = at(5000, 2, one);
+  assert.deepEqual(two.running.agents.map((agent) => agent.since), [1000, 5000]);
+  assert.deepEqual(at(6000, 1, two).running.agents, [{ id: 'Review#1', role: 'Review', since: 5000 }]);
+});
+
+test('a line without the plan does not unsay it, and what an earlier launch ran is not carried on', () => {
+  const quota = { 'gemini-5h': { remaining_fraction: 0.5, reset_time: 'x' } };
+  const first = buildTeeRecord(payload({ quota, task_count: 1 }), { home: HOME, now: 1000, launchMs: 1 });
+  const silent = buildTeeRecord(payload({ quota: undefined, task_count: 1 }), { home: HOME, now: 2000, previous: first, launchMs: 1 });
+  assert.deepEqual([silent.quota, silent.quotaAtMs], [first.quota, 1000]);
+  assert.equal(buildTeeRecord(payload({ quota }), { home: HOME, now: 3000, previous: silent, launchMs: 1 }).quotaAtMs, 1000);
+  assert.equal(silent.running.tasksSince, 1000);
+  const again = buildTeeRecord(payload({ quota, task_count: 1 }), { home: HOME, now: 9000, previous: silent, launchMs: 2 });
+  assert.equal(again.running.tasksSince, 9000);
+  assert.equal(again.quotaAtMs, 1000, 'the plan is the account\'s and not the launch\'s');
 });

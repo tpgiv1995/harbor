@@ -32,7 +32,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
-const { geminiAccountRoot } = require('./gemini-config.js');
+const { folderKey, geminiAccountRoot } = require('./gemini-config.js');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRANSCRIPT_PARTS = ['.system_generated', 'logs', 'transcript_full.jsonl'];
@@ -56,7 +56,7 @@ function geminiStoresFor({ homedir, profiles = [], roots = null } = {}) {
   const out = [];
   const seen = new Set();
   const add = (root, profileId, configHome) => {
-    const key = path.resolve(root).toLowerCase();
+    const key = folderKey(root);
     if (seen.has(key)) return;
     seen.add(key);
     out.push({ root, profileId, configHome });

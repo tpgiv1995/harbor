@@ -43,7 +43,7 @@ test('a planted Gemini conversation is found by the real scanner as a typed, tit
   t.after(() => history.close());
   const [row] = await history.listSessions();
   assert.equal(row.provider, 'gemini');
-  assert.equal(row.title, session.blocks[0][1]);
+  assert.equal(row.title, session.title, 'the name Gemini gave it');
   assert.equal(row.headless, false, 'it has what only a typed conversation has');
   assert.equal(row.cwd, cwd);
   assert.equal(row.project, 'notes-api');

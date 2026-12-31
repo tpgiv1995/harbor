@@ -656,6 +656,8 @@ const STATES = {
     const options = [{ label: 'Yes, both (Recommended)', description: 'The demos record by themselves, and the text is there the next morning.' }, { label: 'Recording only', description: 'Nothing else is kept.' }, { label: 'Neither', description: 'Somebody presses Record.' }];
     const kinds = [
       ['question', 'ask', '.phone-hook-prompt .askf', '.askf-opt', { toolInput: { questions: [{ question: 'Should the demos record by themselves?', header: 'Demos', multiSelect: false, options }] } }],
+      // Gemini sends no heading and plain options (ask-protocol.cjs, fromGemini): the same card, and it says who asks.
+      ['gemini-question', 'ask', '.phone-hook-prompt .askf', '.askf-opt', { provider: 'gemini', toolInput: proto.fromGemini({ hookEventName: 'PreToolUse', conversationId: ASK_ID, toolCall: { id: 'c1', name: 'ask_question', args: { questions: [{ question: 'Which color do you want for the header?', options: ['Red', 'Teal', 'Gold'], is_multi_select: false }] } } }).tool_input }],
       ['permission', 'permission', '.phone-hook-prompt .prompt-form', '.prompt-option', { prompt: { toolName: 'Edit', displayTool: 'Edit file', persistent: { label: 'Yes, and allow edits this session' }, toolInput: { file_path: 'src/list.js', old_string: 'send(next);', new_string: 'send(delta);' } } }],
     ];
     for (const [name, kind, card, answers, extra] of kinds) {
@@ -665,6 +667,7 @@ const STATES = {
         await page.waitForTimeout(300);
         await shot(page, `21-waiting-${name}`);
         assert.equal(await color(card, 'borderTopColor'), gold, `the ${name} card`);
+        if (kind === 'ask') assert.match(await page.locator(card).innerText(), name.startsWith('gemini') ? /Gemini asked 1 question/i : /Claude asked 1 question/i);
         const box = await page.locator(card).boundingBox(), found = page.locator(`${card} ${answers}`);
         assert.equal(await found.count(), 3, `the ${name} has its three answers`);
         for (let i = 0; i < 3; i += 1) {

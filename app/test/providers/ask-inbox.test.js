@@ -228,3 +228,125 @@ test('the poll and the folder watcher never list the folder synchronously, and s
   }
   await inbox.settle();
 });
+
+test('a Gemini question is listed as Gemini\'s, and one without a provider is Claude\'s', () => {
+  const dir = tmpDir();
+  const inbox = createAskInbox({ dir, ownsSession: () => ({ paneId: 'p' }), pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000 });
+  inbox.start();
+  request(dir, 'conv-1-c1', 'conv-1', { provider: 'gemini' });
+  request(dir, 'toolu_9', 'sess-9');
+  inbox.scan();
+  assert.deepEqual(Object.fromEntries(inbox.list().map((entry) => [entry.sessionId, entry.provider])), { 'conv-1': 'gemini', 'sess-9': 'claude' });
+  inbox.stop();
+});
+
+test('a Gemini question whose window closed is taken back after a few seconds; a blink of the list, and Claude, are left alone', () => {
+  const dir = tmpDir();
+  let clock = Date.now(); let open = true;
+  const inbox = createAskInbox({ dir, now: () => clock, ownsSession: () => (open ? { paneId: 'p' } : null), pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000 });
+  inbox.start();
+  request(dir, 'g1', 'conv-1', { provider: 'gemini' });
+  request(dir, 'c1', 'sess-1');
+  inbox.scan();
+  const shown = () => inbox.list().map((entry) => entry.id).sort();
+  assert.deepEqual(shown(), ['c1', 'g1']);
+  open = false; inbox.scan(); clock += 3000; open = true; inbox.scan(); clock += 3000; open = false; inbox.scan();
+  assert.deepEqual(shown(), ['c1', 'g1'], 'a blink');
+  clock += 5000; inbox.scan();
+  assert.deepEqual(shown(), ['c1']);
+  assert.equal(fs.existsSync(proto.filesFor(dir, 'g1').request), false, 'which is what the hook waits on');
+  inbox.stop();
+});
+
+test('an answer counts only while the question still waits: not after the other surface, a closed window, or a resume', () => {
+  const dir = tmpDir();
+  let pane = 'p1';
+  const make = (extra) => createAskInbox({ dir, ownsSession: () => (pane ? { paneId: pane } : null), pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000, ...extra });
+  const desktop = make(); const phone = make({ observeOnly: true });
+  desktop.start(); phone.start();
+  const ask = (id, extra) => { request(dir, id, 'conv-1', extra); desktop.scan(); phone.scan(); };
+  const red = { answers: { 'Which path?': 'Fast' } };
+  for (const provider of ['gemini', 'claude']) {
+    ask(provider, { provider });
+    assert.equal(phone.answer(provider, red).ok, true);
+    // The narrowest moment: the desktop has looked, and the hook takes the phone's answer before the desktop writes.
+    const files = proto.filesFor(dir, provider);
+    const real = fs.writeFileSync;
+    fs.writeFileSync = (file, ...rest) => { if (file === files.answer) { fs.writeFileSync = real; proto.retire(files); } return real(file, ...rest); };
+    try { assert.deepEqual(desktop.answer(provider, { answers: { 'Which path?': 'Careful (Recommended)' } }), { ok: false, reason: 'that question was already answered' }); } finally { fs.writeFileSync = real; }
+    assert.equal(proto.readJson(files.answer).answers['Which path?'], 'Fast');
+    assert.match(desktop.answer(provider, red).reason, /no longer pending/);
+    assert.match(desktop.decline(provider, 'no').reason, /no longer pending/);
+  }
+  desktop.scan();
+  ask('g2', { provider: 'gemini' });
+  pane = null;
+  assert.match(desktop.answer('g2', red).reason, /no longer open/, 'at once, not after the grace');
+  pane = 'p2';
+  for (const surface of [desktop, phone]) assert.equal(surface.answer('g2', red).ok, false, 'the resumed window did not ask');
+  const second = proto.filesFor(dir, 'g2');
+  for (const claim of [null, '{']) { // a claim nobody can read is no permission
+    if (claim) fs.writeFileSync(second.claim, claim); else fs.rmSync(second.claim);
+    for (const surface of [desktop, phone]) assert.equal(surface.answer('g2', red).ok, false);
+  }
+  assert.equal(fs.existsSync(second.answer), false);
+  desktop.scan();
+  assert.equal(fs.existsSync(second.request), false, 'and its agy asks again');
+  desktop.stop(); phone.stop();
+});
+
+test('a Gemini question from before a restart waits for its window, and not for ever', () => {
+  const dir = tmpDir();
+  let clock = Date.now(); let pane = 'p1';
+  const start = () => { const inbox = createAskInbox({ dir, now: () => clock, ownsSession: () => (pane ? { paneId: pane } : null), pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000 }); inbox.start(); return inbox; };
+  const files = proto.filesFor(dir, 'g1');
+  let inbox = start();
+  request(dir, 'g1', 'conv-1', { provider: 'gemini' });
+  inbox.scan(); inbox.stop();
+  pane = null; inbox = start(); clock += 30_000; inbox.scan();
+  assert.equal(fs.existsSync(files.pass), false, 'its hook no longer looks for a pass');
+  pane = 'p1'; inbox.scan();
+  assert.equal(inbox.list().length, 1, 'the window was listed again');
+  inbox.stop();
+  pane = null; inbox = start(); clock += 61_000; inbox.scan();
+  assert.equal(fs.existsSync(files.request), false, 'given back to agy');
+  inbox.stop();
+});
+
+test('the first question of a new Gemini window waits until the window knows its conversation', () => {
+  const dir = tmpDir();
+  let clock = Date.now(); let pane = null; let asked = 0; let waits = true;
+  const inbox = createAskInbox({ dir, now: () => clock, ownsSession: () => (pane ? { paneId: pane } : null), awaitsLink: () => { asked += 1; return waits; }, pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000 });
+  inbox.start();
+  const passed = (id) => fs.existsSync(proto.filesFor(dir, id).pass);
+  request(dir, 'g1', 'conv-1', { provider: 'gemini' }); inbox.scan();
+  assert.deepEqual([passed('g1'), asked], [false, 1]);
+  pane = 'p1'; inbox.scan();
+  assert.equal(inbox.list().length, 1);
+  pane = null;
+  request(dir, 'g2', 'conv-2', { provider: 'gemini', at: clock }); inbox.scan();
+  assert.equal(passed('g2'), false);
+  clock += 2600; inbox.scan();
+  assert.equal(passed('g2'), true, 'not longer than its hook waits');
+  waits = false;
+  request(dir, 'g3', 'conv-3', { provider: 'gemini', at: clock }); inbox.scan();
+  assert.equal(passed('g3'), true, 'no window is waiting for its conversation');
+  inbox.stop();
+});
+
+test('the lock of a question that is over goes after a minute, and never while the question is there', () => {
+  const dir = tmpDir();
+  let clock = Date.now();
+  const inbox = createAskInbox({ dir, now: () => clock, ownsSession: () => ({ paneId: 'p' }), pidAlive: () => true, pollMs: 3_600_000, heartbeatMs: 3_600_000 });
+  inbox.start();
+  request(dir, 'c1', 'sess-1'); request(dir, 'c2', 'sess-1');
+  inbox.scan();
+  for (const id of ['c1', 'c2']) inbox.answer(id, { answers: { 'Which path?': 'Fast' } });
+  proto.retire(proto.filesFor(dir, 'c1'));
+  const there = () => ['c1', 'c2'].filter((id) => fs.existsSync(proto.filesFor(dir, id).answer));
+  inbox.scan(); clock += 59_000; inbox.scan();
+  assert.deepEqual(there(), ['c1', 'c2']);
+  clock += 2000; inbox.scan();
+  assert.deepEqual(there(), ['c2']);
+  inbox.stop();
+});

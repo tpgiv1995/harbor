@@ -1,6 +1,7 @@
 # Gemini in Harbor: what would bring it level with Codex (research, 2026-12-31)
 
-Status: research and plan. Nothing below is built. Measured on agy 1.6.4, Windows 11; Google's pages read on 2026-12-31.
+Status: items 1 to 4 are built and released as 0.6.0 (2026-12-31; design, reviews, and what was not taken: `DESIGN.md`).
+Items 5 to 9 are open. Measured on agy 1.6.4, Windows 11; Google's pages read on 2026-12-31.
 Our own measurements and saved pages are in the ignored `private/`.
 
 ## The decision

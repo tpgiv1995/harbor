@@ -302,6 +302,8 @@ async function assignSessionsToPanes(panes, sessions, { readPaneText = null } = 
     if (!session.cwd) continue;
     const eligible = panes.filter((pane) => (
       pane.cwd === session.cwd
+      && (!session.agent || !pane.agent || session.agent === pane.agent)
+      && (session.agent !== 'gemini' || (pane.stateDir && cwdKey(session.stateDir) === cwdKey(pane.stateDir)))
       && Number.isFinite(pane.startedMs)
       && pane.startedMs <= session.startedMs + START_SKEW_MS
     ));
@@ -621,7 +623,7 @@ function createProviderSessionLinker(options = {}) {
       if (Number.isFinite(paneStartedMs)) {
         withStart.push({
           paneId: pane.pane_id, agent: pane.agent, cwd: pane.cwd || null, startedMs: paneStartedMs,
-          argv: pane.argv || [], providerHome: pane.provider_home || null,
+          argv: pane.argv || [], providerHome: pane.provider_home || null, stateDir: geminiStateDir(pane.provider_home || null, home),
         });
         continue;
       }
@@ -636,6 +638,7 @@ function createProviderSessionLinker(options = {}) {
         startedMs: info.startedMs,
         argv: info.argv || [],
         providerHome: pane.provider_home || null,
+        ...(pane.agent === 'gemini' ? { stateDir: geminiStateDir(pane.provider_home || null, home) } : {}),
       });
     }
     if (!withStart.length) return changed;
@@ -668,7 +671,7 @@ function createProviderSessionLinker(options = {}) {
           if (claimed.has(session.id)) continue;
           const cwd = await codexCwdFor(session.id, source);
           if (!cwd || !cwds.has(cwd)) continue;
-          candidates.push({ ...session, cwd });
+          candidates.push({ ...session, cwd, agent: 'codex' });
         }
       }
     }
@@ -677,14 +680,14 @@ function createProviderSessionLinker(options = {}) {
       for (const session of await listCursorSessions(pane.cwd, { home })) {
         if (claimed.has(session.id)) continue;
         if (candidates.some((item) => item.id === session.id)) continue;
-        candidates.push(session);
+        candidates.push({ ...session, agent: 'cursor' });
       }
     }
     const geminiPanes = inferred.filter((pane) => pane.agent === 'gemini' && pane.cwd);
     if (geminiPanes.length) {
       for (const session of await listGeminiSessions(geminiPanes, { home, contextDir: geminiContextDir, cache: geminiFacts })) {
         if (claimed.has(session.id) || candidates.some((item) => item.id === session.id)) continue;
-        candidates.push(session);
+        candidates.push({ ...session, agent: 'gemini' });
       }
     }
     if (!candidates.length) return changed;

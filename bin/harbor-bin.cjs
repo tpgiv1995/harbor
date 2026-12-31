@@ -373,6 +373,9 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
     Object.assign(env, geminiChildEnv({}, { account: sourceEnv.HARBOR_GEMINI_HOME || null }));
     if (sourceEnv.USERPROFILE) env.USERPROFILE = sourceEnv.USERPROFILE;
     if (sourceEnv.HARBOR_CONTEXT_DIR) env.HARBOR_CONTEXT_DIR = sourceEnv.HARBOR_CONTEXT_DIR;
+    if (sourceEnv.HARBOR_ASK_DIR) env.HARBOR_ASK_DIR = sourceEnv.HARBOR_ASK_DIR;
+    // Which launch a status record belongs to (gemini-status-tee.cjs).
+    if (sourceEnv.HARBOR_LAUNCH_MS) env.HARBOR_LAUNCH_MS = sourceEnv.HARBOR_LAUNCH_MS;
   }
   if (sourceEnv.CLAUDE_CONFIG_DIR) env.CLAUDE_CONFIG_DIR = sourceEnv.CLAUDE_CONFIG_DIR;
   if (sourceEnv.CODEX_HOME) env.CODEX_HOME = sourceEnv.CODEX_HOME;
@@ -1107,7 +1110,7 @@ async function ai(args) {
     // child's, so the context dir travels in it (the same HARBOR_CONTEXT_DIR switch the Claude tee honours).
     const contextDir = contextDirFromEnv(process.env);
     prepareGeminiLaunch({ cwd: process.cwd(), cacheDir: runtime().cacheDir, contextDir, standalone: parsed.argv[1] === '--no-server' });
-    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir });
+    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir, HARBOR_LAUNCH_MS: String(Date.now()) });
   }
   // A session started without an id gets one here, before the binary is resolved
   // to a path the daemon might not know as claude.

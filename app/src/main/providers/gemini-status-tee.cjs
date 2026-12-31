@@ -12,6 +12,8 @@
 //
 // Rules this script keeps, each pinned by test/providers/gemini-status-tee.test.js:
 //   - Before the first prompt there is no conversation id: it writes NOTHING.
+//   - What still runs and how much of the plan is left are kept too (2026-12-31). agy says nothing of when a task began, so
+//     the record carries that forward from the one it replaces.
 //   - The payload's `email` (and every other field it does not name here) is never copied: the account is not
 //     Harbor's to record. Only the fields below are kept.
 //   - The payload's `transcript_path` is WRONG for the CLI (it names `antigravity\brain`, the real folder is
@@ -38,8 +40,52 @@ function stateDirOf(home) {
   return path.join(home, '.gemini', 'antigravity-cli');
 }
 
+// The windows the Gemini models share. The other buckets (3p-*) are the Claude and GPT models agy also sells.
+const QUOTA_WINDOWS = ['gemini-5h', 'gemini-weekly'];
+function quotaOf(payload) {
+  const kept = {};
+  for (const id of QUOTA_WINDOWS) {
+    const bucket = payload.quota?.[id];
+    if (num(bucket?.remaining_fraction) !== null) kept[id] = { remaining_fraction: bucket.remaining_fraction, reset_time: str(bucket.reset_time) };
+  }
+  return Object.keys(kept).length ? kept : null;
+}
+
+const runsAnything = (payload) => payload?.task_count > 0
+  || (Array.isArray(payload?.subagents) && payload.subagents.some((agent) => agent?.status === 'running'));
+function runningOf(payload, previous, now) {
+  if (!runsAnything(payload)) return null;
+  // agy gives an agent a role and no id. When one of several with the same role ends, nothing says which: the ones that
+  // are left keep the newest starts, so no agent is said to have run longer than it can have.
+  const roles = (Array.isArray(payload.subagents) ? payload.subagents : []).filter((agent) => agent?.status === 'running')
+    .map((agent) => (str(agent.role) || str(agent.name) || 'agent').replace(/\s+/g, ' ').slice(0, 200));
+  const starts = new Map();
+  for (const role of roles) starts.set(role, [...(starts.get(role) || []), now]);
+  for (const [role, list] of starts) {
+    const known = (Array.isArray(previous?.agents) ? previous.agents : []).filter((agent) => agent?.role === role && num(agent.since) !== null).map((agent) => agent.since).sort((a, b) => a - b);
+    starts.set(role, [...known.slice(-list.length), ...list].slice(0, list.length));
+  }
+  const seen = new Map();
+  const agents = roles.map((role) => {
+    const n = seen.get(role) || 0;
+    seen.set(role, n + 1);
+    return { id: `${role}#${n + 1}`, role, since: starts.get(role)[n] };
+  });
+  const tasks = payload.task_count > 0 ? payload.task_count : 0;
+  // The newest start: a command begun beside a server that has run for a day has begun now.
+  const grew = tasks > (num(previous?.tasks) ?? 0);
+  return { agents, tasks, tasksSince: tasks ? (grew ? now : (num(previous?.tasksSince) ?? now)) : null };
+}
+
+// Since when these figures are known. The line is drawn again about three times a second with the figures it has, and
+// old ones must not pass for new, so only other figures count as a new reading.
+function quotaTime(quota, previous, now) {
+  if (!quota) return null;
+  return JSON.stringify(quota) === JSON.stringify(previous?.quota) ? (num(previous.quotaAtMs) ?? now) : now;
+}
+
 // The record for one payload, or null when the payload has no conversation yet. Pure: tests drive it directly.
-function buildTeeRecord(payload, { now = Date.now(), home = os.homedir() } = {}) {
+function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previous = null, launchMs = null } = {}) {
   if (!payload || typeof payload !== 'object') return null;
   const id = str(payload.conversation_id);
   if (!id || !CONVERSATION_ID_RE.test(id)) return null;
@@ -47,6 +93,8 @@ function buildTeeRecord(payload, { now = Date.now(), home = os.homedir() } = {})
   const model = payload.model && typeof payload.model === 'object' ? payload.model : null;
   const windowInfo = payload.context_window && typeof payload.context_window === 'object' ? payload.context_window : null;
   const usage = windowInfo?.current_usage && typeof windowInfo.current_usage === 'object' ? windowInfo.current_usage : null;
+  // A line that says nothing about the plan does not unsay what an earlier one did.
+  const quota = quotaOf(payload) || previous?.quota || null;
   const state = AGENT_STATES.has(payload.agent_state) ? payload.agent_state : str(payload.agent_state);
   return {
     provider: 'gemini',
@@ -68,6 +116,11 @@ function buildTeeRecord(payload, { now = Date.now(), home = os.homedir() } = {})
         cache_read_input_tokens: num(usage.cache_read_input_tokens),
       } : null,
     } : null,
+    quota,
+    quotaAtMs: quotaTime(quota, previous, now),
+    // What ran in an earlier launch of this conversation ended with it, so its start times are nobody's now.
+    running: runningOf(payload, (previous?.launchMs ?? null) === launchMs ? previous?.running : null, now),
+    launchMs,
     version: str(payload.version),
     home,
     stateDir,
@@ -122,8 +175,13 @@ function main() {
     let line = '';
     try {
       const payload = JSON.parse(text);
-      const record = buildTeeRecord(payload, { home: teeHome() });
-      if (record) writeTeeRecord(contextDirFromEnv(), record);
+      const contextDir = contextDirFromEnv();
+      let previous = null;
+      if (CONVERSATION_ID_RE.test(String(payload.conversation_id))) {
+        try { previous = JSON.parse(fs.readFileSync(teePathFor(contextDir, payload.conversation_id), 'utf8')); } catch { /* the first record */ }
+      }
+      const record = buildTeeRecord(payload, { home: teeHome(), previous, launchMs: Number(process.env.HARBOR_LAUNCH_MS) || null });
+      if (record) writeTeeRecord(contextDir, record);
       line = statusLine(payload);
     } catch { /* never draw an error banner in the user's pane */ }
     process.stdout.write(`${line}\n`);
@@ -133,4 +191,19 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, teeHome, CONVERSATION_ID_RE };
+// What a session still runs, in the shape of Claude's background work (providers/background-tasks.js). A child agent is
+// waited for. A background command is only listed: agy counts a server that is meant to stay up like a test run
+// (measured on 1.6.4), so waiting for it could keep a finished session from ever reading as finished. A record with
+// nothing running gives an empty list, which is what takes "waiting on 1 agent" off the row again; no record, null.
+function geminiBackground(record) {
+  if (!record) return null;
+  const running = record.running || {};
+  const outstanding = (running.agents || []).map((agent) => ({ id: agent.id, kind: 'agent', description: agent.role, startedMs: agent.since, blocking: true, status: 'running' }));
+  for (let i = 0; i < (running.tasks || 0); i += 1) outstanding.push({ id: `task#${i + 1}`, kind: 'command', description: '', startedMs: running.tasksSince, blocking: true, status: 'running', standing: true });
+  // The line is drawn for as long as the session lives. In steps of ten minutes, or the same row would be sent to the
+  // screen again for every drawing.
+  const lastSignalMs = Math.floor((record.writtenAtMs || 0) / 600_000) * 600_000;
+  return { tasks: [], outstanding, working: false, awaitingFinal: false, lastInTurnMs: 0, lastTurnEndMs: 0, lastSignalMs };
+}
+
+module.exports = { geminiBackground, QUOTA_WINDOWS, buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, teeHome, CONVERSATION_ID_RE };

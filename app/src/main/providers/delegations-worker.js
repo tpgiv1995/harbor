@@ -7,6 +7,7 @@ const { createBackgroundState, applyBackgroundLine, backgroundSnapshot, interest
 const { readSessionOwner, buildBeaconIndex } = require('./session-owner.js');
 const { rolloutStream } = require('./rollout-reader.js');
 const { codexCommandText } = require('./codex-command.js');
+const { geminiBackground, teePathFor } = require('./gemini-status-tee.cjs');
 const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
 // A Codex parent's shell commands are evidence only when they can launch an
 // agent; everything else (ls, grep, the test run) is not inventory. The word
@@ -169,6 +170,7 @@ const openEnded = ({ state, signal }) => Boolean(state.working || signal.working
 const GONE = new Set(['ENOENT', 'ENOTDIR']);
 const FOLLOW_AGE_MS = 6 * 60 * 60 * 1000;
 const REREAD_AGAIN_MS = 5000;
+const GEMINI_ASK_MS = 10_000; const GEMINI_STIR_MS = 60_000;
 // The first save after a start is at once: catching up is work worth keeping.
 const SAVE_EVERY_MS = 15 * 60 * 1000;
 
@@ -319,8 +321,21 @@ function codexBackground(row, commands) {
     working: Boolean(signal.working), awaitingFinal: false,
     lastInTurnMs: signal.working ? signal.lastSignalMs || 0 : 0, lastSignalMs: signal.lastSignalMs || 0 };
 }
-async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions) {
-  const live = new Set(liveIds); const claudeParents = []; const providers = [];
+// Null: nothing asks for another look by the clock.
+const soonest = (a, b) => (a === null ? b : b === null ? a : Math.min(a, b));
+// What an open Gemini window still runs, by its status line. The line of an earlier launch of the conversation says
+// nothing about this one (`since` is when its pane began). A read that fails is no answer, so the last one stands.
+const geminiKnown = new Map();
+async function geminiRecord(id, contextDir, since) {
+  if (!contextDir) return null;
+  try { geminiKnown.set(id, JSON.parse(await fsp.readFile(teePathFor(contextDir, id), 'utf8'))); }
+  catch (error) { if (error.code === 'ENOENT') geminiKnown.delete(id); }
+  const record = geminiKnown.get(id);
+  return record && !(record.writtenAtMs < since) ? record : null;
+}
+async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, liveSince = {}) {
+  const live = new Set(liveIds); for (const id of geminiKnown.keys()) if (!live.has(id)) geminiKnown.delete(id);
+  const claudeParents = []; const providers = []; const geminiParents = []; let nextMs = Infinity;
   // One listing of each home's beacon folder for the whole pass (session-owner.js).
   let beaconIndex = null;
   const ownerFor = async (id) => {
@@ -335,6 +350,19 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions) {
     if (!row.path) continue;
     if (row.provider === 'codex') {
       providers.push({ ...row, signal: {} });
+    } else if (row.provider === 'gemini') {
+      // Its own status line says what still runs, and only while its pane is open.
+      if (!live.has(row.id)) continue;
+      const ranBefore = Boolean(geminiKnown.get(row.id)?.running);
+      const record = await geminiRecord(row.id, ownerOptions?.contextCacheDir, liveSince[row.id]);
+      const background = geminiBackground(record);
+      if (background) geminiParents.push({ id: row.id, background });
+      // Nothing tells this pass that a job began or ended: agy writes no transcript line for it, and no file here is
+      // followed. So a window that did something in the last minute (opening counts), or that waits for an agent, is
+      // looked at again, and once more when the record of running work is suddenly gone.
+      if (ranBefore && !record) nextMs = Math.min(nextMs, GEMINI_ASK_MS);
+      if (now - Math.max(record?.writtenAtMs || 0, liveSince[row.id] || 0, row.lastWriteMs || 0, Date.parse(row.lastActive) || 0) < GEMINI_STIR_MS) nextMs = Math.min(nextMs, GEMINI_ASK_MS);
+      for (const job of background?.outstanding || []) nextMs = Math.min(nextMs, job.standing ? REST_ASK_MS : GEMINI_ASK_MS);
     } else if (!row.provider || row.provider === 'claude') {
       // Judged by what was last read of it too: a writer no watcher hears leaves the row's
       // own time behind.
@@ -395,7 +423,7 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions) {
   }
   for (const row of providers) if (linked.has(row.id)) await scanProvider(row);
   const built = buildDelegationGroups(parents, providers, now, links);
-  return { parents, providers, built };
+  return { parents: [...parents, ...geminiParents], providers, built, nextMs: Number.isFinite(nextMs) ? nextMs : null };
 }
 let residentRows = []; let residentById = new Map();
 let pass = Promise.resolve();
@@ -404,7 +432,7 @@ if (parentPort) parentPort.on('message', (message) => {
   if (message.save) pass.then(() => scan.write(loadedCacheFile)).then((saved) => parentPort.postMessage({ saved }));
   else pass = pass.then(() => answer(message));
 });
-async function answer({ rows, linkUpdates, liveIds, ownerOptions, cacheFile }) {
+async function answer({ rows, linkUpdates, liveIds, liveSince, ownerOptions, cacheFile }) {
   try {
     if (rows) { residentRows = rows; residentById = new Map(rows.map((row) => [row.id, row])); }
     for (const [id, parent] of Object.entries(linkUpdates || {})) {
@@ -417,10 +445,10 @@ async function answer({ rows, linkUpdates, liveIds, ownerOptions, cacheFile }) {
       if (!scan.load(cacheFile)) scan.load(path.join(path.dirname(cacheFile), 'background-fold.json'));
       loadedCacheFile = cacheFile;
     }
-    const result = await scanRows(residentRows, liveIds, Date.now(), ownerOptions);
+    const result = await scanRows(residentRows, liveIds, Date.now(), ownerOptions, liveSince);
     // Providers are the resident input, not a result. Returning them cloned
     // every historical rollout back into main on every idle notification.
-    parentPort.postMessage({ parents: result.parents.map(({ id, background, ownerEvidence }) => ({ id, background, ownerEvidence })), built: result.built, nextMs: scan.nextMs() });
+    parentPort.postMessage({ parents: result.parents.map(({ id, background, ownerEvidence }) => ({ id, background, ownerEvidence })), built: result.built, nextMs: soonest(scan.nextMs(), result.nextMs) });
     if (cacheFile) await scan.save(cacheFile, { everyMs: SAVE_EVERY_MS });
     else scan.endPass();
   } catch (error) { parentPort.postMessage({ error: error.message }); }

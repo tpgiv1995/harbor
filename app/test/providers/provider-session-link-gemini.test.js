@@ -207,3 +207,21 @@ test('a resume names its conversation in the pane\'s own argv, with no process w
   linker.close();
   assert.equal(linker.get('p1'), B);
 });
+
+test('a conversation of one account is never linked to a window of another, however the window was found', async (t) => {
+  const w = world(t);
+  conversation(w, A, { prompts: ['alpha'], tee: { cwd: 'C:\\work\\demo' } });
+  const other = path.join(path.dirname(w.profile), 'other-account');
+  const early = new Date(Date.now() - 60_000).toISOString();
+  for (const created of [{ created_at: early }, {}]) {
+    const info = { p1: { pid: 1, startedMs: Date.parse(early), cwd: 'C:\\work\\demo', argv: [] } };
+    const wrong = linkerFor(w, { panes: [pane('p1', { provider_home: other, ...created })], info });
+    await wrong.linker.resolveNow();
+    assert.equal(wrong.linker.get('p1'), null);
+    wrong.linker.close();
+    const right = linkerFor(w, { panes: [pane('p1', created)], info });
+    await right.linker.resolveNow();
+    assert.equal(right.linker.get('p1'), A);
+    right.linker.close();
+  }
+});

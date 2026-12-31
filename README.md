@@ -19,6 +19,10 @@ resumes it through Harbor's session daemon.
   `AskUserQuestion` becomes a form with options, multiple selections, notes,
   free text and one Submit. Sessions without the hook use the terminal answer
   card for supported prompts and a fallback panel for unclassified blockers.
+  Gemini's questions use the same form. From the source folder, run
+  `node app/scripts/install-ask-hook.js --gemini` once. For a second account, add
+  the folder that holds its `.gemini`; `--remove` takes it out again. The
+  installers do not carry that script yet.
 - **A rich composer.** Write lists, nested lists, links and quotes; Harbor
   sends markdown. Drop files as chips, paste images, and preview attachments.
   Dictation and live voice are optional and use your own OpenAI key.

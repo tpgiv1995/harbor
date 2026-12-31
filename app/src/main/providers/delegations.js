@@ -443,7 +443,8 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
     // unchanged (a resume between refreshes), so a live id the worker was not
     // sent re-sends the rows (Astra review round 2).
     const now = Date.now(); const live = new Set(latestLiveIds);
-    const usable = (row) => row.path && (row.provider === 'codex'
+    // Of Gemini's only the open ones, for what they left running (gemini-status-tee.cjs).
+    const usable = (row) => row.path && (row.provider === 'codex' || (row.provider === 'gemini' && live.has(row.id))
       || ((!row.provider || row.provider === 'claude') && (live.has(row.id) || !(Date.parse(row.lastActive) < now - RECENT_WINDOW_MS))));
     // Only a row the worker could receive counts: a live cursor or pathless row
     // is never sent, so it must not force a re-send on every scan (Astra
@@ -460,11 +461,12 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
       rows = latestRows.filter(usable).map(workerRow);
       sentIds = new Set(rows.map((row) => row.id));
     }
-    worker.postMessage({ rows, linkUpdates, liveIds: latestLiveIds, ownerOptions, cacheFile });
+    worker.postMessage({ rows, linkUpdates, liveIds: latestLiveIds, liveSince: latestSince, ownerOptions, cacheFile });
     sentRows = latestRows; linkUpdates = {};
   }));
-  let latestRows = []; let latestLiveIds = [];
-  return { scan(rows, liveIds = []) { latestRows = rows; latestLiveIds = liveIds; return scan(); },
+  let latestRows = []; let latestLiveIds = []; let latestSince = {};
+  // liveSince: session id -> when its pane began, for the Gemini ones.
+  return { scan(rows, liveIds = [], liveSince = {}) { latestRows = rows; latestLiveIds = liveIds; latestSince = liveSince; return scan(); },
     // A targeted lookup replaces facts in place, without a new list.
     replacing(before, after) {
       if (sentRows && !isDeepStrictEqual(workerRow(before), workerRow(after))) sentRows = null;

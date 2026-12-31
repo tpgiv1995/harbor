@@ -1095,11 +1095,26 @@ async function geminiStatusTee(sessionId, contextDir) {
   try { return JSON.parse(await fsp.readFile(path.join(contextDir, `gemini-${sessionId}.json`), 'utf8')); } catch { return null; }
 }
 
-async function geminiTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, contextDir = null }) {
+// The record of THIS launch: the one a conversation left behind when it last ran says "working" for good.
+const ofThisLaunch = (tee, createdAt) => (tee && !(tee.writtenAtMs < Date.parse(createdAt || '')) ? tee : null);
+// Only a command that is meant to stay up holds a pane no longer than Claude's background work does. An agent ends.
+const oldCommands = (tee, now, maxMs) => Boolean(tee?.running?.tasks) && Number.isFinite(tee.running.tasksSince) && now - tee.running.tasksSince >= maxMs;
+
+// agy draws a command that runs in the background under its box, which reads as something to leave alone (PROVIDER_ANSWER_MARKERS).
+// Once such a command is past its time by the record, its row holds the pane no longer. Everything else on the screen does.
+async function geminiSweepScreen(state, screen, { contextDir, now = Date.now(), backgroundMaxMs = 9 * HOUR_MS }) {
+  const id = typeof state.agent_session === 'string' ? state.agent_session : state.agent_session?.value;
+  const tee = ofThisLaunch(await geminiStatusTee(id, contextDir), state.created_at);
+  return oldCommands(tee, now, backgroundMaxMs) && !tee.running.agents?.length ? String(screen).replace(/^\s{1,4}● \[\d\d:\d\d:\d\d\].* running.*$/gmu, '') : screen;
+}
+
+async function geminiTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, contextDir = null, createdAt = null, backgroundMaxMs = 9 * HOUR_MS }) {
   if (!sessionId) throw new Error('gemini session identity is unresolved');
   const file = await findGeminiTranscript(sessionId, roots);
-  const tee = await geminiStatusTee(sessionId, contextDir);
+  const tee = ofThisLaunch(await geminiStatusTee(sessionId, contextDir), createdAt);
   if (tee && (tee.agent_state === 'working' || tee.agent_state === 'tool_use' || tee.tool_confirmation_pending === true)) return true;
+  // A child agent or a background command dies with its agy, and an idle parent writes nothing while they run.
+  if (tee?.running?.agents?.length || (tee?.running?.tasks && !oldCommands(tee, now, backgroundMaxMs))) return true;
   const { timestamp } = await newestTimestampedRecord(file, 'created_at');
   return now - timestamp < freshMs;
 }
@@ -1116,7 +1131,7 @@ async function providerTranscriptFresh(state, options = {}) {
   if (agent === 'gemini') {
     // The keeper records the USERPROFILE a Gemini pane runs under (provider_home), which is where its brain folder is.
     const roots = [...(state.provider_home ? [path.join(state.provider_home, '.gemini', 'antigravity-cli')] : []), ...(options.geminiRoots || options.roots || [])];
-    return geminiTranscriptFresh({ ...common, roots, contextDir: options.contextDir || null });
+    return geminiTranscriptFresh({ ...common, roots, contextDir: options.contextDir || null, backgroundMaxMs: options.backgroundMaxMs });
   }
   // A codex pane's rollout is under the CODEX_HOME it runs with (provider_home
   // too). Looking only under ~/.codex, the pane of any other plan was never found,
@@ -1320,6 +1335,6 @@ module.exports = {
   lastRecordAtMs, transcriptWrittenWithin, transcriptTreeFresh,
   applyBackgroundRecord, outstandingBackgroundWork, transcriptBackgroundWork, BACKGROUND_IDLE_MARKER,
   findProviderTranscript, newestCompleteRecord, codexTranscriptFresh, cursorTranscriptFresh,
-  geminiTranscriptFresh, findGeminiTranscript,
+  geminiSweepScreen, geminiTranscriptFresh, findGeminiTranscript,
   providerTranscriptFresh, PROVIDER_ANSWER_MARKERS,
 };

@@ -35,8 +35,8 @@ function fixture(t, { bin = true, config = true } = {}) {
   if (config) { fs.mkdirSync(path.join(root, '.harbor'), { recursive: true }); fs.writeFileSync(path.join(root, '.harbor', 'gemini.json'), JSON.stringify({ bin: agy, home: agyHome })); }
   return { root, agy, agyHome };
 }
-const provider = (root, env, runGeminiUsage) => createPlanUsageProvider({ home: root, env, now: () => NOW, platform: 'win32', profiles: [], runGeminiUsage,
-  usageProvider: { getUsage: async () => ({}) } });
+const provider = (root, env, runGeminiUsage, more) => createPlanUsageProvider({ home: root, env, now: () => NOW, platform: 'win32', profiles: [], runGeminiUsage,
+  usageProvider: { getUsage: async () => ({}) }, ...more });
 
 test('gemini windows come from the Gemini models group only, as 5-hour and weekly used percentages with reset seconds', () => {
   const w = geminiWindows(USAGE);
@@ -105,4 +105,88 @@ test('a plan-usage fixture may carry a gemini plan', async (t) => {
   fs.writeFileSync(file, JSON.stringify({ plans: [{ provider: 'gemini', id: 'gemini:default', label: 'Gemini', windows: [{ kind: 'weekly', usedPct: 2 }] }] }));
   const plans = (await createPlanUsageProvider({ home: root, env: { HARBOR_PLAN_USAGE_FIXTURE: file } }).getPlans()).plans;
   assert.equal(plans[0].provider, 'gemini');
+});
+
+test('gemini plan: a session used in the last minutes answers without starting the CLI; a refresh by hand still asks it', async (t) => {
+  const { root, agyHome } = fixture(t);
+  const context = path.join(root, 'context');
+  fs.mkdirSync(context);
+  const write = (id, over = {}) => {
+    const file = path.join(context, `gemini-${id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ provider: 'gemini', home: root, quotaAtMs: NOW - 60_000,
+      quota: { 'gemini-5h': { remaining_fraction: 0.6, reset_time: '2026-11-23T10:16:13Z' }, 'gemini-weekly': { remaining_fraction: 0.9, reset_time: '2026-11-30T05:16:13Z' } }, ...over }));
+    fs.utimesSync(file, new Date(NOW), new Date(NOW));
+  };
+  let ran = 0;
+  const read = async (options) => (await provider(root, { HARBOR_CONTEXT_DIR: context }, async () => { ran += 1; return { stdout: JSON.stringify(USAGE), error: null }; }).getPlans(options))
+    .plans.find((plan) => plan.provider === 'gemini').windows.map((w) => Math.round(w.usedPct));
+  write('4f6a8d10-2b3c-4d5e-8f70-000000000001');
+  assert.deepEqual(await read(), [40, 10]);
+  assert.equal(ran, 0);
+  assert.deepEqual(await read({ manual: true }), [5, 2]);
+  assert.equal(ran, 1);
+  write('4f6a8d10-2b3c-4d5e-8f70-000000000001', { home: agyHome });
+  assert.deepEqual(await read(), [5, 2], 'the folder the CLI is asked in is no account');
+  // Another account's session, an old one, and one that does not say both windows are no answer.
+  write('4f6a8d10-2b3c-4d5e-8f70-000000000001', { home: path.join(root, 'other') });
+  assert.deepEqual(await read(), [5, 2]);
+  write('4f6a8d10-2b3c-4d5e-8f70-000000000001', { quotaAtMs: NOW - 10 * 60_000 });
+  assert.deepEqual(await read(), [5, 2]);
+  write('4f6a8d10-2b3c-4d5e-8f70-000000000001', { quota: { 'gemini-5h': { remaining_fraction: 0.6, reset_time: '2026-11-23T10:16:13Z' } } });
+  assert.deepEqual(await read(), [5, 2]);
+});
+
+test('gemini plan: whatever is newer stands, through a refresh by hand, a reset, and a sign-out', async (t) => {
+  const { root } = fixture(t);
+  const context = path.join(root, 'context');
+  fs.mkdirSync(context);
+  const file = path.join(context, 'gemini-4f6a8d10-2b3c-4d5e-8f70-000000000001.json');
+  let clock = NOW; let ran = 0; let signedOut = false;
+  const line = (quotaAtMs, reset = '2026-11-23T10:16:13Z', left = 0.6) => {
+    fs.writeFileSync(file, JSON.stringify({ home: root, quotaAtMs, quota: { 'gemini-5h': { remaining_fraction: left, reset_time: reset }, 'gemini-weekly': { remaining_fraction: 0.9, reset_time: '2026-11-30T05:16:13Z' } } }));
+    fs.utimesSync(file, new Date(clock), new Date(clock));
+  };
+  const plans = provider(root, { HARBOR_CONTEXT_DIR: context }, async () => { ran += 1; return { stdout: JSON.stringify(USAGE), error: null, signedOut }; }, { now: () => clock });
+  const plan = async (options) => (await plans.getPlans(options)).plans.find((row) => row.provider === 'gemini');
+  const read = async (options) => (await plan(options)).windows.map((w) => Math.round(w.usedPct));
+  line(NOW - 60_000);
+  assert.deepEqual(await read(), [40, 10]);
+  assert.deepEqual(await read({ manual: true }), [5, 2]);
+  assert.deepEqual(await read(), [5, 2], 'a refresh by hand is not undone by an older line');
+  clock += 5000; line(clock);
+  assert.deepEqual(await read(), [40, 10], 'a newer line stands again');
+  assert.deepEqual(await read({ manual: true }), [40, 10], 'also when the CLI was asked less than a minute ago');
+  line(clock + 60_000, undefined, 0.1);
+  assert.deepEqual(await read(), [40, 10], 'a line from the future is none');
+  fs.rmSync(file);
+  assert.deepEqual(await read(), [40, 10], 'what was read stays when its line is gone');
+  // The 5-hour window begins anew: neither the line nor the CLI's answer from before says anything about the new one.
+  clock = Date.parse('2026-11-23T10:16:14Z'); line(clock - 5000);
+  const before = ran;
+  const [five] = (await plan()).windows;
+  assert.equal(ran, before + 1, 'the CLI is asked');
+  if (five.resetsAt === null) assert.equal(five.usedPct, 0);
+  clock += 61_000; line(clock - 1000, '2026-11-23T15:16:13Z'); signedOut = true;
+  assert.equal((await plan({ manual: true })).signedOut, true);
+  assert.equal((await plan()).signedOut, true, 'an older line does not hide a sign-out');
+});
+
+test('gemini plan: a 5-hour window that begins anew does not bring back an older week', async (t) => {
+  const { root } = fixture(t);
+  const context = path.join(root, 'context');
+  fs.mkdirSync(context);
+  const reset = Date.parse('2026-11-23T10:16:13Z');
+  let clock = reset - 30_000; let ran = 0;
+  const body = JSON.parse(JSON.stringify(USAGE));
+  const plans = provider(root, { HARBOR_CONTEXT_DIR: context }, async () => { ran += 1; return { stdout: JSON.stringify(body), error: null }; }, { now: () => clock });
+  const read = async () => (await plans.getPlans()).plans.find((row) => row.provider === 'gemini').windows.map((w) => Math.round(w.usedPct));
+  assert.deepEqual(await read(), [5, 2]);
+  clock += 5000;
+  const file = path.join(context, 'gemini-4f6a8d10-2b3c-4d5e-8f70-000000000001.json');
+  fs.writeFileSync(file, JSON.stringify({ home: root, quotaAtMs: clock, quota: { 'gemini-5h': { remaining_fraction: 0.6, reset_time: '2026-11-23T10:16:13Z' }, 'gemini-weekly': { remaining_fraction: 0.6, reset_time: '2026-11-30T05:16:13Z' } } }));
+  fs.utimesSync(file, new Date(clock), new Date(clock));
+  assert.deepEqual(await read(), [40, 40]);
+  clock = reset + 1000;
+  assert.deepEqual(await read(), [0, 40]);
+  assert.equal(ran, 1, 'inside the minute the CLI is left alone');
 });

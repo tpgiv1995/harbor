@@ -53,6 +53,7 @@ const actions = {
   Stopped: ['stopped a task', 'stopped', 'tasks'],
   Messaged: ['sent a message', 'sent', 'messages'],
   Viewed: ['looked at a picture', 'looked at', 'pictures'],
+  'Made picture': ['made a picture', 'made', 'pictures'],
   Listed: ['listed files', 'listed', 'folders'],
   'Loaded tools': ['looked up tools', 'ran', 'tool searches'],
   'Updated todos': ['updated the task list'], 'Checked todos': ['checked the task list'],

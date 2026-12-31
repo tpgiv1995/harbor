@@ -20,4 +20,5 @@ function frameReply(ask, text, paths = []) {
     + '\n\nUser response:\n' + String(text || '').trim()
     + (paths.length ? '\n' + paths.map(quotePath).join('\n') : '');
 }
-module.exports = { createReplyStore, frameReply, quotePath };
+const askerOf = (ask) => (ask?.provider === 'gemini' ? 'Gemini' : 'Claude');
+module.exports = { askerOf, createReplyStore, frameReply, quotePath };
