@@ -153,7 +153,9 @@ export function NeedsTray(tools) {
     }
   };
   const answers = (row) => <Answers row={row} stale={stale(row)} choose={choose} sent={delivery[row.ask.id]?.sent} />;
-  const current = { selectedId, question, rows: outside, green: finished.length > 0, quiet, problem, count: working.length, opened: openIds.size,
+  const active = sessions.get(selectedId);
+  const waitingHere = active?.claudeLine && active.agentStatus === 'blocked';
+  const current = { selectedId, question, waitingHere, rows: outside, green: finished.length > 0, quiet, problem, count: working.length, opened: openIds.size,
     head: notice.head, done: finished.find((r) => r.id === notice.head?.id) };
   const face = pinned || current;
   const act = valid && notice.action;
@@ -198,6 +200,9 @@ export function NeedsTray(tools) {
     : waits ? <button type="button" className="island-rest" title={'Answer here: ' + face.rows.map((row) => row.title).join(' · ')} onClick={() => nav.choose('Now')}>
       <i className="needs-dot" /><b>{waits + (waits === 1 ? ' needs you' : ' need you')}</b>
       <span>{waits === 1 ? face.rows[0].title + ' · ' + face.rows[0].line : face.rows.map((row) => row.title).join(' · ')}</span>
+    </button>
+    : face.waitingHere ? <button type="button" className="island-rest" onClick={() => nav.choose('Now')}>
+      <i className="needs-dot" /><b>Waiting on you</b>
     </button>
     : face.quiet ? button(face.quiet)
     : notice.disk ? <>

@@ -2211,7 +2211,7 @@ class TranscriptParser {
       return changed;
     }
     if (obj.type === 'attachment' && obj.attachment?.type === 'queued_command') {
-      if (obj.attachment.origin && obj.attachment.origin.kind !== 'human') return changed;
+      if (obj.attachment.origin && obj.attachment.origin.kind !== 'human' && !own.fromHarbor(obj.attachment.origin)) return changed;
       const prompt = typeof obj.attachment.prompt === 'string'
         ? [{ type: 'text', text: obj.attachment.prompt }]
         : Array.isArray(obj.attachment.prompt) ? obj.attachment.prompt : [];
@@ -2982,7 +2982,7 @@ async function tailBoundary(handle, end) {
     // two chunks (1 + 2 MiB) for the marker before falling back to one
     // forward pass. An absent or split marker only loses the shortcut.
     if (!sawTyped) {
-      sawTyped = part.includes('"promptSource":"typed"');
+      sawTyped = part.includes('"promptSource":"typed"') || part.includes('"name":"harbor-input"');
       if (!sawTyped && (left === 0 || end - left >= 3 * MAX_INITIAL_BYTES)) return 0;
     }
     const bytes = part;
@@ -3004,7 +3004,7 @@ async function tailBoundary(handle, end) {
       if (messages >= MAX_BLOCKS && steps >= MAX_STEPS && thoughts >= MAX_THOUGHTS && head.includes('"user"')) {
         let row;
         try { row = JSON.parse(bytes.toString('utf8', start, stop)); } catch { continue; }
-        if (row.type === 'user' && row.promptSource === 'typed' && !row.isMeta && !row.isSidechain &&
+        if (row.type === 'user' && (row.promptSource === 'typed' || own.fromHarbor(row.origin)) && !row.isMeta && !row.isSidechain &&
             Number.isFinite(Date.parse(row.timestamp))) return left + start;
       }
     }

@@ -1398,7 +1398,7 @@ function registerIpc() {
       }
       return result;
     } catch (error) {
-      return { ok: false, reason: error.message };
+      return { ok: false, reason: error.message, code: error.code || null, submission: error.submission || null };
     }
   });
   // Interactive select menus: the command bar polls menu-state for the selected
@@ -3051,6 +3051,7 @@ app.whenReady().then(async () => {
     for (const data of sidebarBridge.paneStatuses(ids)) notifierQueue({ event: 'pane.agent_status_changed', data });
   };
   liveSessions = createLiveSessions({
+    lineEnv: e2eMode && !process.env.HARBOR_SESSIOND_DIR ? null : process.env,
     homes: e2eMode ? [] : (harborConfig.profiles || []).filter((profile) => profile?.configHome && (!profile.provider || profile.provider === 'claude')).map((profile) => profile.configHome),
     onChange: noteStatuses,
   });
@@ -3157,6 +3158,10 @@ app.whenReady().then(async () => {
   });
   const sendClient = createControlClient({ env: process.env, sessionStorePolicy });
   sessionSend = createSessionSend({
+    liveSessions,
+    claudeLine: require('./claude-line/client.cjs').createClaudeLine({
+      enabled: () => !normalizePreferences(harborConfig.preferences).claudeTerminalInput,
+    }),
     // Shared with the phone server's send engine (server/compose.js).
     ...require('./session-daemon/send-reads.js').daemonSendReads(sendClient),
     terminalBridge,

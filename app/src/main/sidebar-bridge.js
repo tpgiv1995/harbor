@@ -340,7 +340,9 @@ function createSidebarBridge(options = {}) {
     if (status) pane = { ...pane, agent_status: geminiAgentStatus(status) };
     return plan ? { ...pane, profile_id: plan } : pane;
   };
+  const withClaudeState = pane => options.liveSessions?.withClaudeState?.(pane) || pane;
   const resolvedPanes = () => (providerLinker ? providerLinker.apply(liveState.panes) : liveState.panes)
+    .map(withClaudeState)
     .map((pane) => { const seen = interactivePanes.get(pane.pane_id); return { ...pane, isLiveInteractive: seen?.interactive === true && seen.session === sessionId(pane) }; });
   const liveSessionIds = () => resolvedPanes().map(sessionId).filter(Boolean);
   // The next look at the background when no event asks for one first (delegations-worker.js).
@@ -723,16 +725,32 @@ function createSidebarBridge(options = {}) {
   const geminiWaitsHere = id => Boolean(geminiPaneStatus(id)?.waits);
   const waitsHere = (id) => {
     if (geminiWaitsHere(id)) return true;
+    if (linePanes.has(id)) return linePanes.get(id).agent_status === 'blocked';
     const entry = options.liveSessions?.get(id);
     return entry?.entrypoint === 'cli' && entry.status === 'blocked' && Boolean(paneOfLive(entry));
   };
+  let linePanes = new Map();
+  const trackLines = panes => {
+    linePanes = new Map(panes.filter(p => p.claudeLine).map(p => [sessionId(p), p]));
+  };
   const outsideChanged = (ids) => {
     if (closed || refreshesHeld || releasing) return;
-    const live = new Set(liveSessionIds());
+    const panes = resolvedPanes();
+    const live = new Set(panes.map(sessionId).filter(Boolean));
+    const previous = linePanes;
+    trackLines(panes);
+    // A change in ownership needs the model's ordinary merge. A state
+    // change touches only that one row, including before its first prompt.
+    if (ids.some(id => (previous.has(id) && !linePanes.has(id)) ||
+      (linePanes.has(id) && paneRows.get(linePanes.get(id).pane_id) !== id))) return publish();
     const patches = new Map();
     for (const id of ids) {
       const status = live.has(id) && geminiPaneStatus(id);
-      if (status) patches.set(id, { waits: status.waits, agentStatus: geminiAgentStatus(status) });
+      const line = linePanes.get(id);
+      if (line) {
+        pendingStatuses.delete(id);
+        patches.set(id, { waits: line.agent_status === 'blocked', agentStatus: line.agent_status, claudeLine: true, claudeLineAt: line.claudeLineAt });
+      } else if (status) patches.set(id, { waits: status.waits, agentStatus: geminiAgentStatus(status) });
       else if (historyById.has(id)) patches.set(id, live.has(id) ? { waits: waitsHere(id) } : { outside: outsideStatus(id) });
     }
     const delta = publisher.patchRows(patches);
@@ -753,6 +771,7 @@ function createSidebarBridge(options = {}) {
     summaryIds = new Set(summaries.keys());
     for (const row of historySessions) row.delegationSummary = summaries.get(row.id) || null;
     const livePanes = resolvedPanes();
+    trackLines(livePanes);
     const liveIds = new Set(livePanes.map((p) => typeof p.agent_session === 'string' ? p.agent_session : p.agent_session?.value));
     const railHistory = historySessions.filter((row) => !isSubSession(row) || liveIds.has(row.id));
     const model = mergeSidebarModel({
@@ -775,10 +794,24 @@ function createSidebarBridge(options = {}) {
       historyCount: railHistory.length,
       indexerSessionCount: claudeHistoryCount,
     });
+    const previousRows = paneRows;
     paneRows = new Map();
     for (const project of publisher.getState().model.projects) for (const row of project.sessions) {
       if (row.paneId) paneRows.set(row.paneId, row.id);
     }
+    // A live Claude can change identity without changing its process.
+    // Keep the open window and its draft on that pane. No earlier row
+    // means no window transition to announce on initial discovery.
+    for (const [id, p] of linePanes) {
+      const prior = previousRows.get(p.pane_id);
+      if (!prior || prior === id || liveIds.has(prior) || paneRows.get(p.pane_id) !== id) continue;
+      emitter.emit('provider-session-linked', {
+        provider: 'claude', sessionId: id, previousSessionId: prior,
+        paneId: p.pane_id, workspaceId: p.workspace_id, cwd: p.cwd,
+      });
+    }
+    // Deliver a change of name before the row that retires the old one.
+    // Otherwise the old window briefly appears to be an outside session.
     if (delta) emitter.emit('update', { ...publisher.getState(), delta });
   };
 
@@ -812,6 +845,7 @@ function createSidebarBridge(options = {}) {
   const onPaneAgentStatus = (event) => {
     const previousState = liveState;
     liveState = applyPaneEvent(liveState, event);
+    if (linePanes.has(paneRows.get(event.data.pane_id))) return;
     emitter.emit('pane-agent-status', event);
     if (liveState !== previousState) scheduleStatusPublish(event);
   };
@@ -1278,6 +1312,9 @@ function createSidebarBridge(options = {}) {
         if (status.idle && !status.waits) return [{ ...said, agent_status: 'idle', waiting_for: null }];
         return [{ ...said, agent_status: 'working', waiting_for: null }, ...(status.waits ? [{ ...said, agent_status: 'blocked', waiting_for: 'permission prompt' }] : [])];
       }
+      const line = linePanes.get(id);
+      if (line) return [{ pane_id: line.pane_id, workspace_id: line.workspace_id, sessionId: id,
+        agent_status: line.agent_status, waiting_for: line.waiting_for, claudeLineAt: line.claudeLineAt }];
       const entry = options.liveSessions?.get(id);
       const pane = entry?.entrypoint === 'cli' ? paneOfLive(entry) : null;
       return pane ? [{ pane_id: pane.pane_id, workspace_id: pane.workspace_id, agent_status: entry.status, waiting_for: entry.waitingFor }] : [];

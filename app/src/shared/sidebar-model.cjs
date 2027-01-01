@@ -295,6 +295,7 @@ function mergeSidebarModel({ historySessions = [], livePanes = [], workspaces = 
       home: pane.profile_id || null,
       model: pane.model || pane.metadata?.tokens?.model || null,
       agentStatus: pane.agent_status || null,
+      ...(pane.claudeLine ? { claudeLine: true, claudeLineAt: pane.claudeLineAt } : {}),
       isLiveInteractive: pane.isLiveInteractive === true,
       title: pane.terminal_title || pane.label || 'Live session',
       lastActiveMs: activeMs,
@@ -344,6 +345,7 @@ function mergeSidebarModel({ historySessions = [], livePanes = [], workspaces = 
       paneId: live?.paneId ?? null,
       workspaceId: live?.workspaceId ?? null,
       agentStatus: live?.agentStatus ?? null,
+      ...(live?.claudeLine ? { claudeLine: true, claudeLineAt: live.claudeLineAt } : {}),
       // What the CLI says a session with no pane here is doing (live-sessions.js).
       outside: live ? null : outsideStatus(row.id),
       // And that one in a pane here stopped on a dialog, whether or not its window is open.
@@ -381,6 +383,7 @@ function mergeSidebarModel({ historySessions = [], livePanes = [], workspaces = 
       paneId: live.paneId,
       workspaceId: live.workspaceId,
       agentStatus: live.agentStatus,
+      ...(live.claudeLine ? { claudeLine: true, claudeLineAt: live.claudeLineAt } : {}),
       isWindowsEra: isWindowsEra(live.project),
       isChildTask: isChildTask(live.title),
       childTitle: isChildTask(live.title) ? childTaskTitle(live.title) : null,

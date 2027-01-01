@@ -35,7 +35,7 @@ derived defaults in memory, and logs where the copy went.
   "orchestration": { "enabled": false, "launcher": "...", "researchCommand": "...", "executionCommand": "...", "stateDir": null },
   "newSessionDefaults": { "provider": "claude", "model": "opus", "effort": "xhigh" },
   "sessiond": { "dormantAfterMinutes": 60, "maxLiveSessions": 0 },
-  "preferences": { "claudeAutoMode": false, "codexAutoMode": false, "geminiAutoMode": false, "resumeKeepsMode": false, "turnCards": false, "promptSuggestions": false, "notifications": false, "hideContents": "off", "contentProtection": false, "theme": "default", "usageDebugLog": false, "firstCommand": "" }
+  "preferences": { "claudeAutoMode": false, "claudeTerminalInput": false, "codexAutoMode": false, "geminiAutoMode": false, "resumeKeepsMode": false, "turnCards": false, "promptSuggestions": false, "notifications": false, "hideContents": "off", "contentProtection": false, "theme": "default", "usageDebugLog": false, "firstCommand": "" }
 }
 ```
 
@@ -241,11 +241,9 @@ one-line summary to `sessiond.log` (`dormancy sweep: live=... slept=...`).
 
 ## `preferences`
 
-Opt-in behaviour, set from **Preferences** in the app menu (saved at once), in the
-setup wizard's Defaults step, or by hand. Every key is off by default, and any value other than the
-opt-in reads as the default, so a config without this block behaves as Harbor
-always has. The launcher reads them on every launch and the theme changes at once;
-the usage debug log starts with the next Harbor start.
+Change these in **Preferences** in the app menu, in the setup wizard's Defaults
+step, or by hand. The launcher reads them on every launch. The theme changes
+at once. The usage debug log starts with the next Harbor start.
 
 | Key | Default | When on |
 | --- | --- | --- |
@@ -254,6 +252,7 @@ the usage debug log starts with the next Harbor start.
 | `codexAutoMode` | `false` | New Codex sessions run with `--approve-for-me` instead of `--dangerously-bypass-approvals-and-sandbox`. A resumed session keeps the mode it ran in. |
 | `geminiAutoMode` | `false` | New Gemini sessions run with `--mode auto` instead of `--dangerously-skip-permissions`. A resumed session keeps the mode it was in. |
 | `turnCards` | `false` | A Claude window draws one task checklist per turn in place of a row per task call, and "Edited N files" where a finished turn ends. Windows and phone conversations opened after the change follow it. The phone draws the checklist only. In a transcript over 1 MB, a turn that began before its last 1 MB has no edited-files card, and older pages keep the plain rows. |
+| `claudeTerminalInput` | `false` | Turn off **Send directly to Claude** in Preferences to use terminal input for every Claude message. Otherwise new and resumed sessions on a supported Claude Code install load a local plugin with `--plugin-dir`. It runs only in the session, has no network service, and leaves the Claude configuration alone. A session without it uses terminal input. |
 | `promptSuggestions` | `false` | Claude sessions get `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`. Each suggestion is an extra model request per turn. A value already in Harbor's environment wins. |
 | `notifications` | `false` | A desktop notification when a session ends its turn or waits for an answer while you are not looking at it: any Claude session in Harbor, and a Codex or Gemini one while its window is open. Clicking it opens the window, and the bell on a window mutes it. |
 | `hideContents` | `"off"` | `"others"` covers what every window but the one you are in says, `"all"` covers all of them: for a shared screen or somebody beside you. F8 goes from one to the next, and notifications then say only that something is ready. It covers, it does not lock. |

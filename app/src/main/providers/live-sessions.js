@@ -47,10 +47,13 @@ function parseLiveSession(text) {
 
 // `homes` are Claude config homes. `onChange(ids)` names the sessions whose
 // status, or whose very existence, changed.
-function createLiveSessions({ homes = [], onChange = () => {}, watch = fs.watch, isAlive = pidAlive, now = Date.now, debounceMs = 200, readFile = (file) => fsp.readFile(file, 'utf8') } = {}) {
+function createLiveSessions({ homes = [], lineEnv = null, onChange = () => {}, watch = fs.watch, isAlive = pidAlive, now = Date.now, debounceMs = 200, readFile = (file) => fsp.readFile(file, 'utf8') } = {}) {
   const entries = new Map(); // file -> entry
+  // A mod belongs to one process, which may change conversations on
+  // /clear. Its current binding goes to the pane and the sender together.
+  let lines = new Map(), lineFolder = null;
   let bySession = new Map(); // session id -> entries, asked once per rail row
-  const pending = new Set();
+  const pending = new Set(), switching = new Set();
   const watchers = [];
   let timer = null;
   let closed = false;
@@ -63,8 +66,14 @@ function createLiveSessions({ homes = [], onChange = () => {}, watch = fs.watch,
       const stat = await fsp.stat(file);
       if (!stat.isFile() || stat.size > MAX_BYTES) return null;
       const text = await readFile(file);
-      JSON.parse(text); // half written
-      return parseLiveSession(text);
+      const raw = JSON.parse(text); // half written
+      const parsed = parseLiveSession(text);
+      if (parsed && path.dirname(file) === lineFolder) {
+        if (parsed.entrypoint !== 'harbor' || !Number.isInteger(raw.owner) || raw.owner < 2
+          || !require('../claude-line/paths.cjs').UUID.test(raw.sessionId) || path.basename(file) !== raw.pid + '.json') return null;
+        parsed.lineOwner = raw.owner;
+      }
+      return parsed;
     } catch (error) { return error?.code === 'ENOENT' ? null : undefined; }
   }
 
@@ -84,8 +93,13 @@ function createLiveSessions({ homes = [], onChange = () => {}, watch = fs.watch,
       for (const entry of [before, after]) if (entry) changed.add(entry.sessionId);
     }
     bySession = new Map();
-    for (const entry of entries.values()) bySession.set(entry.sessionId, [...(bySession.get(entry.sessionId) || []), entry]);
+    lines = new Map();
+    for (const entry of entries.values()) {
+      if (entry.lineOwner) lines.set(entry.pid, entry);
+      else bySession.set(entry.sessionId, [...(bySession.get(entry.sessionId) || []), entry]);
+    }
     if (changed.size) onChange([...changed]);
+    for (const check of switching) check();
   }
 
   function schedule(file) {
@@ -141,6 +155,14 @@ function createLiveSessions({ homes = [], onChange = () => {}, watch = fs.watch,
   }
 
   async function start() {
+    if (lineEnv) {
+      try {
+        const dir = require('../claude-line/paths.cjs').directory(lineEnv);
+        await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+        lineFolder = await fsp.realpath(dir);
+        await follow(lineFolder);
+      } catch { /* no writable session store, retain native status */ }
+    }
     for (const home of homes) {
       const dir = await realSessions(home);
       if (dir) await follow(dir);
@@ -162,8 +184,31 @@ function createLiveSessions({ homes = [], onChange = () => {}, watch = fs.watch,
     start,
     get,
     ids: () => [...bySession.keys()],
+    // A send immediately behind our own /clear can still name the prior
+    // conversation. Wait for the engine, never guess the destination.
+    afterClear(pid, prior) {
+      return new Promise(resolve => {
+        const finish = value => { switching.delete(check); clearTimeout(timer); resolve(value); };
+        const check = () => {
+          const entry = lines.get(pid);
+          if (closed) return finish(null);
+          if (entry && entry.sessionId !== prior && isAlive(entry.lineOwner)) finish(entry.sessionId);
+        };
+        const timer = setTimeout(() => finish(null), 5000);
+        switching.add(check);
+        check();
+      });
+    },
+    withClaudeState(pane) {
+      if (pane?.agent !== 'claude' || pane.exited) return pane;
+      const entry = lines.get(pane.pid);
+      if (!entry || entry.updatedAt < Date.parse(pane.created_at || '') || !isAlive(entry.lineOwner)) return pane;
+      return { ...pane, agent_session: { kind: 'id', value: entry.sessionId },
+        agent_status: entry.status, claudeLine: true, claudeLineAt: entry.updatedAt, waiting_for: entry.waitingFor };
+    },
     close() {
       closed = true;
+      for (const check of switching) check();
       clearTimeout(timer);
       for (const watcher of watchers) { try { watcher.close(); } catch { /* already gone */ } }
     },

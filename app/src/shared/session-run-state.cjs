@@ -62,8 +62,11 @@ function runStateCue(session = {}, pane, header, now = Date.now()) {
   session ||= {};
   if (session.outside && !pane && !session.isLive && !header?.blocked) return outsideCue(session.outside);
   const alive = sessionLiveOwned(session, pane, header, now);
+  // A delayed transcript update can describe the previous turn. A live
+  // direct connection carries the CLI's current state for this same process.
+  const directIdle = session.claudeLine && session.agentStatus === 'idle';
   if (header?.blocked || alive && (session.agentStatus === 'blocked' || session.waits)) return { kind: 'blocked', label: 'needs your answer', ariaLabel: 'blocked: needs your answer' };
-  if (alive && (header?.working || session.agentStatus === 'working' || freshWorking(session.background, now))) {
+  if (alive && !directIdle && (header?.working || session.agentStatus === 'working' || freshWorking(session.background, now))) {
     const verb = header?.workingText || header?.text || 'Working';
     return { kind: 'running', label: verb, ariaLabel: `running: ${verb}` };
   }

@@ -18,6 +18,7 @@ const THEMES = Object.freeze(['default', 'reading']);
 
 const PREFERENCE_DEFAULTS = Object.freeze({
   claudeAutoMode: false,
+  claudeTerminalInput: false,
   codexAutoMode: false,
   geminiAutoMode: false,
   resumeKeepsMode: false,
@@ -35,6 +36,7 @@ function normalizePreferences(raw) {
   const p = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   return {
     claudeAutoMode: p.claudeAutoMode === true,
+    claudeTerminalInput: p.claudeTerminalInput === true,
     codexAutoMode: p.codexAutoMode === true,
     geminiAutoMode: p.geminiAutoMode === true,
     resumeKeepsMode: p.resumeKeepsMode === true,

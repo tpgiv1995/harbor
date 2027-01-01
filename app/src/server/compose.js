@@ -214,8 +214,18 @@ async function composeServer(options = {}) {
 
   const router = createRouter();
   const liveSessions = options.sidebar ? null : createLiveSessions({
+    lineEnv: env,
     homes: (config.profiles || []).filter((profile) => profile?.configHome && (!profile.provider || profile.provider === 'claude')).map((profile) => profile.configHome),
-    onChange: (ids) => sidebar.outsideChanged(ids),
+    onChange: ids => {
+      sidebar.outsideChanged(ids);
+      // Only the light changes immediately. The whole rail stays on its
+      // two-second budget, even when several sessions start at once.
+      for (const state of sidebar.paneStatuses(ids)) {
+        if (state.claudeLineAt) sessionPush('sidebar:update', { sessionState: {
+          sessionId: state.sessionId, paneId: state.pane_id, at: state.claudeLineAt, status: state.agent_status,
+        } });
+      }
+    },
   });
   const geminiWaits = options.sidebar ? null : createGeminiWaits({ contextDir, onChange: (ids) => sidebar.outsideChanged(ids) });
   const sidebar = options.sidebar || createSidebarBridge({
@@ -379,6 +389,11 @@ async function composeServer(options = {}) {
   // button, adopt-on-send (takeoverHandler) and the send engine's own resumes.
   const operationGate = createSessionOperationGate();
   const sessionSend = options.sessionSend || createSessionSend({
+    liveSessions,
+    claudeLine: require('../main/claude-line/client.cjs').createClaudeLine({
+      env,
+      enabled: async () => { await refreshPreferences(); return !preferences.claudeTerminalInput; },
+    }),
     // The same reads as the desktop's engine, the dim-suggestion read included:
     // without it every phone send into a box showing Claude's suggested prompt
     // was refused as "already has text" (2026-11-20, send-reads.js).

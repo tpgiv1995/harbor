@@ -938,12 +938,12 @@ function App() {
       // and the composer, reading the new id, blanked itself mid-sentence
       // (2026-07-27). This runs before the id swap so the text is already under
       // the new key when the composer re-reads it.
-      // A Gemini switch (/clear, /resume in the window) leaves the old conversation a row of its own, so no alias leads away
+      // A conversation switch (/clear, /resume in the window) leaves the old conversation a row of its own, so no alias leads away
       // from it. What stands in the box goes along with the box, as everywhere else: words typed while the switch was on its
       // way were gone from it (2026-12-31). A draft the other conversation already has stays, and then this one waits where
       // it was written.
       if (info.provider === 'gemini' && /^(pane|live):/.test(info.sessionId)) draftAliasRef.current.delete(info.sessionId);
-      if (info.provider !== 'gemini' || /^(pane|live):/.test(info.replacesKey)) renameSession(info.replacesKey, info.sessionId);
+      if (!['gemini', 'claude'].includes(info.provider) || /^(pane|live):/.test(info.replacesKey)) renameSession(info.replacesKey, info.sessionId);
       else if (isEmptyDraft(getDraftRef.current(info.sessionId))) {
         renameDraft(info.replacesKey, info.sessionId);
         movedDraftRef.current = { from: info.replacesKey, to: info.sessionId, at: Date.now() };
@@ -1429,8 +1429,8 @@ function App() {
       pane: resolvePane(session),
       detectedHome: session.home,
       provider: session.provider || 'claude',
-    }).catch((error) => ({ ok: false, reason: String(error?.message || error) }));
-    return { ok: Boolean(result?.ok), reason: result?.reason };
+    }).catch((error) => ({ ok: false, submission: 'unknown', reason: String(error?.message || error) }));
+    return { ok: Boolean(result?.ok), reason: result?.reason, code: result?.code, submission: result?.submission };
   }, [resolvePane]);
 
   useEffect(() => {

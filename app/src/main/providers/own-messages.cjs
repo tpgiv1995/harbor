@@ -1,5 +1,9 @@
 'use strict';
 
+// Claude labels the sender of a mod submission even for the user's own
+// words. Only the dedicated input mod with the engine's asUser stamp counts.
+const fromHarbor = origin => origin?.kind === 'plugin' && origin.name === 'harbor-input' && origin.asUser === true;
+
 // Use provider records, never displayed role alone. Tool replies are user
 // records too. For old logs without promptSource, the parser removes system
 // reminders, local stdout, compaction and task notifications.
@@ -9,11 +13,14 @@ function candidate(provider, row) {
     || (row.payload?.type === 'item_completed' && row.payload?.item?.type === 'UserMessage'));
   if (provider === 'cursor') return row.role === 'user';
   if (provider === 'gemini') return row.type === 'USER_INPUT';
-  if (provider !== 'claude' || (row.promptSource && row.promptSource !== 'typed')) return false;
-  if (row.origin?.kind && row.origin.kind !== 'human') return false;
+  if (provider !== 'claude') return false;
+  if (!fromHarbor(row.origin)) {
+    if (row.promptSource && row.promptSource !== 'typed') return false;
+    if (row.origin?.kind && row.origin.kind !== 'human') return false;
+  }
   if (row.type === 'queue-operation') return true;
   if (row.type === 'attachment') return row.attachment?.type === 'queued_command'
-    && (!row.attachment.origin || row.attachment.origin.kind === 'human');
+    && (!row.attachment.origin || row.attachment.origin.kind === 'human' || fromHarbor(row.attachment.origin));
   if (row.type !== 'user') return false;
   const content = row.message?.content;
   return typeof content === 'string' || (Array.isArray(content)
@@ -37,6 +44,9 @@ function indexer(parser, release) {
       const prior = byBlock.get(key);
       if (!prior) continue;
       const block = parser.blocks.find(b => b.key === key);
+      if (block && obj.type === 'user' && fromHarbor(obj.origin)) {
+        Object.assign(prior, { start, end, excerpt: block.text.slice(0, 240) });
+      }
       if (block?.images?.length) {
         prior.picture = { start, end };
         block.images.forEach(release);
@@ -54,4 +64,4 @@ function indexer(parser, release) {
   }
   return { rows, accept };
 }
-module.exports = { candidate, personal, indexer };
+module.exports = { candidate, personal, indexer, fromHarbor };

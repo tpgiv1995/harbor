@@ -5,7 +5,8 @@
 // message it takes in the middle of its work, and the other CLIs have no such hook, so nothing beside the words
 // arrives every time. Harbor writes it where the phone sends and takes it off wherever it shows a person's words.
 // No mark means a computer.
-const MARK_RE = /\s*\[sent from (?:phone|tablet)\]\s*$/;
+// Remove only the separator Harbor added. Whitespace before it is the draft.
+const MARK_RE = /(?:^|\n\n| )\[sent from (?:phone|tablet)\]\s*$/;
 
 // An iPad calls itself a Mac; a Mac has no touch screen.
 function deviceOf({ userAgent = '', maxTouchPoints = 0 } = {}) {
@@ -19,9 +20,9 @@ function markSentFrom(text, device) {
   // What follows a command is its argument.
   if (!device || /^\s*[/!#]/.test(words)) return words;
   const mark = `[sent from ${device}]`;
-  if (!words.trim()) return mark;
+  if (!words) return mark;
   // On a line of its own under several lines, so it never joins a list or closes a code block.
-  return `${words.trimEnd()}${words.trim().includes('\n') ? '\n\n' : ' '}${mark}`;
+  return `${words}${words.includes('\n') ? '\n\n' : ' '}${mark}`;
 }
 
 const dropSentFrom = (text) => String(text ?? '').replace(MARK_RE, '');

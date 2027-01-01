@@ -44,8 +44,9 @@ function removeAttachmentAt(attachments, index) {
   return attachments.filter((_, itemIndex) => itemIndex !== index);
 }
 
-function composeOutgoingText(text, attachments) {
-  const message = String(text || '').trim();
+function composeOutgoingText(text, attachments, preserve = false) {
+  const words = String(text || '');
+  const message = preserve && words.trim() ? words : words.trim();
   const paths = Array.from(attachments || [])
     .filter((attachment) => attachmentKind(attachment) === 'file')
     .map((attachment) => String(attachment.path || '').trim())

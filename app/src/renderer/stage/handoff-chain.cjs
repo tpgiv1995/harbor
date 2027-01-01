@@ -108,8 +108,11 @@ function chainTick(state, { now, working, blocked, missing }) {
   return { state, action: null };
 }
 
-function chainSendResult(state, { ok, reason, now }) {
+function chainSendResult(state, { ok, reason, code, submission, now }) {
   if (state.status !== 'active') return state;
+  if (!ok && (submission === 'unknown' || code === 'INPUT_UNCONFIRMED')) {
+    return failed(state, reason || 'Check the conversation before trying again.');
+  }
   if (state.phase === 'sent-wait') {
     if (!ok) {
       return failed(state, `/${state.step} was refused: ${reason || 'send failed'}`);

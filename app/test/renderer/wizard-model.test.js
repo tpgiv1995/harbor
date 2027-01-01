@@ -795,7 +795,7 @@ test('a re-run opens on what was saved: Gemini’s answer, binary and home survi
 test('preferences start off, survive a re-run, and are written normalized', () => {
   const first = model.initialState(detectedLinux(), null);
   assert.deepEqual(first.preferences, {
-    claudeAutoMode: false, codexAutoMode: false, geminiAutoMode: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'default', firstCommand: '', usageDebugLog: false,
+    claudeAutoMode: false, codexAutoMode: false, geminiAutoMode: false, claudeTerminalInput: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'default', firstCommand: '', usageDebugLog: false,
   });
   // Before setup completes the config holds defaults, not anybody's decision.
   assert.equal(model.initialState(detectedLinux(), { preferences: { claudeAutoMode: true } }).preferences.claudeAutoMode, false);
@@ -805,7 +805,7 @@ test('preferences start off, survive a re-run, and are written normalized', () =
   assert.equal(rerun.preferences.theme, 'reading');
   const written = model.configFromWizard({ ...rerun, preferences: { ...rerun.preferences, usageDebugLog: 'yes', theme: 'neon' } }, {});
   assert.deepEqual(written.preferences, {
-    claudeAutoMode: true, codexAutoMode: false, geminiAutoMode: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'default', firstCommand: '', usageDebugLog: false,
+    claudeAutoMode: true, codexAutoMode: false, geminiAutoMode: false, claudeTerminalInput: false, resumeKeepsMode: false, turnCards: false, promptSuggestions: false, notifications: false, hideContents: 'off', contentProtection: false, theme: 'default', firstCommand: '', usageDebugLog: false,
   });
 });
 

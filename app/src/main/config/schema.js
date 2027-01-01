@@ -71,6 +71,7 @@ const SCHEMA = Object.freeze({
   // what each means; the setup wizard's Preferences card sets them).
   preferences: {
     claudeAutoMode: false,
+    claudeTerminalInput: false,
     codexAutoMode: false,
     geminiAutoMode: false,
     resumeKeepsMode: false,

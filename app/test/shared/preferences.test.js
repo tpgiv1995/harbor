@@ -21,10 +21,10 @@ const {
   parseAi, resumeArgv, withCodexPaneControls, withPreferredPromptSuggestions, sessiondChildEnv,
 } = require('../../../bin/harbor-bin.cjs');
 
-const ON = { claudeAutoMode: true, codexAutoMode: true, geminiAutoMode: true, resumeKeepsMode: true, turnCards: true, promptSuggestions: true, notifications: true, hideContents: 'all', contentProtection: true, theme: 'reading', firstCommand: 'catch-up', usageDebugLog: true };
+const ON = { claudeAutoMode: true, claudeTerminalInput: true, codexAutoMode: true, geminiAutoMode: true, resumeKeepsMode: true, turnCards: true, promptSuggestions: true, notifications: true, hideContents: 'all', contentProtection: true, theme: 'reading', firstCommand: 'catch-up', usageDebugLog: true };
 
 test('every preference is off by default, and only the exact opt-in turns one on', () => {
-  for (const raw of [undefined, null, {}, [], 'yes', { claudeAutoMode: 'true', codexAutoMode: 1, promptSuggestions: 'on', theme: 'neon', usageDebugLog: {} }]) {
+  for (const raw of [undefined, null, {}, [], 'yes', { claudeAutoMode: 'true', claudeTerminalInput: 1, codexAutoMode: 1, promptSuggestions: 'on', theme: 'neon', usageDebugLog: {} }]) {
     assert.deepEqual(normalizePreferences(raw), PREFERENCE_DEFAULTS);
   }
   assert.deepEqual(normalizePreferences(ON), ON);

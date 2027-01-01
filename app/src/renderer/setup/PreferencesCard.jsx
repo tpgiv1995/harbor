@@ -2,8 +2,7 @@ import React from 'react';
 import sharing from '../../shared/sharing.cjs';
 import { Field, Segmented, TextInput, Toggle } from './steps/controls.jsx';
 
-// The opt-in preferences, every one off by default, so leaving them alone keeps
-// Harbor's own behaviour. shared/preferences.cjs owns what each one does. Shown
+// shared/preferences.cjs owns the defaults and what each setting does. Shown
 // in the setup wizard's Defaults step and in the app menu's Preferences.
 export function PreferencesCard({ prefs = {}, setPref, note }) {
   return (
@@ -14,6 +13,13 @@ export function PreferencesCard({ prefs = {}, setPref, note }) {
       <Field label="First command for new sessions" hint="Enter one command name. Leave blank to hide Catch up first.">
         <TextInput name="firstCommand" value={prefs.firstCommand} onChange={firstCommand => setPref({ firstCommand })} />
       </Field>
+      <Toggle
+        name="claudeTerminalInput"
+        checked={!prefs.claudeTerminalInput}
+        onChange={(value) => setPref({ claudeTerminalInput: !value })}
+        label="Send directly to Claude"
+        description="New and resumed sessions receive messages directly when possible. Harbor uses the terminal when needed. Turn this off to always use the terminal."
+      />
       <Toggle
         name="claudeAutoMode"
         checked={prefs.claudeAutoMode}

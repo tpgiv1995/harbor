@@ -157,7 +157,7 @@ export function DefaultsStep({ state, patch, baseConfig, errors, showErrors, onP
       <PreferencesCard
         prefs={state.preferences}
         setPref={setPref}
-        note="All off by default. Saved with Finish; Harbor restarts to apply them."
+        note="Finish saves these settings and restarts Harbor."
       />
 
       <div className="setup-card setup-review">

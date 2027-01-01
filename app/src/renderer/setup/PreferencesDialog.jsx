@@ -37,7 +37,7 @@ export function PreferencesDialog({ onClose, save }) {
       <div className="help-panel prefs-panel">
         <div className="help-head">
           <h2 className="help-title">Preferences</h2>
-          <span className="help-sub">All off by default. Each change is saved at once.</span>
+          <span className="help-sub">Changes are saved as you make them.</span>
           <button type="button" className="help-close" onClick={onClose} autoFocus>Close</button>
         </div>
         {problem ? <p className="prefs-problem" role="alert">{problem}</p> : null}

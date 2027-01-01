@@ -227,7 +227,7 @@ const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day
 });
 
 export const Conversation = memo(function Conversation({
-  client, sessionId, provider, blocks, header, empty, emptyAction = null, topAction = null, tail = null,
+  client, sessionId, provider, blocks, header, empty, waiting = false, emptyAction = null, topAction = null, tail = null,
 }) {
   const day = useSyncExternalStore(subscribeDay, currentDay);
   const { scrollRef, contentRef, onScroll: keepPlace, onImageLoad, follow } = useConversationScroll({
@@ -314,7 +314,7 @@ export const Conversation = memo(function Conversation({
           )}
           {header?.rewindWarning && <div className="conv-note warn">{header.rewindWarning}</div>}
           {tail}
-          {active && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
+          {active && !waiting && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
           {away ? (
             <div className="conv-jump-dock" data-lint="ok: floats over whatever scrolls under it">
               <button type="button" className="conv-jump" onClick={jumpToLatest} aria-label={unseen ? `Jump to latest, ${unseen} new` : 'Jump to latest'}>

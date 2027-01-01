@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.11.0 (2027-01-01)
+
+- **Send directly to Claude.** New and resumed sessions on supported Claude Code installations confirm messages through a local plugin. The status light follows Claude as it works, asks a question, and finishes. Pictures and messages after Stop can still use Claude’s own message box. Older sessions keep using the terminal. To switch back for all sessions, turn off Send directly to Claude in Preferences.
+
 ## 0.10.1 (2027-01-01)
 
 - A new Codex or Gemini window keeps the letter of the plan it was started on, with its model and effort. A few seconds after opening it could show the letter of your default Claude plan instead, while the session list had the right one. The session itself always ran on the plan you picked.

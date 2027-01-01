@@ -386,6 +386,11 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
   // to another account ... Exit / Change login / Copy and continue"; `claude -p` refuses outright from 2.1.341). A
   // resume under another plan is that move on purpose (the Plan menu confirms it), so the resume sets this variable
   // and the allowlist must carry it to the pane: the daemon only ever sees this cleaned env.
+  if (agent === 'claude') {
+    for (const key of ['HARBOR_LINE_PROCESS', 'HARBOR_LINE_COMPANION', 'HARBOR_LINE_STORE']) {
+      if (sourceEnv[key]) env[key] = sourceEnv[key];
+    }
+  }
   if (agent === 'claude' && sourceEnv.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG !== undefined) {
     env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG = sourceEnv.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG;
   }
@@ -1177,6 +1182,11 @@ async function ai(args) {
   }
   // Against the home the CHILD will read, which is the one just decided above.
   if (parsed.provider === 'claude') preacceptFolderTrust(childEnv.CLAUDE_CONFIG_DIR || null, process.cwd());
+  if (parsed.provider === 'claude' && !parsed.here) {
+    require('../app/src/main/claude-line/launch.cjs').prepareClaudeLine({
+      argv: parsed.argv, child: childEnv, preferences,
+    });
+  }
   const launchArgv = resolveWindowsLaunch(parsed.argv, { env: childEnv });
   function rememberLaunch() {
     if (parsed.provider === 'gemini' && parsed.resumeId) keepLaunchedPermission(parsed.resumeId, parsed.permission, { addDirs: parsed.keptDirs,
@@ -1362,7 +1372,11 @@ async function claudeSessions(args) {
     const recorded = recordedModelAndEffort(meta.path);
     recorded.model = await modelForPlan(selected.configHome, homeModelVariant(selected.configHome, recorded.model));
     const leftInMode = preferences.resumeKeepsMode ? await lastPermissionMode(meta.path) : null;
-    const argv = resolveWindowsLaunch(resumeArgv(resumeId, prompt, preferences, leftInMode, recorded), { env: resumeEnv });
+    const command = resumeArgv(resumeId, prompt, preferences, leftInMode, recorded);
+    if (!here) require('../app/src/main/claude-line/launch.cjs').prepareClaudeLine({
+      argv: command, child: resumeEnv, preferences,
+    });
+    const argv = resolveWindowsLaunch(command, { env: resumeEnv });
     if (here) {
       const result = spawnSync(argv[0], argv.slice(1), { cwd: meta.cwd, env: resumeEnv, stdio: 'inherit', windowsHide: true });
       return result.status ?? 1;

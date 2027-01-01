@@ -58,10 +58,9 @@
    session, so the card never rendered. */
 .ask-dismiss {
   min-height: 44px;
-  padding: 6px 14px;
-  border: 1px solid var(--ln2);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
   color: var(--sub);
   font-size: 12px;
 }
@@ -335,7 +334,10 @@
 }
 
 .ask-send:disabled {
-  opacity: 0.4;
+  background: rgb(255 255 255 / 9%);
+  box-shadow: none;
+  color: var(--sub);
+  opacity: 0.55;
 }
 
 .ask-foot {

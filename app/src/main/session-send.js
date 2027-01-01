@@ -1371,6 +1371,8 @@ function createSessionSend(deps) {
   // asked types nothing. The answer is kept only from a list that names the pane:
   // which program runs in a pane never changes, but its session does (readPermissionMode).
   let codexPanes = new Map(); // paneId -> what Harbor needs of a Codex pane, or null for another's
+  const stoppedPanes = new Map();
+  let claudePids = new Map();
   let panePrograms = new Map(); // paneId -> the program its launch named, or null
   const PROGRAM_TRIES = 5;
   const PROGRAM_RETRY_MS = 250;
@@ -1378,9 +1380,14 @@ function createSessionSend(deps) {
   const programUnknownError = () => Object.assign(
     new Error('Harbor could not check what runs in this window, so it typed nothing. Try again in a moment'), { code: 'PANE_PROGRAM_UNKNOWN' });
   const snapshot = async () => {
-    const result = await takeSnapshot();
+    const raw = await takeSnapshot();
+    const result = deps.liveSessions?.withClaudeState && Array.isArray(raw?.panes)
+      ? { ...raw, panes: raw.panes.map(p => deps.liveSessions.withClaudeState(p)) } : raw;
     if (Array.isArray(result?.panes)) {
       panePrograms = new Map(result.panes.map(p => [p.pane_id, p.agent || null]));
+      if (deps.claudeLine) claudePids = new Map(result.panes.filter(p => p.agent === 'claude').map(p => [p.pane_id, p.pid]));
+      for (const id of stoppedPanes.keys()) if (!panePrograms.has(id)) stoppedPanes.delete(id);
+      for (const [id, row] of leftBehind) if (clock() - row.at > LEFT_MS) leftBehind.delete(id);
       codexPanes = new Map(result.panes.map(p => [p.pane_id, p.agent !== 'codex' ? null : {
         sessionId: (typeof p.agent_session === 'string' ? p.agent_session : p.agent_session?.value) || null,
         home: p.provider_home || null,
@@ -3434,6 +3441,7 @@ function createSessionSend(deps) {
     if (known && String(current.agent_session?.value || '').toLowerCase() !== String(sessionId).toLowerCase()) throw targetChangedError();
     refuseReadOnly(sessionId, target.paneId);
     if (strict) assertNotCleared(sessionId);
+    return current;
   };
   const refuseReadOnly = (sessionId, paneId = null) => {
     if (!isReadOnly(sessionId, paneId)) return;
@@ -5541,11 +5549,63 @@ function createSessionSend(deps) {
   // and release the lock after starting a different conversation there, a
   // Codex /new for one, so "I did not wait" proves nothing).
   // options.verifyTarget throws if the pane changed.
+  // Use the same ownership checks and cross-process lock for both routes.
+  // A direct send needs no terminal control. A picture or an input after
+  // Stop can need a paste or Enter, acknowledged by the mod, never a blind
+  // second press. Only an explicit non-delivery may enter deliverUnlocked.
+  const directClaude = async (pane, workspaceId, images, options) => {
+    if (!deps.claudeLine || !pane?.pid || pane.agent !== 'claude' || options.original === undefined) return null;
+    const paneId = pane.pane_id;
+    const verify = async () => {
+      const current = await options.verifyTarget();
+      if (current?.pid !== pane.pid || current.agent !== 'claude') throw targetChangedError();
+    };
+    for (const file of images) if (!(await imageFileReady(file))) throw imageMissingError();
+    let held = false;
+    try {
+      const afterStop = stoppedPanes.get(paneId) || 0;
+      stoppedPanes.delete(paneId);
+      const result = await deps.claudeLine.send({
+        pane, sessionId: options.sessionId, text: options.original, images, verify, afterStop,
+        pending: () => options.onWait?.('Waiting for Claude to take the message'),
+        write: async step => {
+          if (!held) {
+            terminalBridge.holdControl?.(paneId);
+            held = true;
+            await takeKeyboard(paneId, workspaceId);
+          }
+          const payload = step.kind === 'enter' ? '\r' : asPaste(`"${step.path}"`);
+          if (step.kind === 'enter') {
+            const words = (step.chips || '') + (step.chips && options.original ? ' ' : '') + options.original;
+            sentWords.note(options.sessionId, words);
+          }
+          await typeInto(paneId, workspaceId, payload, { ready: verify });
+        },
+      });
+      if (result?.type !== 'delivered') return null;
+      if (/^\/clear\s*$/.test(options.original)) {
+        const from = options.sessionId;
+        const to = await deps.liveSessions?.afterClear?.(pane.pid, from);
+        if (to && to !== from) {
+          leftBehind.set(paneId, { from, to, asked: paneId, names: new Set([from]), at: clock() });
+        }
+      }
+      logSend({ phase: 'claude-confirmed', sessionId: options.sessionId, paneId, chars: options.original.length, images: images.length });
+      return 'confirmed';
+    } finally {
+      if (held) {
+        sentWords.settle(options.sessionId);
+        terminalBridge.releaseControlHold?.(paneId);
+      }
+    }
+  };
   const deliver = (paneId, workspaceId, text, images = [], provider = 'claude', options = {}) => withPaneLock(
     paneId,
     async () => {
-      if (typeof options?.verifyTarget === 'function') await options.verifyTarget();
+      const pane = await options?.verifyTarget?.();
+      if (provider === 'claude' && await directClaude(pane, workspaceId, images, options)) return 'confirmed';
       const state = await deliverUnlocked(paneId, workspaceId, text, images, provider, options);
+      if (provider === 'claude' && state === 'taken' && options.sessionId) sentWords.settle(options.sessionId);
       await options?.afterEnter?.();
       return state;
     },
@@ -5948,6 +6008,7 @@ function createSessionSend(deps) {
     if (offered) {
       const pane = panes.find((p) => p.pane_id === offered.paneId) || null;
       if (pane && await paneServes(sessionId, offered, pane)) return offered;
+      if (pane?.claudeLine && modelPane?.paneId === pane.pane_id) throw targetChangedError();
       links.dropPane(offered.paneId);
     }
     const holding = livePaneHolding(sessionId, panes, offered?.paneId);
@@ -6053,6 +6114,12 @@ function createSessionSend(deps) {
     const asked = payload.pane?.paneId || null;
     const [paneId, left] = [...leftBehind].reverse().find(([id, one]) => (id === asked || (id !== one.asked && (!asked || asked === one.asked))) && one.names.has(payload.sessionId) && clock() - one.at <= LEFT_MS) || [];
     if (!left) return payload;
+    if (left.to) {
+      // Only a follow-up in the actual window that ran /clear. An old
+      // history row, a peer message, or a later raw switch never follows.
+      if (asked !== paneId || isPeerSend(payload)) return payload;
+      return { ...payload, sessionId: left.to, onlyPane: paneId };
+    }
     // Written after a command that opened its own window, and the screen does not know of that window: it may be meant for the new
     // conversation or for the old one. It goes to neither.
     if (paneId !== asked && !(payload.askedAt <= left.at)) throw new Error('Your last command gave this conversation\'s window another one, so nothing was sent. Your text is kept; send it in the one you mean in a moment');
@@ -6248,10 +6315,17 @@ function createSessionSend(deps) {
         const confirmation = trimmed ? await prepareDeliveryConfirmation(sessionId) : null;
         try {
           const verifyTarget = async ({ entered = false } = {}) => {
-            await verifyPaneServes(sessionId, target, { strict: strictTarget });
+            const checked = await verifyPaneServes(sessionId, target, { strict: strictTarget });
             if (!entered) await stillPlanned();
+            return checked;
           };
-          const enterState = await deliver(target.paneId, target.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, verifyTarget, afterEnter, onVerified, sessionId });
+          const enterState = await deliver(target.paneId, target.workspaceId, trimmed, imagePaths, provider, {
+            onWait: waitNotice, exactDraftOnly, verifyTarget, afterEnter, onVerified, sessionId, original: String(text ?? ''),
+          });
+          if (enterState === 'confirmed') {
+            status(sessionId, 'sent');
+            return { ok: true, paneId: target.paneId, delivery: 'delivered' };
+          }
           const entered = enteredSpan(enterState);
           const pictureOnly = claudePictureOutcome(enterState);
           if (pictureOnly) {
@@ -6400,7 +6474,13 @@ function createSessionSend(deps) {
     }
     status(sessionId, 'sending');
     const confirmation = trimmed ? await prepareDeliveryConfirmation(sessionId) : null;
-    const freshState = await deliver(fresh.paneId, fresh.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, verifyTarget: () => verifyPaneServes(sessionId, fresh), onVerified });
+    const freshState = await deliver(fresh.paneId, fresh.workspaceId, trimmed, imagePaths, provider, {
+      onWait: waitNotice, verifyTarget: () => verifyPaneServes(sessionId, fresh), onVerified, sessionId, original: String(text ?? ''),
+    });
+    if (freshState === 'confirmed') {
+      status(sessionId, 'sent');
+      return { ok: true, paneId: fresh.paneId, resumed: true, delivery: 'delivered' };
+    }
     const entered = enteredSpan(freshState);
     const freshPicture = claudePictureOutcome(freshState);
     if (freshPicture) {
@@ -6682,7 +6762,16 @@ function createSessionSend(deps) {
         return { ok: false, reason: OTHER_CONVERSATION };
       }
     }
+    const claude = (program || pane?.agent) === 'claude' && deps.claudeLine;
+    if (claude) {
+      stoppedPanes.set(paneId, Date.now());
+      await deps.claudeLine.stop?.(claudePids.get(paneId));
+    }
     const stopped = await terminalBridge.sendInput(paneId, '\x1b');
+    if (claude && stopped?.ok === false) {
+      stoppedPanes.delete(paneId);
+      await deps.claudeLine.stop?.(claudePids.get(paneId), false);
+    }
     if (waits && stopped?.ok !== false) {
       const unsent = own === 'empty' ? serializeOnPane(paneId, () => withPaneLock(paneId, () => withGeminiBox(sessionId, { paneId, workspaceId: workspaceId ?? pane.workspace_id }, (box) => submitStopped(box, count))))
         : Promise.resolve('Words stood in Gemini\'s own box already, so what waited was not sent. Look at both in the >_ terminal');

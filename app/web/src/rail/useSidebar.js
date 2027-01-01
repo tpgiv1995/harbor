@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { withSessionState } from './session-state.cjs';
 import { CONNECTION } from '../rpc/client.js';
 import { createDebouncedWriter, readCachedSidebar, writeCachedSidebar } from '../rpc/local-cache.js';
 
@@ -39,7 +40,8 @@ export function useSidebar(client) {
   // RPC, whose response (identical bytes to the push that triggered it) is NEVER
   // coalesced the way pushes are (live-caught 2026-08-07).
   const applyPush = useCallback((payload) => {
-    if (payload?.model) setModel(payload.model);
+    if (payload?.sessionState) setModelState(current => withSessionState(current, payload.sessionState));
+    else if (payload?.model) setModel(payload.model);
   }, [setModel]);
 
   // A wider window or a search: one request, its own result, never the push's

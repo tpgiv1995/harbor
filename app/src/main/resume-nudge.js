@@ -24,7 +24,8 @@ function planResumeNudge(tailRecords) {
     // question. Meta user records stop the scan so a prior nudge can never
     // become a redelivery loop.
     if (record.isMeta) return { kind: 'nudge' };
-    const human = record?.origin?.kind === 'human' || record?.promptSource === 'typed';
+    const human = record?.origin?.kind === 'human' || record?.promptSource === 'typed'
+      || require('./providers/own-messages.cjs').fromHarbor(record?.origin);
     if (!human) return { kind: 'nudge' };
 
     const content = messageContent(record);

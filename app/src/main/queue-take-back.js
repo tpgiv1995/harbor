@@ -32,7 +32,7 @@ const MAX_CHARS = 20_000;
 const APPEAR_MS = 6000;
 const STEP_MS = 150;
 
-const WANTED_RE = /"queue-operation"|"queued_command"|"promptSource":\s*"typed"/;
+const WANTED_RE = /"queue-operation"|"queued_command"|"promptSource":\s*"typed"|"name":\s*"harbor-input"/;
 // The row under a queued message (send-now.js holds the same words). Unlike the
 // hint in the box, which stops showing after a few uses, this one stays.
 const SEND_NOW_ROW_RE = /^\s*(?:⎿\s*)?(?:Queued · )?(?:ctrl\+x ctrl\+s|ctrl\+enter|click) to send now\s*$/i;

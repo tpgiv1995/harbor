@@ -104,6 +104,7 @@ export function Toggle({ checked, onChange, label, description, name }) {
       <button
         type="button"
         role="switch"
+        aria-label={label}
         aria-checked={Boolean(checked)}
         className="sf-switch"
         data-on={checked ? '1' : undefined}

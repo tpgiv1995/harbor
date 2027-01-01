@@ -388,6 +388,31 @@
 }
 
 .question-fold { display: none; }
+.shell-screen-sessions[data-waiting] .conv-act-k.run { background: var(--wait); }
+
+/* Keep the question, conversation, and Stop available together. An empty,
+   resting message box takes one row. Focusing it still folds the question
+   using the same rule as before. Never fold a draft or its attachments. */
+.app-shell:not([data-typing="true"]) .shell-screen-sessions[data-waiting]
+.question-dock:has(> :not(.question-fold)) + .composer
+.composer-card:has(.composer-input[data-empty]):not(:has(.composer-strip)) {
+  flex-direction: row;
+  align-items: center;
+  border-color: var(--ln2);
+  padding-block: 3px;
+}
+.shell-screen-sessions[data-waiting] .composer-field { min-width: 0; flex: 1; }
+.app-shell:not([data-typing="true"]) .shell-screen-sessions[data-waiting]
+.composer-card:has(.composer-input[data-empty]):not(:has(.composer-strip)) .composer-bar {
+  padding: 0 8px 0 0;
+  gap: 4px;
+}
+.app-shell:not([data-typing="true"]) .shell-screen-sessions[data-waiting]
+.composer-card:has(.composer-input[data-empty]):not(:has(.composer-strip)) .composer-input[data-empty]::before {
+  content: "Message";
+  left: 14px;
+  right: 0;
+}
 
 .app-shell[data-typing="true"] .question-dock:not(:focus-within):has(> :not(.question-fold)) > .question-fold {
   display: flex;

@@ -38,4 +38,10 @@ module.exports = {
   'b145d984255ff543': 'de855f9475efa9c4',
   'af4f82589405d9c8': '1491d28f2cab1809',
   '9e475dac9ad27066': '1491d28f2cab1809',
+  // Claude input and scrollback recognise local submissions. The saved
+  // Codex, Cursor, and Gemini file facts are unchanged.
+  '8e94c3ef660f876e': 'de855f9475efa9c4',
+  'f1b9d0007cd1c3a1': 'de855f9475efa9c4',
+  'fd0b21c7bb05c618': '1491d28f2cab1809',
+  '7ec42c3cb8e358c5': '1491d28f2cab1809',
 };

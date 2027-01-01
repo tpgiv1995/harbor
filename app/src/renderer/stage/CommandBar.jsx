@@ -220,15 +220,21 @@ export function CommandBar({
   // the session that was recording, even after the rail switches away.
   const recordAttemptRef = useRef(0);
   const recordSessionIdRef = useRef(null);
-  const submittingRef = useRef(false);
-  const sentWatch = useRef(null); // the box while its words are on their way (draft-store watchSent)
-  useLayoutEffect(() => { if (sentWatch.current && sentWatch.current.id === session?.id) sentWatch.current.see(text); }, [text, session?.id]);
+  // The editor is shared across windows. One pending acknowledgement
+  // guards only its own draft, even while the user visits other windows.
+  const sendingDrafts = useRef(new Map());
+  const currentWindow = useRef(null);
+  useLayoutEffect(() => {
+    currentWindow.current = session?.id || null;
+    sendingDrafts.current.get(currentWindow.current)?.see(text);
+  }, [text, session?.id]);
   const pending = Boolean(sendState && (
     ['resuming', 'waiting', 'sending', 'taking-over'].includes(sendState.phase)
     || sendState.queue?.items?.some((item) => item.status === 'sending')
   ));
   const queuedItem = sendState?.queue?.items?.find((item) => item.status === 'queued') || null;
-  const showStop = Boolean(pane?.paneId && (pending || header?.working));
+  const atWork = session?.claudeLine ? ['working', 'blocked'].includes(session.agentStatus) : header?.working;
+  const showStop = Boolean(pane?.paneId && (pending || atWork));
 
   // Retargeting the bar clears menu remnants; each session keeps its own draft.
   useEffect(() => {
@@ -408,7 +414,10 @@ export function CommandBar({
       setConnectionsOpen(true);
       return;
     }
-    if (!canType || submittingRef.current) return;
+    const earlier = sendingDrafts.current.get(session?.id || null);
+    // The next message may already be written while /clear is switching
+    // this window. The sender queues it behind the command for that pane.
+    if (!canType || (earlier && (!earlier.clearing || /^\s*\/clear\b/.test(text)))) return;
     // Everything this send changes afterwards belongs to the window it was sent
     // FROM. The callbacks below run after an await and resolve to the LATEST
     // render (renderer/use-callback.js), so without this id a window switch
@@ -416,15 +425,15 @@ export function CommandBar({
     // (scripts/drive-draft-clear-win.js, 2026-09-28).
     const sentSessionId = session?.id || null;
     const submittedAttachments = attachments;
-    const outgoingText = first.outgoing(startWith, composeOutgoingText(text, submittedAttachments));
+    const outgoingText = first.outgoing(startWith, composeOutgoingText(text, submittedAttachments, session?.provider === 'claude'));
     const submittedImages = imageAttachmentPaths(submittedAttachments);
     if (!outgoingText && submittedImages.length === 0) {
       if (dead) { if (firstTicket) consumeFirst(firstTicket); onResume(); }
       return;
     }
-    submittingRef.current = true;
     const watch = draftStore.watchSent(sentSessionId, text);
-    sentWatch.current = watch;
+    watch.clearing = Boolean(session?.claudeLine && /^\/clear\s*$/.test(outgoingText));
+    sendingDrafts.current.set(sentSessionId, watch);
     // Pat just sent to this window: it goes back to its latest message and
     // follows from there, so he sees his message land and the reply arrive
     // (use-conversation-scroll.js; scrolling up again stops it).
@@ -445,16 +454,18 @@ export function CommandBar({
       ok = false;
       if (questionReply) setQuestionReplyError('The reply could not be delivered; your draft is kept');
     }
+    if (sendingDrafts.current.get(sentSessionId) === watch) sendingDrafts.current.delete(sentSessionId);
+    const stillHere = currentWindow.current === sentSessionId;
     onDraftChange?.({ attachments: attachmentsAfterSend(attachments, submittedAttachments, ok) }, sentSessionId);
     if (ok) {
       if (firstTicket && !questionReply) consumeFirst(firstTicket);
       onDraftClear?.(sentSessionId, text, watch);
-      setSlashDismissed(false);
+      if (stillHere) setSlashDismissed(false);
     }
-    setAttachmentSendState(ok || submittedAttachments.length === 0 ? null : 'failed');
-    submittingRef.current = false;
-    sentWatch.current = null;
-    inputRef.current?.focus();
+    if (stillHere) {
+      setAttachmentSendState(ok || submittedAttachments.length === 0 ? null : 'failed');
+      if (document.activeElement === document.body || document.activeElement?.closest?.('.ubar')) inputRef.current?.focus();
+    }
   };
 
   const attach = async () => {
@@ -830,7 +841,7 @@ export function CommandBar({
     applyCommand(next);
   };
   return (
-    <div className="ubar">
+    <div className="ubar" data-answering={session?.claudeLine && session.agentStatus === 'blocked' && !text ? 'true' : undefined}>
       {questionReply ? <div className="question-reply-banner" role="status">
         <span>Replying to {askerOf(questionReply)}&apos;s questions</span>
         <button type="button" onClick={() => replyStore.cancel(session.id)}>Cancel reply</button>
@@ -900,8 +911,8 @@ export function CommandBar({
             ) : null}
             <div className="compose-input-wrap">
               <div className={`ubar-input-stack${chrome.active ? (chrome.valid ? ' slash-valid' : ' slash-invalid') : ''}`}
-                onBeforeInputCapture={(event) => sentWatch.current?.over(event.currentTarget)}
-                onPasteCapture={(event) => sentWatch.current?.over(event.currentTarget)}>
+                onBeforeInputCapture={(event) => sendingDrafts.current.get(session?.id || null)?.over(event.currentTarget)}
+                onPasteCapture={(event) => sendingDrafts.current.get(session?.id || null)?.over(event.currentTarget)}>
                 <ComposeEditor
                   sessionId={session?.id}
                   ref={inputRef}

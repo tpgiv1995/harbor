@@ -187,7 +187,8 @@ export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindo
     );
   }
   return (
-    <section className="conv-pane shell-screen shell-screen-sessions">
+    <section className="conv-pane shell-screen shell-screen-sessions"
+      data-waiting={session.claudeLine && session.agentStatus === 'blocked' ? 'true' : undefined}>
       <SessionBody key={id} client={client} session={session} onHeader={heard} />
       <Composer
         sessionId={id}
@@ -195,7 +196,7 @@ export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindo
         provider={session.provider}
         home={session.home}
         disabled={subSessionReadOnly(session)}
-        working={top?.id === id && top.working}
+        working={session.claudeLine ? ['working', 'blocked'].includes(session.agentStatus) : top?.id === id && top.working}
         onSent={(result) => { if (result?.paneId && result.paneId !== session.paneId) onWindow?.({ id, provider: session.provider, paneId: result.paneId, was: session.paneId || null }); }}
         offline={offline}
       />
@@ -206,7 +207,13 @@ export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindo
 export function SessionBody({ client, session, onHeader }) {
   const asks = useHookAsks(client);
   const pendingAsk = asks.find(ask => ask.sessionId === session?.id && !ask.answered);
-  const { blocks: said, header, missing, loading, stale } = useTranscript(client, session?.id);
+  const { blocks: said, header: recorded, missing, loading, stale } = useTranscript(client, session?.id);
+  const header = useMemo(() => {
+    if (!session?.claudeLine || stale) return recorded;
+    const working = session.agentStatus === 'working';
+    return { ...recorded, working, workingText: working ? recorded?.workingText : null,
+      blocked: session.agentStatus === 'blocked' };
+  }, [recorded, stale, session?.claudeLine, session?.agentStatus]);
   const waits = header?.queue?.items;
   const blocks = useMemo(() => queueModel.withWaiting(said, waits), [said, waits]);
   // MEMOIZED ON THE IDS, NOT REBUILT PER RENDER. AskCard's poll effect takes
@@ -258,6 +265,7 @@ export function SessionBody({ client, session, onHeader }) {
         sessionId={session.id}
         provider={session.provider}
         blocks={blocks}
+        waiting={session.claudeLine && session.agentStatus === 'blocked'}
         header={header}
         empty={empty}
         tail={planTail}

@@ -289,10 +289,10 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
           type="button"
           className="ask-dismiss"
           disabled={busy}
-          title="Dismiss this question (Esc)"
+          title="Decline this question (Esc)"
           onClick={() => answer({ type: 'cancel' })}
         >
-          Dismiss
+          Decline
         </button>
       </div>
       {batch ? (

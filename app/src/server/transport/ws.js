@@ -53,7 +53,11 @@ function coalesceKey(channel, args) {
     if (Array.isArray(payload.append)) return `transcript:update:append:${payload.sessionId}`;
     return null;
   }
-  if (channel === 'sidebar:update') return 'sidebar:update';
+  if (channel === 'sidebar:update') {
+    // One light can replace only that light, never the full list.
+    const id = args?.[0]?.sessionState?.sessionId;
+    return id ? 'sidebar:state:' + id : 'sidebar:update';
+  }
   return null;
 }
 

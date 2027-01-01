@@ -27,7 +27,7 @@ test('the mark ends the message, stays out of commands, and comes off whole', ()
   assert.equal(markSentFrom('', 'phone'), '[sent from phone]'); // a picture alone
   for (const command of ['/compact', ' /model opus', '!git status']) assert.equal(markSentFrom(command, 'phone'), command);
   assert.equal(markSentFrom('from the desk', ''), 'from the desk');
-  for (const words of ['ship it', 'two things:\n- one\n- two', '', 'I wrote [sent from phone] in the middle']) {
+  for (const words of ['ship it', 'two things:\n- one\n- two', '', 'I wrote [sent from phone] in the middle', '  indented   ', 'two lines\n\n\n', 'code\t\n ', ' \t']) {
     assert.equal(dropSentFrom(markSentFrom(words, 'phone')), words);
   }
 });

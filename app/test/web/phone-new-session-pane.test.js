@@ -91,6 +91,15 @@ test('a chat opened before it had an id follows its pane to the id it gets', () 
   assert.equal(followedSessionId('real', list(row('other', 'p1'))), null, 'a real id is never moved');
   const switched = list({ ...row('next', 'p9'), provider: 'gemini' }, row('old', null));
   assert.equal(followedSessionId('old', switched, { id: 'old', paneId: 'p9', provider: 'gemini' }), 'next');
+  const direct = { provider: 'claude', paneId: 'p9', claudeLine: true };
+  const prior = { ...direct, id: 'old' };
+  const after = { ...direct, id: 'new' };
+  assert.equal(followedSessionId('old', list(after, row('old', null)), prior), 'new');
+  assert.equal(followedSessionId('old', list({ ...after, claudeLine: false }), prior), null);
+  assert.equal(followedSessionId('old', list(after, row('old', 'p2')), prior), null);
+  const mount = chatMount(null, prior, 'old');
+  assert.equal(chatMount(mount, after, 'new').key, mount.key);
+  assert.notEqual(chatMount(mount, after, 'new', 'draft').key, mount.key);
   const store = new Map([['harbor-draft:live:p9', 'half a message']]);
   moveDraft({ getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) }, 'live:p9', 'real');
   assert.deepEqual([...store], [['harbor-draft:real', 'half a message']]);

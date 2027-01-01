@@ -1,0 +1,4 @@
+{
+  "description": "Send and acknowledge messages in a Harbor session",
+  "modules": ["./register.mjs"]
+}

@@ -25,12 +25,19 @@ function createSentWords({ keep = 8, sessions = 100, windowMs = 30_000 } = {}) {
       sent.set(sessionId, rows);
       if (sent.size > sessions) sent.delete(sent.keys().next().value);
     },
+    // Once Enter has been taken, a later wordless enqueue belongs to
+    // something else, possibly another client. Keep the original interval
+    // so a delayed transcript read can still name this entry.
+    settle(sessionId, through = Date.now()) {
+      const latest = sent.get(sessionId)?.at(-1);
+      if (latest && latest.through == null) latest.through = through;
+    },
     // The newest words typed before `ts`, unless that was too long before it.
     find(sessionId, ts) {
       const when = typeof ts === 'number' ? ts : Date.parse(ts);
       if (!Number.isFinite(when)) return null;
       const row = (sent.get(sessionId) || []).findLast((one) => one.at <= when);
-      return row && when - row.at <= windowMs ? row.text : null;
+      return row && when - row.at <= windowMs && when <= (row.through ?? Infinity) ? row.text : null;
     },
   };
 }

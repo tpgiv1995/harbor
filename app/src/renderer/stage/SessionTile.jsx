@@ -98,7 +98,8 @@ function headerForOwnedPane(session, pane, header) {
   // mid-turn showed "ready"). Either source saying "working" wins; a pane
   // blocked on a dialog/question beats both, because typing at it eats input.
   const blocked = session.agentStatus === 'blocked';
-  const working = !blocked && (session.agentStatus === 'working' || Boolean(header?.working));
+  // A live mod publishes the current turn directly, including an idle /clear.
+  const working = !blocked && (session.agentStatus === 'working' || (!session.claudeLine && Boolean(header?.working)));
   return {
     ...header,
     blocked,
@@ -243,8 +244,8 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   const [taskTip, setTaskTip] = useState(null);
   const status = session.agentStatus;
   const owned = Boolean(pane);
-  const header = useMemo(() => headerForOwnedPane({ agentStatus: status }, owned, data?.header || null),
-    [status, owned, data?.header]);
+  const header = useMemo(() => headerForOwnedPane({ agentStatus: status, claudeLine: session.claudeLine }, owned, data?.header || null),
+    [status, session.claudeLine, owned, data?.header]);
   const waits = data?.header?.queue?.items;
   const blocks = useMemo(() => queueModel.withWaiting(data?.blocks || [], waits), [data?.blocks, waits]);
   const color = projectColor(session.project);

@@ -2499,6 +2499,8 @@ a:hover { text-decoration-color: currentColor; }
 .conv-act-k { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--live) }
 
 .conv-act-k.run { background: var(--ac); }
+.win2.needs-you .conv-act-k.run { background: var(--wait); }
+.win2.needs-you .ask-dot { background: var(--wait); box-shadow: none; }
 
 .conv-act-k.err { background: var(--err); }
 
@@ -2837,6 +2839,11 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   outline: none;
   border-color: rgb(var(--ac-rgb) / 60%);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 0 3px rgb(var(--ac-rgb) / 14%);
+}
+
+.ubar[data-answering] .field:focus-within {
+  border-color: rgb(255 255 255 / 24%);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 35%);
 }
 
 .ubar .field.off { opacity: 0.55; }

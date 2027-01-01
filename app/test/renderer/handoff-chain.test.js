@@ -99,6 +99,15 @@ test('blocked ticks during the handoff turn neither fail nor count as quiet', ()
   assert.strictEqual(out.action?.text, '/compact');
 });
 
+test('a lost pickup acknowledgement stops the chain without a second copy', () => {
+  const out = chainTick(chainAtCompactAccepted(), idle(19_000));
+  for (const fields of [{ code: 'INPUT_UNCONFIRMED' }, { submission: 'unknown' }]) {
+    const stop = chainSendResult(out.state, { ok: false, ...fields, reason: 'Check the thread', now: 19_100 });
+    assert.equal(stop.status, 'failed');
+    assert.equal(chainTick(stop, idle(35_000)).action, null);
+  }
+});
+
 test('pickup refusals retry on the delay and a late acceptance finishes the chain', () => {
   let state = chainAtCompactAccepted();
   let out = chainTick(state, idle(19_000));

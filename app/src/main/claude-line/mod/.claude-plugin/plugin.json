@@ -1,0 +1,7 @@
+{
+  "name": "harbor-input",
+  "version": "1.0.0",
+  "description": "Take a message from this Harbor window and confirm it to the sender.",
+  "author": { "name": "Harbor maintainers" },
+  "network": { "hosts": [] }
+}

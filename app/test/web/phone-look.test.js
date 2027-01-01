@@ -47,7 +47,8 @@ test('the phone has no yellow, amber or orange of its own but the gold of a sess
 test('every place on the phone that says a session waits is gold, and no other', () => {
   const rules = files('web/src', /\.css$/).flatMap((file) => [...bare(read(file)).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim().replace(/\s+/g, ' '), body })));
   const waits = ['.ask-card', '.ask-badge', '.ask-eyebrow', '.phone-hook-prompt .askf', '.phone-hook-prompt .askf-eyebrow', '.question-dock :is(.prompt-form, .model-switch-card)', '.app-shell[data-typing="true"] .question-dock:not(:focus-within):has(> :not(.question-fold)) > .question-fold', '.question-fold-badge', '.question-fold-text',
-    '.answer-section-label', '.answer-section-count', '.session-browser .session-status.needs-answer', '.hdr-status-blocked', '.hdr-status-blocked::before', '.hdr-state-blocked', '.session-dot.blocked', '.session-badge.answer'];
+    '.answer-section-label', '.answer-section-count', '.session-browser .session-status.needs-answer', '.hdr-status-blocked', '.hdr-status-blocked::before', '.hdr-state-blocked', '.session-dot.blocked', '.session-badge.answer',
+    '.shell-screen-sessions[data-waiting] .conv-act-k.run'];
   const gold = new Set(rules.filter(({ body }) => /var\(--wait/.test(body)).map(({ selector }) => selector));
   assert.deepEqual([...gold].sort(), [...waits].sort());
 });
