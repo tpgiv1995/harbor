@@ -30,6 +30,55 @@ function mergeLaunchMeta(previous, next) {
 }
 
 /**
+ * Record a `session:launched` event against the window it is about.
+ *
+ * An event can rename a window (`replacesKey`), so it carries the old key's facts
+ * forward. It can also name a window that is ALREADY recorded: pairing a pane
+ * announces the same id twice, once for the `pane:` key and once for the `live:`
+ * one (main/providers/provider-link-events.js), and nobody holds facts under the
+ * second. Reading only the replaced key made that second event wipe the plan, the
+ * model and the effort off every new Codex window a few seconds after it opened,
+ * and the header then drew the default Claude plan's letter over a session on
+ * another plan (2027-01-01). What the window knows itself outranks the old key.
+ */
+function recordLaunch(facts, info) {
+  const carried = info.replacesKey ? facts.get(info.replacesKey) : null;
+  const merged = mergeLaunchMeta(mergeLaunchMeta(carried, facts.get(info.sessionId)), info);
+  facts.set(info.sessionId, merged);
+  return merged;
+}
+
+/**
+ * The row for a window the sidebar model does not describe yet.
+ *
+ * `live` is the rail's own row for the same pane, when there is one: the daemon
+ * says which home the pane started in, so it still knows the plan after a reload
+ * has emptied the launch facts. A session of another program is never given the
+ * default plan, which is a Claude one: no letter is honest, a wrong one is not.
+ */
+function launchedRow({ id, meta = null, live = null, profiles = [], defaultProfileId = null }) {
+  const provider = meta?.provider || live?.provider || 'claude';
+  const cwd = meta?.cwd || live?.cwd || null;
+  const known = (plan) => (plan && (!profiles.length || profiles.some((profile) => profile.id === plan)) ? plan : null);
+  return {
+    id,
+    project: live?.project || (cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() : '…'),
+    title: 'New session',
+    home: known(meta?.account) || known(live?.home) || (provider === 'claude' ? defaultProfileId : null),
+    provider,
+    model: meta?.model || null,
+    modelLabel: meta?.modelLabel || null,
+    effort: meta?.effort || null,
+    cwd,
+    isLive: false,
+    paneId: null,
+    workspaceId: null,
+    isChildTask: false,
+    childTitle: null,
+  };
+}
+
+/**
  * The session row a window should render, with the launch config filled in
  * where the row has nothing.
  *
@@ -64,4 +113,4 @@ function withLaunchFacts(session, meta) {
   return { ...session, ...patch };
 }
 
-module.exports = { mergeLaunchMeta, withLaunchFacts };
+module.exports = { mergeLaunchMeta, recordLaunch, launchedRow, withLaunchFacts };

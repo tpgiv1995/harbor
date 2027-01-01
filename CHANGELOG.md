@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.1 (2027-01-01)
+
+- A new Codex or Gemini window keeps the letter of the plan it was started on, with its model and effort. A few seconds after opening it could show the letter of your default Claude plan instead, while the session list had the right one. The session itself always ran on the plan you picked.
+- On Windows, a new window is headed by its project's name, not the whole folder path.
+
 ## 0.10.0 (2027-01-01)
 
 - **Shared commands.** If you share commands across agents, choose Commands beside the message box on your computer or phone. Pick one to add it to your draft. Claude uses the original slash command. Codex, Gemini, and Cursor see a request such as `Use /brief`. You can edit it before you send.

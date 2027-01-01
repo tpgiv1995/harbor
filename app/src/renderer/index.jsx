@@ -56,10 +56,10 @@ import { createStallContext, installPerfWatch } from './perf-watch.js';
 import { planProvisionalUpgrades } from './stage/provisional-upgrade.cjs';
 import { createUnboundWatch } from './stage/unbound-watch.cjs';
 import { terminalView } from './stage/terminal-view.cjs';
-import { mergeLaunchMeta, withLaunchFacts } from './stage/launch-meta.cjs';
+import { launchedRow, mergeLaunchMeta, recordLaunch, withLaunchFacts } from './stage/launch-meta.cjs';
 import { bulkStage, finishedWindows, resolveStage, pickEviction, placeNewTile, placeBackgroundTile, placeDraggedTile } from './stage/stage-resolve.cjs';
 import { externalLiveFromHeader } from '../shared/session-liveness.js';
-import { ProfilesProvider, useProfiles, normalizeProfileHome } from './providers.js';
+import { ProfilesProvider, useProfiles } from './providers.js';
 import { SetupGate } from './setup/SetupWizard.jsx';
 
 const { emptyDraft, isEmptyDraft, resolveDraftAlias, textAfterSend } = draftStore;
@@ -930,10 +930,7 @@ function App() {
     // transcript to read it from.
     if (info.resumed) firstCommands.current.delete(info.sessionId);
     else if (info.firstCommand && !info.replacesKey) firstCommands.current.set(info.sessionId, { command: info.firstCommand });
-    launchMetaRef.current.set(info.sessionId, mergeLaunchMeta(
-      launchMetaRef.current.get(info.replacesKey || info.sessionId),
-      info,
-    ));
+    recordLaunch(launchMetaRef.current, info);
     bumpLaunchFacts();
     if (info.replacesKey) {
       // The draft moves WITH the window. Drafts key to the session id, so an
@@ -999,22 +996,13 @@ function App() {
         map.set(tile.sessionId, withLaunchFacts(known, meta));
         continue;
       }
-      map.set(tile.sessionId, {
+      map.set(tile.sessionId, launchedRow({
         id: tile.sessionId,
-        project: meta?.cwd ? meta.cwd.split('/').filter(Boolean).pop() : '…',
-        title: 'New session',
-        home: normalizeProfileHome(meta?.account, profiles.length ? profiles : null) || defaultProfileId,
-        provider: meta?.provider || 'claude',
-        model: meta?.model || null,
-        modelLabel: meta?.modelLabel || null,
-        effort: meta?.effort || null,
-        cwd: meta?.cwd || null,
-        isLive: false,
-        paneId: null,
-        workspaceId: null,
-        isChildTask: false,
-        childTitle: null,
-      });
+        meta,
+        live: sessionsById.get(tile.sessionId.replace(/^pane:/, 'live:')),
+        profiles,
+        defaultProfileId,
+      }));
     }
     return map;
   }, [sessionsById, tiles, profiles, defaultProfileId, launchFactsVersion, modelLabel]);

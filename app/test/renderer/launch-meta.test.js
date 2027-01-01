@@ -8,7 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { mergeLaunchMeta, withLaunchFacts } = require('../../src/renderer/stage/launch-meta.cjs');
+const { launchedRow, mergeLaunchMeta, recordLaunch, withLaunchFacts } = require('../../src/renderer/stage/launch-meta.cjs');
 
 test('1) the launch config survives the id upgrade, whichever event carries it', () => {
   const provisional = {
@@ -122,4 +122,47 @@ test('5) the account is a launch fact: a window never wears the default plan\'s 
   // A launch that named no account adds nothing rather than inventing one.
   const anonymous = mergeLaunchMeta(null, { sessionId: 'abc-123', model: 'opus' });
   assert.equal(withLaunchFacts(live, anonymous).home, null);
+});
+
+// 2027-01-01: a session started on the work Codex plan wore `P`, the default Claude plan's
+// letter, in its window while the rail said `W`. Codex names its thread in the terminal title a
+// few seconds after it opens, and pairing the pane then announces the same window twice, once
+// per provisional key. These are the real events, from the real publisher.
+const { publishProviderLink } = require('../../src/main/providers/provider-link-events.js');
+const PLANS = [
+  { id: 'personal', provider: 'claude', isDefault: true },
+  { id: 'codex-first', provider: 'codex' },
+  { id: 'codex-work', provider: 'codex' },
+];
+const LAUNCHED = {
+  sessionId: 'pane:p1', paneId: 'p1', cwd: 'C:\\work\\bridge', provider: 'codex',
+  account: 'codex-work', model: 'gpt-6.3-astra', effort: 'max', provisional: true,
+};
+
+test('6) pairing a Codex pane leaves its window the plan, model, and effort it was launched with', () => {
+  for (const sessionId of ['pane:p1', '01a2d0d9-0a8b-75c0-8706-b3ed30000000']) {
+    const facts = new Map();
+    recordLaunch(facts, LAUNCHED);
+    publishProviderLink({ paneId: 'p1', sessionId, provider: 'codex', cwd: LAUNCHED.cwd, workspaceId: 'w1' },
+      null, (_channel, payload) => recordLaunch(facts, payload));
+    const row = launchedRow({ id: sessionId, meta: facts.get(sessionId), profiles: PLANS, defaultProfileId: 'personal' });
+    assert.deepEqual([row.home, row.model, row.effort, row.provider], ['codex-work', 'gpt-6.3-astra', 'max', 'codex'], sessionId);
+  }
+});
+
+test('7) what a window knows itself outranks the key it takes over', () => {
+  const facts = new Map([['old', { account: 'codex-first', model: 'a', effort: 'low' }], ['new', { account: 'codex-work', model: 'b' }]]);
+  assert.deepEqual(recordLaunch(facts, { sessionId: 'new', replacesKey: 'old' }),
+    { account: 'codex-work', model: 'b', effort: 'low', sessionId: 'new', replacesKey: 'old' });
+});
+
+test('8) without launch facts the pane names the plan, and another program never gets the Claude default', () => {
+  const live = { id: 'live:p1', home: 'codex-work', provider: 'codex', project: 'bridge', cwd: LAUNCHED.cwd };
+  const row = (input) => launchedRow({ id: 'pane:p1', profiles: PLANS, defaultProfileId: 'personal', ...input });
+  assert.deepEqual([row({ live }).home, row({ live }).provider, row({ live }).project], ['codex-work', 'codex', 'bridge']);
+  assert.equal(row({ meta: { provider: 'codex' } }).home, null);
+  assert.equal(row({ meta: { provider: 'codex', account: 'removed-plan' }, live }).home, 'codex-work');
+  assert.equal(row({ meta: { provider: 'claude' } }).home, 'personal');
+  assert.equal(row({ meta: LAUNCHED }).project, 'bridge', 'a Windows folder is named by its last part');
+  assert.equal(row({}).project, '…');
 });

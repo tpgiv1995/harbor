@@ -8,6 +8,9 @@
 // task runs, the live elapsed time and output tokens. The cache countdown is a
 // Claude fact (the Anthropic prompt cache's TTL); Codex records none, so its
 // header must show no cache chip at all.
+// Then a NEW Codex window, before its first message: it keeps the plan, model and
+// effort it was launched with when its pane is paired a few seconds later, and the
+// plan after a reload (2027-01-01: it wore the default Claude plan's letter).
 // One hidden, non-focusable offscreen BrowserWindow; no daemon, no real store.
 //   node scripts/drive-codex-header-win.js [distDir] [distWebDir]
 //   HARBOR_CODEX_HEADER_SHOTS=<dir>   where screenshots and verdict.json go
@@ -21,12 +24,14 @@ const { spawn } = require('node:child_process');
 const APP = path.resolve(__dirname, '..');
 const OUT = process.env.HARBOR_CODEX_HEADER_SHOTS || path.join(os.tmpdir(), 'harbor-drive-codex-header');
 const EXPECT = process.env.HARBOR_CODEX_HEADER_EXPECT !== '0';
-const PORT = 9352;
+const PORT = Number(process.env.HARBOR_DRIVE_PORT) || 9352;
 const CLAUDE_WORK = '71000000-0000-4000-8000-000000000001';
 const CLAUDE_IDLE = '71000000-0000-4000-8000-000000000002';
 const CODEX_WORK = '72000000-0000-4000-8000-000000000001';
 const CODEX_IDLE = '72000000-0000-4000-8000-000000000002';
 const CODEX_PROFILE = 'codex-plan';
+const FRESH_PANE = 'pane-fresh-codex';
+const FRESH = `pane:${FRESH_PANE}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Claude: a long-running turn (3h 41m) that has spent 4.4k output tokens, a
@@ -128,6 +133,7 @@ async function host() {
   const sessions = [...claudeRows, ...providers];
   const panes = [[CLAUDE_WORK, 'claude', 'working'], [CLAUDE_IDLE, 'claude', 'idle'], [CODEX_WORK, 'codex', 'working'], [CODEX_IDLE, 'codex', 'idle']]
     .map(([id, agent, status]) => ({ pane_id: `pane-${id.slice(-8)}-${agent}`, workspace_id: 'fixture-workspace', agent, agent_session: { kind: 'id', value: id }, agent_status: status }));
+  panes.push({ pane_id: FRESH_PANE, workspace_id: 'fixture-workspace', agent: 'codex', agent_session: null, agent_status: 'idle', cwd, profile_id: CODEX_PROFILE });
   const model = mergeSidebarModel({ historySessions: sessions, livePanes: panes, workspaces: [{ workspace_id: 'fixture-workspace', label: 'Demo', cwd }] });
   const rows = new Map(sessions.map((r) => [r.id, r]));
   const transcripts = createTranscriptProvider({ getSessionMeta: async (id) => rows.get(id), contextCacheDir: contextDir, readProcessCmdline: () => '' });
@@ -146,6 +152,12 @@ async function host() {
     'transcript:open': (payload) => transcripts.open(payload.sessionId, payload), 'transcript:close': (payload) => transcripts.close(payload.sessionId),
     'session:send-queue': () => ({ queued: [] }), 'session:workflow-runs': () => [], 'session:menu-state': () => null,
     'capabilities:get': () => ({ ok: true, capabilities: { commands: [], models: { cached: [] } } }),
+  };
+  // The two things main says about a new window: the launch, then the pairing of its pane.
+  answers['e2e:emit-launched'] = ({ pair, ...payload }) => {
+    const send = (channel, body) => win.webContents.send(channel, body);
+    if (pair) require('../src/main/providers/provider-link-events.js').publishProviderLink(pair, null, send);
+    else send('session:launched', payload);
   };
   for (const { method } of METHOD_CHANNELS) ipcMain.handle(method, (_event, payload) => (answers[method] || (() => null))(payload));
   const http = require('node:http');
@@ -260,6 +272,21 @@ async function drive() {
     await cdp.shot('07-stage-1032');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
 
+    await cdp.eval(`window.harbor.e2e.emitLaunched(${JSON.stringify({ sessionId: FRESH, paneId: FRESH_PANE, cwd: 'C:\\work\\demo', provider: 'codex', account: CODEX_PROFILE, model: 'gpt-6.3-astra', effort: 'max', provisional: true })})`);
+    await waitFor(cdp, `Boolean(document.querySelector('.win2[data-session-id="${FRESH}"]'))`);
+    await sleep(500);
+    const fresh = async () => ({ ...await cdp.eval(windowFacts(FRESH)), project: await cdp.eval(`document.querySelector('.win2[data-session-id="${FRESH}"] .pj').textContent.trim()`), rail: await cdp.eval(railBadge(`live:${FRESH_PANE}`)) });
+    facts.fresh = { launched: await fresh() };
+    await cdp.eval(`window.harbor.e2e.emitLaunched(${JSON.stringify({ pair: { paneId: FRESH_PANE, sessionId: FRESH, workspaceId: 'fixture-workspace', cwd: 'C:\\work\\demo', provider: 'codex' } })})`);
+    await sleep(500);
+    facts.fresh.paired = await fresh();
+    await cdp.shotOf('09-header-fresh-paired', `.win2[data-session-id="${FRESH}"] .wh`);
+    await cdp.eval('location.reload()');
+    await waitFor(cdp, `Boolean(document.querySelector('.win2[data-session-id="${FRESH}"]')) && Boolean(document.querySelector('.sr[data-session-id="live:${FRESH_PANE}"]'))`);
+    await sleep(500);
+    facts.fresh.reloaded = await fresh();
+    await cdp.shot('10-stage-fresh-reloaded');
+
     // The phone: the same header facts from the same parser.
     const mobileUrl = log.match(/MOBILE_URL=(http:\/\/127\.0\.0\.1:\d+)/)[1];
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -291,7 +318,7 @@ async function drive() {
       assert.match(cw.meter || '', /^[23]m \d\ds · ↓ 4\.4k$/, `codex live meter (elapsed from the prompt, output tokens from the rollout): ${cw.meter}`);
       assert.match(kw.meter || '', /^3h \d\dm · ↓ 4\.4k$/, `claude live meter is unchanged: ${kw.meter}`);
       assert.equal(ci.meter, null, 'an idle window has no live meter');
-      assert.equal(ci.state, 'ready');
+      assert.equal(ci.state, 'Ready');
       assert.equal(ci.run, null, 'a ready window has a dot and no word');
       assert.equal(facts.railBadge.codexIdle, 'O', 'the rail names the codex plan, not the default claude plan');
       assert.equal(facts.railBadge.claudeIdle, 'P');
@@ -301,6 +328,12 @@ async function drive() {
       assert.match(facts.barClaudeIdle.text, /P$/);
       assert.equal(new Set([facts.barCodexWorking, facts.barCodexIdle, facts.barClaudeIdle].map((b) => b.goesTo)).size, 3, 'each selection is named in the box');
       for (const [name, f] of Object.entries({ cw, ci, kw })) assert.equal(f.metaOverflow, false, `${name} header meta does not overflow`);
+      for (const [when, f] of Object.entries(facts.fresh)) {
+        assert.equal(f.plan, 'O', `a new codex window wears its own plan, ${when}: ${JSON.stringify(f)}`);
+        assert.equal(f.rail, 'O', `and so does its rail row, ${when}`);
+        assert.equal(f.project, 'Demo', `and it names its project, ${when}`);
+        if (when !== 'reloaded') assert.equal(f.effort, 'max', `the launch's effort is kept, ${when}`);
+      }
       assert.match(facts.phone.ctx || '', /39/, `phone context: ${JSON.stringify(facts.phone)}`);
       assert.equal(facts.phone.cache, null, 'no cache chip on the phone for codex either');
     }
