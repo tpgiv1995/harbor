@@ -7,6 +7,9 @@ const {
   activeSlashToken,
   slashMatchesFor,
   slashChrome,
+  commandText,
+  commandNames,
+  readyCommand,
   classifySlashTokens,
 } = slashTokens;
 
@@ -16,20 +19,20 @@ const SOURCE_LABEL = {
   project: 'Project',
   plugin: 'Plugin',
   skill: 'Skill',
+  shared: 'Shared',
 };
 
 export function useSlashState(text, commands) {
   const knownNames = useMemo(
-    () => new Set((commands || []).map((command) => command.name)),
+    () => commandNames(commands),
     [commands],
   );
   const tokens = useMemo(() => parseSlashTokens(text), [text]);
   const active = useMemo(() => activeSlashToken(text, tokens), [text, tokens]);
-  const classified = useMemo(() => classifySlashTokens(tokens, knownNames), [tokens, knownNames]);
-  const chrome = useMemo(() => slashChrome(tokens, knownNames), [tokens, knownNames]);
+  const classified = useMemo(() => classifySlashTokens(tokens, knownNames, text), [tokens, knownNames, text]);
+  const chrome = useMemo(() => slashChrome(tokens, knownNames, text), [tokens, knownNames, text]);
   const matches = useMemo(() => slashMatchesFor(active, commands), [active, commands]);
-  const exact = Boolean(active) && knownNames.has(active.token);
-  const open = Boolean(active && matches.length > 0 && !(exact && matches.length === 1));
+  const open = Boolean(active && matches.length > 0 && !readyCommand(active, matches, text));
   return { active, classified, chrome, matches, open, knownNames };
 }
 
@@ -79,7 +82,7 @@ export function SlashPalette({
           onMouseEnter={() => onHighlight(index)}
           onClick={() => onPick(command)}
         >
-          <span className="slash-palette-name">{command.name}</span>
+          <span className="slash-palette-name">{commandText(command)}</span>
           <span className="slash-palette-src">{SOURCE_LABEL[command.source] || command.source}</span>
           {command.description ? <span className="slash-palette-desc">{command.description}</span> : null}
         </button>

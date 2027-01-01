@@ -565,6 +565,13 @@ function parseList(lines, start, depth = 1) {
   return { spec: list, next: i };
 }
 
+// A command inserted before one of these on the same line would turn the
+// block into prose. Use the very same markers as the draft reader below.
+function startsBlock(markdown) {
+  const line = String(markdown).split('\n', 1)[0];
+  return FENCE_RE.test(line) || Boolean(listLine(line)) || QUOTE_RE.test(line) || HEADING_RE.test(line);
+}
+
 function markdownToSpec(markdown) {
   const source = String(markdown ?? '');
   if (!source) return [];
@@ -666,6 +673,7 @@ module.exports = {
   TAG_MARKS,
   serializeDoc,
   markdownToSpec,
+  startsBlock,
   MAX_LIST_DEPTH,
   inlineToSpec,
   buildNodes,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.10.0 (2027-01-01)
+
+- **Shared commands.** If you share commands across agents, choose Commands beside the message box on your computer or phone. Pick one to add it to your draft. Claude uses the original slash command. Codex, Gemini, and Cursor see a request such as `Use /brief`. You can edit it before you send.
+
 ## 0.9.0 (2027-01-01)
 
 - Going offline, or back again, no longer means typing the same message into every session. The "+" menu beside the message box has "Losing wifi" and "I'm back": tick the sessions, change the words if you like (your edit is kept), and send. Working sessions start ticked, and "I'm back" ticks the ones that were told. A session with an open question or words already in its box is skipped and named with the reason. No session is woken for it.

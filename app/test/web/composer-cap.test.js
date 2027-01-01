@@ -13,7 +13,7 @@ for (const viewport of [844, 400]) for (const extras of [0, 100]) test(`composer
   const effects = [], refs = []; const listeners = new Map();
   const node = { style: {}, scrollHeight: 280, closest: () => ({ querySelector: () => ({ scrollHeight: extras }) }) };
   const react = { ...React, useState: value => [typeof value === 'function' ? value() : value, () => {}], useRef: value => { const ref = { current: value }; refs.push(ref); return ref; },
-    useEffect: fn => effects.push(fn), useLayoutEffect: fn => effects.push(fn), useCallback: fn => fn };
+    useEffect: fn => effects.push(fn), useLayoutEffect: fn => effects.push(fn), useCallback: fn => fn, useMemo: fn => fn() };
   const globals = ['window', 'localStorage', 'ResizeObserver', 'getComputedStyle']; const prior = globals.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
   globalThis.window = { innerHeight: 844, visualViewport: { height: viewport, addEventListener: (event, fn) => listeners.set(event, fn), removeEventListener() {} }, addEventListener() {}, removeEventListener() {} };
   globalThis.localStorage = { getItem: () => null };
@@ -26,7 +26,7 @@ for (const viewport of [844, 400]) for (const extras of [0, 100]) test(`composer
     const stubs = { useRpc: () => ({}), useSend: () => ({ queue: { count: 0 } }), useAttachments: () => ({ attachments: [] }), useCapabilities: () => ({ capabilities: {} }), useVoiceDraft: () => ({ voiceState: {} }), useSlashState: () => ({ chrome: {} }), useComposerLiveVoice: () => null, useQuestionReply: () => null,
       take: () => null, leave() {}, composerActions: () => ({ stop: false, sendReady: false }), hasDraft: () => false,
       readPlain: () => '', writePlain() {}, setSelectionOffsets() {} };
-    new Function('require', 'module', 'exports', code)(id => id === 'react' ? react : stubs, module, module.exports);
+    new Function('require', 'module', 'exports', code)(id => id === 'react' ? react : id.endsWith('slash-tokens.cjs') ? require('../../src/renderer/stage/slash-tokens.cjs') : stubs, module, module.exports);
     // The box ref is the first one that starts empty (the caret ref after it
     // does too); the others hold the session id.
     module.exports.Composer({ sessionId: 'toy' }); refs.find((ref) => ref.current === null).current = node;

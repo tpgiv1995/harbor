@@ -418,6 +418,29 @@ async function enumeratePlugins(home, settings) {
   return plugins;
 }
 
+// A local command list is an opt-in shared by both clients. Only the names and
+// descriptions travel. A shared prompt is never a CLI capability: first commands,
+// workflows, and older clients must not mistake one for a native slash command.
+async function withSharedCommands(menu, configFile) {
+  if (!configFile || !['claude', 'codex', 'gemini', 'cursor'].includes(menu.provider || 'claude')) return menu;
+  const file = path.join(path.dirname(configFile), 'shared-commands.json');
+  const doc = await readJson(file);
+  if (doc?.version !== 1 || !Array.isArray(doc.commands)) return menu;
+  const claude = !menu.provider || menu.provider === 'claude';
+  const own = new Set(menu.commands.filter(c => c.source === 'user').map(c => c.name));
+  const seen = new Set();
+  const sharedCommands = [];
+  for (const row of doc.commands) {
+    if (typeof row?.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(row.name)) continue;
+    const name = '/' + row.name;
+    if (seen.has(name.toLowerCase()) || (claude && !own.has(name))) continue;
+    seen.add(name.toLowerCase());
+    sharedCommands.push({ name, source: claude ? 'user' : 'shared',
+      description: typeof row.description === 'string' ? row.description : '' });
+  }
+  return sharedCommands.length ? { ...menu, sharedCommands } : menu;
+}
+
 function createCapabilitiesProvider(deps = {}) {
   const accounts = deps.accounts;
   if (!accounts || typeof accounts.resolveSession !== 'function') {
@@ -590,7 +613,7 @@ function createCapabilitiesProvider(deps = {}) {
     return result;
   };
 
-  return { get };
+  return { get: async (sessionId, hints) => withSharedCommands(await get(sessionId, hints), deps.configFile) };
 }
 
 module.exports = {

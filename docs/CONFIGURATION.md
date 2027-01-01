@@ -135,6 +135,34 @@ something.
 | `notesFile` | `<userData>/notes.json` | Notes, shared with `bin/harbor-notes`. |
 | `boardsDir` | `<userData>/boards` | Whiteboards, shared with `bin/harbor-board`. |
 
+## Shared commands
+
+To offer the same commands in several agents, put a file named
+`shared-commands.json` beside `config.json`. For example, if your Claude
+home has a command named `brief.md`, the list can contain this entry.
+
+```json
+{
+  "version": 1,
+  "commands": [
+    { "name": "brief", "description": "Read the project notes" }
+  ]
+}
+```
+
+Give your other agents a standing instruction to look up the name in this
+list when you explicitly ask them to use a command, read the corresponding
+Markdown file in your Claude commands folder, and follow it with the rest of
+the message as its arguments. The agents need read access to that folder.
+Keep commands that require a particular CLI out of the list.
+
+Open a session and choose **Commands** by the message box. The picker puts
+`/brief` at the start of the draft for Claude and `Use /brief` for Codex,
+Gemini, or Cursor. Review the text and press Send. You can also type the
+start of the name with a slash and choose the suggestion. Native commands
+keep their places in autocomplete. On Claude the picker shows only commands
+found in that session's own home. Without a list, the picker stays hidden.
+
 ## `workflows`: quick commands
 
 Ships **empty**, and that is deliberate: a workflow is a slash command that

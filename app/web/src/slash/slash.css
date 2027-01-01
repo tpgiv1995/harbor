@@ -54,7 +54,7 @@
 
 .slash-palette-row {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
   width: 100%;
   min-height: 44px;
@@ -67,10 +67,11 @@
 }
 
 .slash-palette-row.active {
-  background: #ffffff1f;
+  background: rgb(var(--ac-rgb) / 18%);
 }
 
 .slash-palette-name {
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 

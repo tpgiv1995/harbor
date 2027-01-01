@@ -414,7 +414,7 @@ async function composeServer(options = {}) {
     history: { sessionMeta: (id) => sidebar.getSessionMeta(id) },
     profiles: config.profiles,
   });
-  const capabilities = options.capabilities || createCapabilitiesProvider({ accounts: accountsProvider, contextDir });
+  const capabilities = options.capabilities || createCapabilitiesProvider({ accounts: accountsProvider, contextDir, configFile });
   const workflowRuns = options.workflowRuns || createWorkflowRuns({
     getSessionMeta: (id) => sidebar.getSessionMeta(id),
     findTranscript: findProviderTranscript,

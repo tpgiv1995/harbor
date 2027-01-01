@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useRpc } from '../rpc/rpc-context.jsx';
 import { useSend } from './use-send.js';
@@ -8,6 +8,8 @@ import { useCapabilities } from '../capability/use-capabilities.js';
 import { FormatToolbar } from './FormatToolbar.jsx';
 import { useVoiceDraft } from '../voice/use-voice-draft.js';
 import { LiveVoiceBar } from '../voice/LiveVoiceBar.jsx';
+import { SharedCommands } from '../../../src/renderer/stage/SharedCommands.jsx';
+import { commandRows, chooseCommand, commandText } from '../../../src/renderer/stage/slash-tokens.cjs';
 import { SlashPalette, useSlashState } from '../slash/SlashPalette.jsx';
 import { useComposerLiveVoice } from './use-composer-live-voice.js';
 import { composerActions, hasDraft } from './composer-actions.cjs';
@@ -35,13 +37,6 @@ function writeDraft(id, text) {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
   } catch { /* storage full or blocked: the draft lives only in memory */ }
-}
-
-function insertSlashCommand(text, active, command) {
-  if (!active || !command?.name) return text;
-  const before = text.slice(0, active.start);
-  const after = text.slice(active.start + active.token.length);
-  return `${before}${command.name}${after}`;
 }
 
 export function Composer({
@@ -110,7 +105,8 @@ export function Composer({
   });
   const sending = sendingHere || following; // its words stand in the box until the answer comes: a second Send would take them along
 
-  const commands = capabilities?.commands || [];
+  const currentCaps = capabilities?.sessionId && capabilities.sessionId !== sessionId ? null : capabilities;
+  const commands = useMemo(() => commandRows(currentCaps), [currentCaps]);
   const slash = useSlashState(text, commands);
   const slashOpen = slash.open && !slashDismissed;
 
@@ -238,16 +234,23 @@ export function Composer({
     if (document.activeElement === boxRef.current) event.preventDefault();
   };
 
-  const pickSlash = (command) => {
-    if (slash.active && command?.name) {
-      const at = slash.active.start + command.name.length;
-      pendingCaret.current = { start: at };
-    }
-    setText((prev) => insertSlashCommand(prev, slash.active, command));
-    setSlashDismissed(false);
+  const lastPick = useRef('');
+  const applyCommand = next => {
+    pendingCaret.current = { start: Infinity };
+    setText(next);
+    setSlashDismissed(true);
     setSlashHighlight(0);
     boxRef.current?.focus();
   };
+
+  const pickSlash = command => {
+    const next = chooseCommand(text, slash.active, command, false);
+    const prefix = commandText(command);
+    if (next === prefix || next.startsWith(prefix + ' ')) lastPick.current = prefix;
+    applyCommand(next);
+  };
+  const first = slash.classified?.[0];
+  const needsUse = first?.kind === 'bad' && slash.knownNames.shared.has(first.token);
 
   const toggleFormat = () => {
     setFormatOpen((open) => {
@@ -294,6 +297,9 @@ export function Composer({
       {offline && (text.trim() || attachments.length) ? (
         <p className="composer-status waiting" role="status">Waiting for the connection. Your message stays here; send it once Harbor is back.</p>
       ) : null}
+      {needsUse && !slashOpen && !questionReply && <p className="composer-status" role="status">
+        Start with <strong>Use {first.token}</strong> to run this shared command.
+      </p>}
       {attachmentError ? <p className="composer-status error" role="alert">{attachmentError}</p> : null}
       {capsError && !offline ? <p className="composer-status error" role="alert">{capsError}</p> : null}
       {voiceState.message ? (
@@ -435,6 +441,8 @@ export function Composer({
               <path d="M10 4.4v11.2M4.4 10h11.2" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
             </svg>
           </button>
+          {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone commands={currentCaps?.sharedCommands} text={text} keepFocus={keepFocus}
+            onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={applyCommand} />}
           <div className="composer-actions">
             {actions.stop ? (
               <button

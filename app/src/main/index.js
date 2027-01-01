@@ -3535,7 +3535,7 @@ app.whenReady().then(async () => {
     profiles: harborConfig.profiles,
     launchedHome: (id) => sidebarBridge?.getLaunchedHome?.(id) ?? null,
   });
-  capabilitiesProvider = createCapabilitiesProvider({ accounts: accountsProvider });
+  capabilitiesProvider = createCapabilitiesProvider({ accounts: accountsProvider, configFile: resolveConfigFile({ app }) });
   connectionsProvider = createMcpConnections({
     // The session's config home (the same resolution the capability menu
     // uses, with the window's plan as the fallback a brand-new session needs)

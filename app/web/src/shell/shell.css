@@ -135,7 +135,7 @@
 }
 
 /* The maker's logo before the model, the plan's letter in the plan's own color, as in a desktop window's header. */
-.hdr-model-chip .newsession-provider-mark { width: 15px; height: 15px; flex-basis: 15px; }
+.hdr-model-chip .newsession-provider-mark { width: 15px; height: 15px; flex-basis: 15px; transform: translateY(-0.5px); }
 .hdr-model-chip.tier-low { color: var(--sub); }
 .hdr-plan-chip .hdr-chip-face { padding: 0 3px; }
 .hdr-plan-chip .plan-letter { width: 22px; height: 22px; font-size: 12px; }

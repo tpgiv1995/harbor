@@ -1,5 +1,7 @@
 'use strict';
 
+const { startsBlock } = require('./compose-doc.cjs');
+
 // Slash-command recognition over the WHOLE draft, not just position 0.
 //
 // 2026-07-25: in longer messages a slash command was not recognized or shown
@@ -72,10 +74,10 @@ function slashMatchesFor(active, commands) {
 // The composer turns these offsets into DOM Ranges for the CSS Custom
 // Highlight API. This is the ONLY place the rule lives, so the colour in the
 // composer and any other consumer can never drift apart.
-function classifySlashTokens(tokens, knownNames) {
-  const known = knownNames instanceof Set ? knownNames : new Set(knownNames || []);
+function classifySlashTokens(tokens, knownNames, text = '') {
+  const known = knownNames?.native || (knownNames instanceof Set ? knownNames : new Set(knownNames || []));
   return (tokens || []).map(({ start, token }) => {
-    const isKnown = known.has(token);
+    const isKnown = known.has(token) || (knownNames?.shared?.has(token) && useBefore(text.slice(0, start)));
     return { start, token, kind: isKnown ? 'ok' : (start === 0 && token[0] === '/' ? 'bad' : 'plain') };
   });
 }
@@ -83,16 +85,75 @@ function classifySlashTokens(tokens, knownNames) {
 // What the composer chrome (stack shadow, hint badge) should say. The leading
 // token keeps its valid/invalid verdict; without one, any known token later in
 // the draft reads as valid; otherwise no slash chrome at all.
-function slashChrome(tokens, knownNames) {
-  const known = knownNames instanceof Set ? knownNames : new Set(knownNames || []);
+function slashChrome(tokens, knownNames, text = '') {
   if (!tokens.length) return { active: false, valid: null };
-  const leading = tokens[0].start === 0 && tokens[0].token[0] === '/' ? tokens[0] : null;
-  if (leading) return { active: true, valid: known.has(leading.token) };
-  const anyKnown = tokens.some(({ token }) => known.has(token));
+  const classified = classifySlashTokens(tokens, knownNames, text);
+  const leading = classified[0].start === 0 && classified[0].token[0] === '/' ? classified[0] : null;
+  if (leading) return { active: true, valid: leading.kind === 'ok' };
+  const anyKnown = classified.some(({ kind }) => kind === 'ok');
   return anyKnown ? { active: true, valid: true } : { active: false, valid: null };
 }
 
+// Both clients use these rows in the composer. A native skill or command
+// wins a name collision. The Shared commands picker still offers the prompt.
+function commandRows(caps) {
+  const own = caps?.commands || [];
+  if (!caps?.sharedCommands?.length) return own;
+  const taken = new Set(own.map(c => c.name.toLowerCase()));
+  return own.concat(caps.sharedCommands.filter(c => !taken.has(c.name.toLowerCase())));
+}
+
+function commandNames(commands) {
+  const native = new Set(), shared = new Set();
+  for (const c of commands || []) (c.source === 'shared' ? shared : native).add(c.name);
+  return { native, shared };
+}
+
+const useBefore = before => /(?:^|\s)use\s+$/i.test(before);
+function commandText(command, before = '') {
+  return command.source === 'shared' && !useBefore(before) ? 'Use ' + command.name : command.name;
+}
+
+function readyCommand(active, matches, text) {
+  if (!active) return false;
+  // Adding shared prompts must not change which native commands send on Enter.
+  if (matches.length === 1) return commandText(matches[0], text.slice(0, active.start)) === active.token;
+  const native = matches.filter(c => c.source !== 'shared');
+  return native.length === 1 && native[0].name === active.token;
+}
+
+// Never rewrite a send. A click, Tab, or Enter on a suggestion makes the
+// literal text visible first. A choice from the picker takes the existing
+// draft as its arguments without discarding any of it.
+function chooseCommand(text, active, command, space = true) {
+  if (!command?.name) return text;
+  if (!active) return commandText(command) + (startsBlock(text) ? ' \n' : ' ') + text;
+  if (text.slice(active.start) !== active.token) return text;
+  const before = text.slice(0, active.start);
+  return before + commandText(command, before) + (space || command.source === 'shared' ? ' ' : '');
+}
+
+// A second pick can correct the first. Strip only a prefix this picker put
+// here, or finish this same name when it was typed out by hand.
+function pickForDraft(text, command, previous = '') {
+  const prefix = commandText(command);
+  if (previous && (text === previous || text.startsWith(previous + ' '))) {
+    return { prefix, text: prefix + text.slice(previous.length) };
+  }
+  for (const match of [prefix, command.name]) {
+    if (text === match) return { prefix, text: prefix + ' ' };
+    if (text.startsWith(match) && /\s/.test(text[match.length])) return { prefix, text: prefix + text.slice(match.length) };
+  }
+  const active = activeSlashToken(text, parseSlashTokens(text));
+  if (active && command.name.startsWith(active.token)) {
+    const next = chooseCommand(text, active, command);
+    return { prefix: next.startsWith(prefix + ' ') ? prefix : '', text: next };
+  }
+  return { prefix, text: chooseCommand(text, null, command) };
+}
+
 module.exports = {
+  commandRows, commandNames, commandText, readyCommand, chooseCommand, pickForDraft,
   parseSlashTokens,
   activeSlashToken,
   slashMatchesFor,

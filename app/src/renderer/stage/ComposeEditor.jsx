@@ -684,7 +684,7 @@ function paintSlashHighlights(root, knownNames) {
   const bad = [];
   // The ok/bad/plain rule lives in slash-tokens.cjs and nowhere else, so the
   // colour here can never drift from the valid/unknown badge beside it.
-  for (const { start, token, kind } of classifySlashTokens(parseSlashTokens(text), knownNames)) {
+  for (const { start, token, kind } of classifySlashTokens(parseSlashTokens(text), knownNames, text)) {
     if (kind === 'plain') continue;
     const range = rangeFor(spans, start, start + token.length);
     if (!range) continue;
@@ -1249,7 +1249,8 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
       // 2026-08-22: Enter submits outside lists, but inside a list
       // native Chromium Enter continues or exits the list instead of sending.
       event.preventDefault();
-      onSubmit?.();
+      // A held Enter that just chose a command must not also send it.
+      if (!event.repeat && !event.nativeEvent?.isComposing) onSubmit?.();
       return;
     }
     if (verdict === 'new-list-item' || verdict === 'exit-list') {

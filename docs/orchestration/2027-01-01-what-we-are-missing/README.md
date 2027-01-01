@@ -23,7 +23,7 @@ read in 22 of them. 161 quoted claims passed the quote check. Evidence is in `pr
 | Many sessions, phone, approvals, handoff, "send later" | All four | Harbor | Have it |
 | Signed-in browser that works unseen | ChatGPT, Claude, Antigravity | The shared Chrome, off screen (239 sessions in 14 days) | Have it, stronger |
 | Windows programs, unseen | Claude's desktop app only | `appdesk` | Built today |
-| Whole screen, live, by voice | Skydive | The takeover pass, slower, screenshot by screenshot | Use Skydive by hand |
+| Whole screen, live, by voice | Skydive | The takeover pass, slower, screenshot by screenshot | Skydive by hand now; [Opensky](https://github.com/saadkamal/opensky) (MIT) has a command line Harbor can call |
 | A desktop behind a remote viewer | Skydive, by reports | `gold-desk` on the second computer | Have it |
 | Making pictures | Codex, Antigravity, Grok | `gpt-image`, `nanobanana`, `image-gen` | Have it |
 | Making video | Grok | `hyperframes`, `cinetic-studio`, `launch-film`, `tool-demo-video`; a pay-per-use key for generated footage | Have it |
@@ -32,7 +32,7 @@ read in 22 of them. 161 quoted claims passed the quote check. Evidence is in `pr
 | Memory across sessions | All four | Memory folders, the vault, the journals | Have it |
 | Starting work on a clock or an event | All four, in their clouds | Scheduled tasks here | Have it |
 | A phone call from the agent | None of the four; an open project does it | Texts both ways, no calls | Lack it |
-| Pointing at an element on a page and commenting | Cursor, ChatGPT | Notes on pictures and on changed lines only | Lack it |
+| Pointing at an element on a page and commenting | Cursor, ChatGPT | The side panel, Ctrl+Shift+P, since December 26 | Have it on the desktop, not on the phone; hard to find |
 | Messages and status straight from the session | Claude mods, Codex app-server | Harbor types into the terminal and reads the screen | Lack it |
 
 ## Worth building in Harbor, in this order
@@ -42,10 +42,10 @@ read in 22 of them. 161 quoted claims passed the quote check. Evidence is in `pr
    of the "could not confirm" and "box already holds text" faults. Still to check: a message during a running turn, all our hooks together, resume, and a popup probe.
    Then the same for Codex through `codex app-server`, which its maker still calls experimental on one of its connections.
 2. **Phone calls.** An agent rings, asks its question, hears the answer, and goes on. We have texts both ways and no calls. [yap-fc](https://github.com/Aayush-683/yap-fc) (MIT, Windows,
-   made December 5, 22 stars) does it with speech on this computer and a free phone account in the Linphone app. One session at a time has the line. Only its own description
-   was read, not its code. Ours could ring through the phone lines we already have, in our own voice. First step: a one-day trial of theirs, after reading its code.
-3. **Point and comment in the side panel.** Click the element that is wrong and type; the agent gets the element, its place in the page, and a picture. 671 of the
-   13,129 requests carried a picture. [element-picker](https://github.com/exepert-ai/element-picker) (MIT) has the picking part in one file. It is 11 days old, so borrow, do not install.
+   made December 5, 22 stars) does it with speech on this computer and a free phone account in the Linphone app. One session at a time has the line. Read in its code later the same
+   day: it reports an id and a call count to its author's server, so it is not installed. Ours could ring through the phone lines we already have, in our own voice. Its way of taking turns in a call is worth borrowing.
+3. **Pointing at a page, made easy to find.** It exists on the desktop (Ctrl+Shift+P in the side panel), and the first version of this page wrongly called it missing. No message in
+   60 days used it, the help screen and Ctrl+K do not name it, and the phone lacks it. 671 of the 13,129 requests carried a picture instead.
 4. **Search what was said, in Ctrl+K.** Today it finds titles, projects, and first messages. 86 requests were about finding or continuing another session.
 
 ## Looked at and left

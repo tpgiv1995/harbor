@@ -3390,8 +3390,8 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .slash-ac-row {
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 8px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
   align-items: baseline;
   width: 100%;
   padding: 9px 12px;
@@ -3405,16 +3405,16 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 
 .slash-ac-row:last-child { border-bottom: 0; }
 .slash-ac-row:hover,
-.slash-ac-row.active { background: var(--surface-2); }
+.slash-ac-row.active { background: rgb(var(--ac-rgb) / 18%); }
 
-.slash-ac-name { font: 600 12px var(--font-mono); color: var(--text-soft); }
+.slash-ac-name { font: 600 13px var(--font-ui); color: var(--tx); overflow-wrap: anywhere; }
 .slash-ac-src {
-  font: 500 11px var(--font-ui);
-  color: var(--fnt);
+  font: 500 12px var(--font-ui);
+  color: var(--sub);
 }
 .slash-ac-desc {
   grid-column: 1 / -1;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--sub);
   line-height: 1.35;
 }

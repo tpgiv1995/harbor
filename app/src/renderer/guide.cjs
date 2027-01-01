@@ -68,6 +68,7 @@ const topics = [
     'Ask keeps answers separate. Put a reply into your draft only when you want it there.',
   ]],
   ['Messages and sharing', [
+    'If your agents share commands, choose Commands beside the message box. Pick one to put it at the start of your draft. Review the message and press Send.',
     'Use + to attach files or choose Send later. Choose a time or one minute after a plan reset. Harbor asks if it was closed, asleep or over ten minutes late.',
     'Before you go offline, + and Losing wifi tell the sessions you tick to reach a safe stop. I’m back asks them to check what died and carry on. No session is woken for either.',
     'A waiting message stands at the end of its own conversation. Click the queued count in that window’s header to edit, move or remove it, send it now or take it back with its pictures.',

@@ -12,6 +12,7 @@ import first from './first-command.cjs';
 import { useRecall } from './use-recall.js';
 import reference from './session-reference.cjs';
 import { SessionLine } from './WindowSwitch.jsx';
+import { SharedCommands } from './SharedCommands.jsx';
 import slashTokens from './slash-tokens.cjs';
 import handoffChainLib from './handoff-chain.cjs';
 import { ComposeEditor } from './ComposeEditor.jsx';
@@ -28,7 +29,7 @@ const {
   attachmentPreviewPlan,
 } = attachmentLifecycle;
 const {
-  parseSlashTokens, activeSlashToken, slashMatchesFor, slashChrome,
+  parseSlashTokens, activeSlashToken, slashMatchesFor, slashChrome, commandRows, commandNames, commandText, chooseCommand, readyCommand, pickForDraft,
 } = slashTokens;
 const { describeChain } = handoffChainLib;
 
@@ -48,6 +49,7 @@ const SOURCE_LABEL = {
   project: 'project',
   plugin: 'plugin',
   skill: 'skill',
+  shared: 'Shared',
 };
 
 // Permission-mode display copy lives in shared/perm-mode.cjs so this bar and
@@ -231,6 +233,8 @@ export function CommandBar({
   // Retargeting the bar clears menu remnants; each session keeps its own draft.
   useEffect(() => {
     setPlusMenuOpen(false);
+    setCaps(null);
+    setCapsError(null);
     setSlashDismissed(false);
     setPlusExpanded({ slash: false, connectors: false, plugins: false });
     setConnectionsOpen(false);
@@ -711,7 +715,7 @@ export function CommandBar({
   const chainText = describeChain(handoffChain);
   const chainActive = handoffChain?.status === 'active';
   const handoffDisabledReason = !session ? 'No session selected'
-    : (session.provider || 'claude') !== 'claude' ? 'Handoff is a Claude command'
+    : (session.provider || 'claude') !== 'claude' ? 'Automatic compaction is available in Claude sessions'
       : !canType ? disabledReason
         : externalLive ? 'This session is running outside Harbor; send it a message to adopt it first'
           : chainActive ? 'A handoff chain is already running in this session'
@@ -748,7 +752,8 @@ export function CommandBar({
   // always done this; the bar had not).
   const curEffort = header?.effort || session?.effort || null;
 
-  const allCommands = caps?.commands || [];
+  const currentCaps = caps?.sessionId && caps.sessionId !== session?.id ? null : caps;
+  const allCommands = useMemo(() => commandRows(currentCaps), [currentCaps]);
   const plusQ = plusCmdSearch.trim().toLowerCase();
   const plusFilteredCommands = plusQ
     ? allCommands.filter((c) => c.name.toLowerCase().includes(plusQ)
@@ -759,26 +764,25 @@ export function CommandBar({
   // token keeps command-intent semantics, a known command later in the text
   // (the /quality-at-the-end pattern) recolors too, and only the token still
   // being typed at the end of the draft drives the popup.
-  const knownCommandNames = useMemo(() => new Set(allCommands.map((c) => c.name)), [allCommands]);
+  const knownCommandNames = useMemo(() => commandNames(allCommands), [allCommands]);
   const draftSlashTokens = useMemo(() => parseSlashTokens(text), [text]);
   const activeSlash = useMemo(
     () => activeSlashToken(text, draftSlashTokens),
     [text, draftSlashTokens],
   );
   const chrome = useMemo(
-    () => slashChrome(draftSlashTokens, knownCommandNames),
-    [draftSlashTokens, knownCommandNames],
+    () => slashChrome(draftSlashTokens, knownCommandNames, text),
+    [draftSlashTokens, knownCommandNames, text],
   );
   const slashMatches = useMemo(
     () => slashMatchesFor(activeSlash, allCommands),
     [activeSlash, allCommands],
   );
-  const slashExact = Boolean(activeSlash) && knownCommandNames.has(activeSlash.token);
   // The command is "set" once it is fully recognized with no sibling left to
   // disambiguate; the popup closes (terminal / Claude Code behavior), leaving
   // the recolored, committed command in the input. Typing past the name (a
   // space) ends the active token, which closes the popup the same way.
-  const slashSet = slashExact && slashMatches.length === 1;
+  const slashSet = readyCommand(activeSlash, slashMatches, text);
   const slashOpen = Boolean(activeSlash && canType && !slashDismissed && slashMatches.length > 0 && !slashSet);
   const recall = useRecall(session?.id, text, attachments,
     Boolean(!canType || questionReply || header?.blocked || plusMenuOpen || preview || slashOpen || mentionOpen || connectionsOpen), onDraftChange);
@@ -802,7 +806,7 @@ export function CommandBar({
       setSlashPos(null);
       return;
     }
-    const rect = element.getBoundingClientRect();
+    const rect = (slashOpen && element.closest('.field') || element).getBoundingClientRect();
     setSlashPos({
       left: Math.min(rect.left, window.innerWidth - 288),
       bottom: window.innerHeight - (element.closest('.field')?.querySelector('.compose-attachments')?.getBoundingClientRect().top || rect.top) + 6,
@@ -811,17 +815,20 @@ export function CommandBar({
   }, [slashOpen, mentionOpen, text]);
   useEffect(() => { chosenRow.current?.scrollIntoView({ block: 'nearest' }); }, [choice, slashPos]);
 
-  const completeSlash = (commandName) => {
-    if (!activeSlash) return;
-    const before = text.slice(0, activeSlash.start);
-    const rest = text.slice(activeSlash.start + activeSlash.token.length);
-    const spacer = rest.startsWith(' ') ? '' : ' ';
-    setText(`${before}${commandName}${spacer}${rest.trimStart()}`);
+  const lastPick = useRef('');
+  const applyCommand = (next) => {
+    setText(next);
     setSlashDismissed(true);
     setSlashHighlight(0);
     inputRef.current?.focus();
   };
 
+  const completeSlash = command => {
+    const next = chooseCommand(text, activeSlash, command);
+    const prefix = commandText(command);
+    if (next.startsWith(prefix + ' ')) lastPick.current = prefix;
+    applyCommand(next);
+  };
   return (
     <div className="ubar">
       {questionReply ? <div className="question-reply-banner" role="status">
@@ -960,6 +967,7 @@ export function CommandBar({
                     }
                     if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey) {
                       e.preventDefault();
+                      if (e.repeat || e.nativeEvent?.isComposing) return;
                       const pick = slashMatches[slashHighlight] || slashMatches[0];
                       // Enter on /mcp runs it, and /mcp is Harbor's panel; Tab
                       // still only completes the token.
@@ -969,7 +977,7 @@ export function CommandBar({
                         setConnectionsOpen(true);
                         return;
                       }
-                      if (pick) completeSlash(pick.name);
+                      if (pick) completeSlash(pick);
                     }
                   }}
                 />
@@ -1089,6 +1097,8 @@ export function CommandBar({
               </button>
             ) : null}
             </div>
+              {canType && !questionReply && <SharedCommands key={session?.id} lastPick={lastPick} commands={currentCaps?.sharedCommands} text={text}
+                onOpen={() => setSlashDismissed(true)} onPick={applyCommand} />}
               {session ? (
                 <button
                   type="button"
@@ -1161,9 +1171,9 @@ export function CommandBar({
               className={`slash-ac-row${index === slashHighlight ? ' active' : ''}`}
               title={command.description || command.name}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => completeSlash(command.name)}
+              onClick={() => completeSlash(command)}
             >
-              <span className="slash-ac-name">{command.name}</span>
+              <span className="slash-ac-name">{commandText(command)}</span>
               <span className="slash-ac-src">{SOURCE_LABEL[command.source] || command.source}</span>
               {command.description ? <span className="slash-ac-desc">{command.description}</span> : null}
             </button>
@@ -1319,9 +1329,19 @@ export function CommandBar({
                             role="menuitem"
                             className="cap-cmd"
                             title={c.description || c.name}
-                            onClick={() => insertDraft(`${c.name} `)}
+                            onClick={() => {
+                              if (c.source === 'shared') {
+                                const next = pickForDraft(text, c, lastPick.current);
+                                lastPick.current = next.prefix;
+                                applyCommand(next.text);
+                                setPlusMenuOpen(false);
+                              } else {
+                                if (!text) lastPick.current = c.name;
+                                insertDraft(`${c.name} `);
+                              }
+                            }}
                           >
-                            <span className="cap-cmd-name">{c.name}</span>
+                            <span className="cap-cmd-name">{commandText(c)}</span>
                             <span className="cap-cmd-src">{SOURCE_LABEL[c.source] || c.source}</span>
                             {c.description ? <span className="cap-cmd-desc">{c.description}</span> : null}
                           </button>
