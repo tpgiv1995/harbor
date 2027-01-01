@@ -40,3 +40,8 @@ reference/** -text
 *.otf binary
 *.node binary
 *.wasm binary
+
+# Records of work on the computer around Harbor, not on Harbor itself. They stay in this repo and are left out of the
+# public copy, which is made with `git archive` (2027-01-01).
+docs/orchestration/2027-01-01-setup-overhaul export-ignore
+docs/orchestration/2027-01-01-support-skill export-ignore
