@@ -91,6 +91,13 @@ function probe(request, doc = document) {
   const words = (node) => (node?.innerText ?? node?.textContent ?? '').trim()
     .split(/[\t\r\n]+/).map((part) => part.trim()).filter(Boolean).join(', ');
   const text = words(el);
+  // A repeated action in a row is clearer with that row's heading
+  // than with the page-wide title. Keep the usual heading otherwise.
+  if (tag === 'button' || tag === 'a') {
+    const group = el.closest?.('section,li,tr,[role=row],[role=listitem]');
+    const title = group?.querySelector('th,h1,h2,h3,h4,h5,h6,[role=heading],strong');
+    if (title && !el.contains(title) && (title.compareDocumentPosition(el) & 4)) heading = words(title) || heading;
+  }
   const firstCell = tag === 'tr' ? words(el.cells?.[0]) : '';
   const named = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => id && root.getElementById(id)?.textContent).filter(Boolean).join(' ');
   const label = el.getAttribute('aria-label') || named || el.labels?.[0]?.textContent || el.getAttribute('alt') ||
@@ -107,4 +114,20 @@ function probe(request, doc = document) {
   return { ...hit, selector: path, label: label.slice(0, 200), firstCell: firstCell.slice(0, 200), text: text.slice(0, 500),
     heading: heading.slice(0, 500), opening: opening.slice(0, 8192), topDocument: el.ownerDocument === doc };
 }
-module.exports = { probe };
+
+// Scroll only the nearest page surface under this gesture. A wheel or a swipe
+// on the picker must never become a click or give the preview focus.
+function scrollAt(x, y, distance) {
+  let el = document.elementFromPoint(x * innerWidth, y * innerHeight);
+  while (el && el !== document.scrollingElement) {
+    const style = getComputedStyle(el);
+    if (el.scrollHeight > el.clientHeight && /^(auto|scroll|overlay)$/.test(style.overflowY)) {
+      const before = el.scrollTop;
+      el.scrollBy({ top: distance, behavior: 'instant' });
+      if (before !== el.scrollTop) return;
+    }
+    el = el.parentElement;
+  }
+  scrollBy({ top: distance, behavior: 'instant' });
+}
+module.exports = { probe, scrollAt };

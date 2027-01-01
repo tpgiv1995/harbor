@@ -12,6 +12,7 @@ import first from './first-command.cjs';
 import { useRecall } from './use-recall.js';
 import reference from './session-reference.cjs';
 import { SessionLine } from './WindowSwitch.jsx';
+import { CommentIcon, useCommentDraft } from '../panel/PointComments.jsx';
 import { SharedCommands } from './SharedCommands.jsx';
 import slashTokens from './slash-tokens.cjs';
 import handoffChainLib from './handoff-chain.cjs';
@@ -146,6 +147,7 @@ export function CommandBar({
   onResume,
   onTakeover,
   onRunWorkflow,
+  onComment,
   onOpenConfig,
   handoffChain,
   onHandoffChain,
@@ -328,6 +330,7 @@ export function CommandBar({
           ? `This ${providerIdentity(session?.provider).label} session's working folder is unknown; its transcript is read-only`
           : null;
   const canType = session && !disabledReason;
+  useCommentDraft(session?.id, text, setText, !canType || questionReply || pending);
   const mentionOpen = canType && candidates.length > 0;
 
   // CLAUDE'S PROMPT SUGGESTION (2026-10-05). After a turn Claude draws a
@@ -1108,6 +1111,11 @@ export function CommandBar({
               </button>
             ) : null}
             </div>
+              {canType && !questionReply && onComment && (
+                <button type="button" className="ubar-comment" title="Comment on a page or picture (Ctrl+Shift+P)" onClick={onComment}>
+                  <CommentIcon size={14} />Comment
+                </button>
+              )}
               {canType && !questionReply && <SharedCommands key={session?.id} lastPick={lastPick} commands={currentCaps?.sharedCommands} text={text}
                 onOpen={() => setSlashDismissed(true)} onPick={applyCommand} />}
               {session ? (

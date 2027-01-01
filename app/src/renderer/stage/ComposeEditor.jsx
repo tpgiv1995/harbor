@@ -990,7 +990,11 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
     if (saved && root.contains(saved.commonAncestorContainer)) {
       selection.removeAllRanges();
       selection.addRange(saved);
-    } else if (!root.contains(selection.anchorNode)) caretToEnd(root);
+    } else if ((chip && text.startsWith('[Point ')) || !root.contains(selection.anchorNode)) {
+      // Focusing an editor rebuilt after Add to message can put the
+      // browser selection at the start, ahead of the existing draft.
+      caretToEnd(root);
+    }
     if (!chip) { exec('insertText', text); emit(); return; }
     const fragment = buildNodes(points.split(text).map(composeDoc.pointSpec), document);
     const last = fragment.lastChild;

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const model = require('../shared/preview.cjs');
 const { ARTIFACT_SCHEME, filePathFromUrlPath } = require('../shared/artifact-url.cjs');
-const { probe } = require('./preview-probe.cjs');
+const { probe, scrollAt } = require('./preview-probe.cjs');
 const scheme = ARTIFACT_SCHEME + ':';
 const key = (p) => process.platform === 'win32' ? p.toLowerCase() : p;
 const world = 1001;
@@ -189,6 +189,12 @@ function createPreview({ session, shell, panel, serve, notify }) {
     const file = panel.page(url)?.file;
     if (!file && !model.address(url)) return { ok: false };
     if (command === 'highlight' && args.target !== (file || url)) return { ok: false };
+    if (command === 'scroll') {
+      const { x, y, distance } = args;
+      if (![x, y, distance].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) return { ok: false };
+      await page.code('(' + scrollAt.toString() + ')(...' + JSON.stringify([x, y, distance]) + ')');
+      return { ok: !page.guest.isDestroyed() && page.guest.getURL() === url && gate.armed(token) };
+    }
     const req = { x: args.x, y: args.y, depth: args.depth, selector: args.selector, pick };
     const hit = await page.code('(' + probe.toString() + ')(' + JSON.stringify(req) + ')');
     if (!hit || page.guest.isDestroyed() || page.guest.getURL() !== url) return { ok: false };
@@ -197,7 +203,7 @@ function createPreview({ session, shell, panel, serve, notify }) {
     if (file && hit.topDocument && hit.opening && (await fs.promises.realpath(file)) === file) {
       line = model.sourceLine(await fs.promises.readFile(file, 'utf8'), hit.opening);
     }
-    return gate.armed(token) ? { ok: true, text: model.reference(file || url, hit, line) } : { ok: false };
+    return gate.armed(token) ? { ok: true, text: model.reference(file || url, hit, line), rect: hit.rect } : { ok: false };
   }
   return { attach, handle };
 }

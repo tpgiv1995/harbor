@@ -100,6 +100,7 @@ const LOCAL_ONLY = new Set([
 ]);
 
 const MUTATING = new Set([
+  'panel:point',
   // Answering or declining a question writes the file bin/harbor-ask-hook
   // turns into the tool's own input: a state change for that session, and
   // deliberately reachable from the phone (a question that waits is exactly
@@ -263,6 +264,7 @@ const SEND_METHODS = new Set([
 ]);
 
 const METHOD_NAMES = [
+  'panel:point',
   'session:message-path', 'session:folder-facts',
   'session:later',
   'session:edit-send', 'session:move-send', 'session:take-back', 'session:side-question',

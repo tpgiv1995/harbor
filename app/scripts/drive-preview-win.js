@@ -1,11 +1,10 @@
 'use strict';
 
-// Manual real-window drive. Only the isolated app and the loopback fixture
-// run here. No live project, pane, config, panel receipts or screen input.
+// Drive the isolated app and its loopback site through a hidden window.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
-const os = require('node:os');
+const { VERIFY, ownedRoot, hiddenMain, captureEnv, stopChild } = require('./lib/capture-runtime.cjs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const store = require('../src/shared/panel-store.cjs');
@@ -50,8 +49,34 @@ async function connect(port) {
   };
   return { evaluate, send, close: () => ws.close() };
 }
+// Exercise the real phone renderer against a site whose first frames
+// are an empty page. The reply must name the button the phone can see.
+async function checkPhone(dir, cwd) {
+  const { createPanel } = require('../src/main/panel.js');
+  const { phonePoints } = require('../src/server/phone-points.cjs');
+  const panel = createPanel({ dir, meta: async () => ({ cwd }), artifacts: { list: async () => ({ artifacts: [] }) } });
+  const api = phonePoints({ panel });
+  const request = data => api.handle({ ...data, sessionId: id }, { clientId: 'test-phone' });
+  try {
+    const list = await request({ command: 'list' });
+    assert.ok(list.ok);
+    const index = list.items.findIndex(row => row.kind === 'url');
+    assert.ok(index >= 0);
+    const frame = await request({ command: 'open', key: list.key, index, width: 390, height: 620 });
+    assert.ok(frame.ok, frame.reason);
+    assert.ok(frame.more && frame.left > 900, 'page appeared before measuring the first frame');
+    const hit = await request({ command: 'pick', key: list.key, frame: frame.frame, x: .5, y: .08 });
+    assert.ok(hit.ok, hit.reason);
+    assert.equal(parse(hit.text)?.selector, '#later');
+    assert.equal(parse(hit.text)?.name, 'Choose date');
+  } finally {
+    api.close();
+  }
+}
+
 async function main() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harbor-preview-'));
+  fs.mkdirSync(VERIFY, { recursive: true });
+  const tmp = ownedRoot(fs.mkdtempSync(path.join(VERIFY, 'harbor-preview-')));
   const userData = path.join(tmp, 'userData');
   const panel = path.join(tmp, 'panel');
   const file = path.join(tmp, 'sample.html');
@@ -59,9 +84,9 @@ async function main() {
   const projectsDir = path.join(tmp, 'projects');
   const configHome = path.join(tmp, 'account');
   // A project folder like anybody's: the rail leaves out sessions of the temp folder.
-  const cwd = 'C:\\work\\sample';
+  const cwd = path.join(tmp, 'demo', 'sample');
   const project = path.join(projectsDir, cwd.replace(/[^A-Za-z0-9]/g, '-'));
-  for (const dir of [userData, project, path.join(configHome, 'projects')]) fs.mkdirSync(dir, { recursive: true });
+  for (const dir of [cwd, userData, project, path.join(configHome, 'projects')]) fs.mkdirSync(dir, { recursive: true });
   const config = {
     setup: { completed: true, completedAt: new Date().toISOString(), appVersion: '0.2.0' },
     profiles: [{ id: 'personal', provider: 'claude', configHome, label: 'Example', letter: 'E', color: '#6ea8fe', email: null, launchBin: 'claude', isDefault: true }],
@@ -86,7 +111,16 @@ async function main() {
     'Notification.requestPermission().then(v => document.body.dataset.permission = v)</script>',
   ].join('\n'));
   fs.writeFileSync(path.join(tmp, 'next.html'), '<h1>Next page</h1>');
-  const site = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY' }); res.end('<h1>Running site</h1>'); });
+  const site = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'x-frame-options': 'DENY' });
+    res.end([
+      '<!doctype html><style>*{margin:0}button{width:100vw;height:100px}h1{height:1500px}</style><div id="root"></div>',
+      '<script>let frames=0; function mount(){',
+      'if(frames++ < 18) requestAnimationFrame(mount);',
+      'else root.innerHTML = \'<button id="later">Choose date</button><h1>Running site</h1>\';',
+      '} requestAnimationFrame(mount)</script>',
+    ].join('\n'));
+  });
   let child, cdp;
   try {
     await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
@@ -101,14 +135,10 @@ async function main() {
         socket.close(() => resolve(next));
       });
     });
-    const env = { ...process.env, HARBOR_E2E: '1', HARBOR_E2E_USER_DATA: userData, HARBOR_CONFIG_FILE: configFile,
-      HARBOR_PANEL_DIR: panel, HARBOR_E2E_PREVIEW: '1', HARBOR_E2E_FAKE_SEND_MS: '50', HARBOR_E2E_FAKE_LAUNCH: '1',
-      HARBOR_NO_DAEMON_START: '1', HARBOR_SESSIOND_DIR: path.join(tmp, 'sessiond'), HARBOR_SESSIOND_SOCKET: path.join(tmp, 'daemon.sock'),
-      HARBOR_CONTEXT_DIR: path.join(tmp, 'context'), HARBOR_NO_TITLER: '1', HARBOR_NO_ICON_GEN: '1',
-      HARBOR_NO_VOICE: '1', HARBOR_NO_USAGE_FETCH: '1', HARBOR_NO_MODEL_DISCOVERY: '1' };
+    const env = { ...captureEnv(tmp), HARBOR_PANEL_DIR: panel, HARBOR_E2E_PREVIEW: '1', HARBOR_E2E_FAKE_SEND_MS: '50' };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.VITE_DEV_SERVER_URL;
-    child = spawn(path.join(app, 'node_modules/electron/dist/electron.exe'), [app, '--remote-debugging-port=' + port, '--no-focus-steal'],
+    child = spawn(path.join(app, 'node_modules/electron/dist/electron.exe'), [hiddenMain, '--remote-debugging-port=' + port, '--no-focus-steal'],
       { env, stdio: 'ignore', windowsHide: true });
     cdp = await connect(port);
     const run = cdp.evaluate;
@@ -134,8 +164,7 @@ async function main() {
     await exists('.pv-errors');
     assert.equal(await run('document.querySelector(".pv-errors").textContent'), '1 error');
     await guest('document.querySelector("#bad").click()');
-    await sleep(300);
-    assert.equal(await guest('location.protocol'), 'harbor-artifact:');
+    assert.equal(await guest('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(location.protocol))))'), 'harbor-artifact:');
     await guest('document.querySelector("a").click()');
     await wait(() => guest('document.querySelector("h1")?.innerText==="Next page"'), 'relative link');
     assert.equal(await guest('localStorage.visits'), undefined);
@@ -145,7 +174,7 @@ async function main() {
     await wait(() => guest('!!document.querySelector("h1")'), 'Forward');
     await click('.pv-bar [title="Back"]');
     await wait(() => guest('!!document.querySelector("#sample")'), 'Back again');
-    await click('[title="Point at it"]');
+    await click('.pv-comment');
     await exists('.pv-glass');
     const p = await guest('(()=>{const b=document.querySelector("#sample").getBoundingClientRect(); return [(b.left+6)/innerWidth,(b.top+6)/innerHeight]})()');
     const r = await run('document.querySelector(".pv-glass").getBoundingClientRect().toJSON()');
@@ -156,6 +185,19 @@ async function main() {
     assert.equal(await run('document.querySelector(".pv-mark span").innerText'), 'button');
     await mouse('mousePressed', { button: 'left', clickCount: 1 });
     await mouse('mouseReleased', { button: 'left', clickCount: 1 });
+    await exists('.spot-input');
+    await wait(() => run('document.activeElement.matches(".spot-input")'), 'comment input');
+    await cdp.send('Input.insertText', { text: 'update' });
+    await exists('.spot-add:not(:disabled)');
+    const beforeReload = Number(await guest('localStorage.visits'));
+    fs.appendFileSync(style, '\nbody { color: teal }');
+    await wait(() => guest('Number(localStorage.visits)>' + beforeReload), 'reload during a comment');
+    assert.equal(await run('document.querySelector(".spot-input")?.innerText'), 'update');
+    await run('document.querySelector(".spot-input").blur()');
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'j', code: 'KeyJ', modifiers: 2, windowsVirtualKeyCode: 74 });
+    assert.equal(await run('document.querySelector(".spot-input")?.innerText'), 'update');
+    await click('.spot-add:not(:disabled)');
+    assert.equal(await run('!!document.querySelector(".pv-glass")'), true, 'reload never exposed the guest to a click');
     await exists('.ubar-input .point-chip');
     const wire = await run('document.querySelector(".point-chip").title');
     const point = parse(wire);
@@ -164,8 +206,8 @@ async function main() {
     assert.equal(point.selector, '#sample');
     assert.equal(point.name, 'Change plan');
     assert.notEqual(await guest('document.title'), '1');
-    assert(await run('document.activeElement.matches(".ubar-input")'));
-    await cdp.send('Input.insertText', { text: ' update' });
+    await click('.pv-comment');
+    await run('document.querySelector(".ubar-input").focus()');
     await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     const sent = await wait(() => run('harbor.e2e.getMetrics().then(x=>x.previewSent)'), 'fake send');
     assert.equal(sent, wire + ' update');
@@ -178,13 +220,13 @@ async function main() {
     await wait(() => guest('document.querySelector("h1")?.innerText==="Running site"'), 'running site');
     await click('[aria-label="Close panel"]');
     assert.equal(await run('document.querySelectorAll("webview").length'), 0);
+    await checkPhone(panel, cwd);
     console.log('PASS preview drive');
   } finally {
     cdp?.close();
-    child?.kill();
+    await stopChild(child);
     site.close();
-    await sleep(600);
-    fs.rmSync(tmp, { force: true, recursive: true, maxRetries: 5 });
+    if (fs.realpathSync.native(tmp) === tmp) await fs.promises.rm(ownedRoot(tmp), { force: true, recursive: true, maxRetries: 5 });
   }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -23,65 +23,10 @@
 // readPlain() maps all of that to the text a person typed; writePlain() writes
 // the inverse, so read(write(t)) === t for every t.
 
+const points = require('../../../src/shared/preview.cjs');
+
+const { serialize, readPlain, displayText } = require('../../../src/shared/editable-text.cjs');
 const TEXT = 3;
-const ELEMENT = 1;
-const BLOCKS = new Set(['DIV', 'P', 'LI', 'PRE', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
-
-// Serialize `root` up to an optional boundary (container, offset), using the
-// browser's own rules for where lines break. Returns the text before the
-// boundary, or all of it when there is none.
-function serialize(root, stop) {
-  let out = '';
-  let pendingBreak = false; // a block just closed: the next content starts a line
-  let done = false;
-  const newline = () => { if (out && !out.endsWith('\n')) out += '\n'; };
-  const emit = (text) => {
-    if (!text) return;
-    if (pendingBreak) { newline(); pendingBreak = false; }
-    out += text;
-  };
-  const walk = (node) => {
-    const kids = node.childNodes || [];
-    for (let i = 0; i < kids.length && !done; i += 1) {
-      if (stop && node === stop.container && i === stop.offset) { done = true; return; }
-      const child = kids[i];
-      if (child.nodeType === TEXT) {
-        const data = String(child.data || '').replace(/ /g, ' ');
-        if (stop && child === stop.container) { emit(data.slice(0, stop.offset)); done = true; return; }
-        emit(data);
-      } else if (child.nodeType === ELEMENT) {
-        const name = String(child.nodeName || '').toUpperCase();
-        if (name === 'BR') {
-          if (pendingBreak) { newline(); pendingBreak = false; }
-          out += '\n';
-        } else if (BLOCKS.has(name)) {
-          pendingBreak = false;
-          newline();
-          walk(child);
-          pendingBreak = true;
-        } else {
-          walk(child);
-        }
-      }
-    }
-    if (stop && node === stop.container && !done) done = true;
-  };
-  walk(root);
-  return out;
-}
-
-// The text in the box.
-function readPlain(root) {
-  const raw = serialize(root, null);
-  return raw.endsWith('\n') ? raw.slice(0, -1) : raw;
-}
-
-// What the box must hold to show `text`: the text plus, when it ends on an
-// empty line, the extra "\n" that gives that line a caret.
-function displayText(text) {
-  const value = String(text || '');
-  return value.endsWith('\n') ? `${value}\n` : value;
-}
 
 // The character offset of a DOM boundary point inside the box, clamped to the
 // text (a caret on the placeholder line is at the end).
@@ -92,7 +37,20 @@ function offsetAt(root, container, offset) {
 }
 
 function writePlain(el, text) {
-  el.textContent = displayText(text);
+  const display = displayText(text);
+  if (!display.includes('[Point ')) { el.textContent = display; return; }
+  const doc = el.ownerDocument;
+  const parts = points.split(display);
+  if (!doc?.createElement || !parts.some(p => p.point)) { el.textContent = display; return; }
+  el.replaceChildren(...parts.map(part => {
+    if (!part.point) return doc.createTextNode(part.text);
+    const chip = doc.createElement('span');
+    chip.className = 'point-chip';
+    chip.contentEditable = 'false';
+    chip.dataset.point = chip.title = part.text;
+    chip.textContent = points.caption(part.point);
+    return chip;
+  }));
 }
 
 // The selection as {start, end} offsets, or null when it is not in the box.
@@ -121,7 +79,20 @@ function setSelectionOffsets(el, start, end = start) {
   const clamp = (n) => Math.max(0, Math.min(Number.isFinite(n) ? n : text.length, text.length));
   const range = doc.createRange();
   const node = el.firstChild;
-  if (node) {
+  if (node && el.querySelector?.('[data-point]')) {
+    const locate = value => {
+      let rest = clamp(value);
+      for (const part of el.childNodes) {
+        if (part.nodeType === TEXT && rest <= part.length) return [part, rest];
+        const length = part.nodeType === TEXT ? part.length : part.dataset.point.length;
+        if (rest < length) return [el, Array.prototype.indexOf.call(el.childNodes, part) + (rest > 0 ? 1 : 0)];
+        rest -= length;
+      }
+      return [el, el.childNodes.length];
+    };
+    range.setStart(...locate(start));
+    range.setEnd(...locate(end));
+  } else if (node) {
     range.setStart(node, clamp(start));
     range.setEnd(node, clamp(end));
   } else {

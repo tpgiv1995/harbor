@@ -358,7 +358,14 @@ async function composeServer(options = {}) {
     if (snapshotFor.has(payload)) return snapshotFor.get(payload) === clientId;
     return clientResources.holds(clientId, 'transcript', payload.sessionId) || isOpening(clientId, payload.sessionId);
   };
+  // Only an authenticated, current phone preview can start the
+  // offscreen reader. The ordinary desktop panel remains local.
+  const commentPanel = require('../main/panel.js').createPanel({
+    artifacts, meta: id => sidebar.getSessionMeta(id), made: transcript.made,
+  });
+  const points = require('./phone-points.cjs').phonePoints({ panel: commentPanel });
   const clientGone = (clientId) => {
+    points.release(clientId);
     for (const pending of opening.get(clientId) || []) pending.gone = true;
     opening.delete(clientId);
     clientResources.releaseAll(clientId);
@@ -486,6 +493,7 @@ async function composeServer(options = {}) {
   const changePlan = createPlanChange({ profiles: config.profiles, sidebar, sessionSend, sessionOwnerProbe,
     launchActions, links, emitLaunched: payload => sessionPush('session:launched', payload) });
   const handlers = {
+    'panel:point': (payload, ctx) => points.handle(payload, ctx),
     // The phone's projection (phone-rail.js): live rows plus the drawer's window,
     // or a capped search across all history. Never the whole history model.
     'sidebar:get-state': (payload) => payload?.scope === 'messages'
@@ -969,6 +977,7 @@ async function composeServer(options = {}) {
     },
     async close() {
       closed = true;
+      points.close();
       rail.close();
       clearTimeout(artifactsWarm);
       askInbox.stop();

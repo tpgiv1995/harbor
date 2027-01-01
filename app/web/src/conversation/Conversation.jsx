@@ -4,6 +4,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSync
 import { createPortal } from 'react-dom';
 import { Markdown } from '../md/index.jsx';
 import { FoundContext } from '../../../src/renderer/stage/FoundContext.jsx';
+import points from '../../../src/shared/preview.cjs';
 import { useFoundMessage, useFoundPlace } from '../../../src/renderer/stage/use-found-message.js';
 import { useConversationScroll } from '../../../src/renderer/stage/use-conversation-scroll.js';
 import messageTimes from '../../../src/renderer/stage/message-time.cjs';
@@ -201,7 +202,11 @@ const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day
         {block.text ? (
           block.command
             ? <span className="conv-user-text">{block.text}</span>
-            : <span className="conv-user-text"><Markdown text={block.text} preserveBreaks /></span>
+            : <span className="conv-user-text">{block.text.includes('[Point ') ?
+              points.split(block.text).map((part, i) => part.point ?
+                <span className="point-chip" key={i} title={part.text}>{points.caption(part.point)}</span> :
+                <Markdown key={i} text={part.text} preserveBreaks />) :
+              <Markdown text={block.text} preserveBreaks />}</span>
         ) : null}
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
       </div>

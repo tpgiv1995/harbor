@@ -16,6 +16,9 @@ import { composerActions, hasDraft } from './composer-actions.cjs';
 import onTheirWay from './on-their-way.cjs';
 import { getSelectionOffsets, readPlain, setSelectionOffsets, writePlain } from './plain-text.cjs';
 import './composer.css';
+import points from '../../../src/shared/preview.cjs';
+import { MobileComments } from './MobileComments.jsx';
+import { useCommentDraft, CommentIcon } from '../../../src/renderer/panel/PointComments.jsx';
 import { replyStore, useQuestionReply } from '../../../src/renderer/stage/use-question-reply.js';
 import { askerOf } from '../../../src/renderer/stage/question-reply.cjs';
 import draftStore from '../../../src/renderer/draft-store.cjs';
@@ -105,6 +108,8 @@ export function Composer({
   });
   const sending = sendingHere || following; // its words stand in the box until the answer comes: a second Send would take them along
 
+  const [commenting, comment] = useState(null);
+  useCommentDraft(sessionId, text, setText, disabled || questionReply || sending);
   const currentCaps = capabilities?.sessionId && capabilities.sessionId !== sessionId ? null : capabilities;
   const commands = useMemo(() => commandRows(currentCaps), [currentCaps]);
   const slash = useSlashState(text, commands);
@@ -122,6 +127,24 @@ export function Composer({
   });
   const liveVoice = useComposerLiveVoice();
   useLayoutEffect(() => { onItsWay.current?.watch.see(text); }, [text]);
+
+  // Copy the actual reference. The few visible words on a chip
+  // alone cannot tell the receiving agent which element to edit.
+  const copyPoints = event => {
+    const box = event.currentTarget;
+    if (!event.clipboardData || !box.querySelector('[data-point]')) return;
+    const range = getSelectionOffsets(box);
+    if (!range || range.start === range.end) return;
+    const value = readPlain(box);
+    const selection = value.slice(range.start, range.end);
+    if (!selection.includes('[Point ')) return;
+    event.clipboardData.setData('text/plain', selection);
+    event.preventDefault();
+    if (event.type === 'cut' && !disabled) {
+      pendingCaret.current = { start: range.start };
+      setText(value.slice(0, range.start) + value.slice(range.end));
+    }
+  };
 
   // The box shows the draft. Typing flows the other way (onInput reads the box),
   // so this writes only when the draft changed somewhere else: a saved draft, a
@@ -281,7 +304,7 @@ export function Composer({
         <div className="composer-queue" aria-live="polite">
           {queue.items.map((item) => (
             <div className="composer-queue-item" key={item.id}>
-              <span>{item.status}: {item.textPreview}</span>
+              <span>{item.status}: {points.queueLabel(item)}</span>
               {item.status === 'queued' ? (
                 <button type="button" onClick={() => cancel(item.id)}>Cancel queued</button>
               ) : null}
@@ -394,6 +417,8 @@ export function Composer({
             autoCorrect="on"
             autoCapitalize="sentences"
             inputMode="text"
+            onCopy={copyPoints}
+            onCut={copyPoints}
             onBeforeInputCapture={(event) => onItsWay.current?.watch.over(event.currentTarget)}
             onPasteCapture={(event) => onItsWay.current?.watch.over(event.currentTarget)}
             onInput={(event) => {
@@ -443,6 +468,14 @@ export function Composer({
           </button>
           {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone commands={currentCaps?.sharedCommands} text={text} keepFocus={keepFocus}
             onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={applyCommand} />}
+          {!disabled && !questionReply && !offline && (
+            <button type="button" className="composer-comment" aria-label="Comment on a page or picture"
+              onClick={() => { setToolsOpen(false); setSlashDismissed(true); comment(sessionId); }}>
+              <CommentIcon />Comment
+            </button>
+          )}
+          {commenting && commenting === sessionId && !disabled && !questionReply &&
+            <MobileComments client={client} sessionId={sessionId} count={points.split(text).filter(part => part.point).length} close={() => comment(null)} />}
           <div className="composer-actions">
             {actions.stop ? (
               <button

@@ -581,6 +581,10 @@ export function Stage({
         />
       ) : null}
       <CommandBar
+        onComment={panel && selected && !concealed ? () => {
+          const detail = { sessionId: selected.id, comments: true };
+          if (window.dispatchEvent(new CustomEvent('harbor-point-mode', { detail, cancelable: true }))) panel.show('Artifacts', detail);
+        } : null}
         firstTicket={firstTicket} consumeFirst={consumeFirst}
         mentionSessions={concealed ? null : sessionsById} tiles={tiles} stateFor={stateFor} onSelect={onSelect}
         onSchedule={setSchedule}

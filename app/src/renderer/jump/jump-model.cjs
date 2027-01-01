@@ -517,6 +517,7 @@ function commandsFor({ selected, orchEnabled, profiles = [], canReopen = false }
   if (selected) rows.push(
     ['keep-one', 'Close all but this one', 'bulk other windows'],
     ['panel', 'Session tools', 'side panel files activity artifacts', 'Ctrl+J'],
+    ['comment', 'Comment on a page or picture', 'point at it feedback annotate screenshot', 'Ctrl+Shift+P'],
     ['side', 'Ask a side question', 'btw aside', 'Ctrl+;'],
     ['changes', 'Review changes', 'diff files lines notes edits'],
     ['focus', 'Expand or restore this window', 'focus full screen', 'Alt+Enter'],

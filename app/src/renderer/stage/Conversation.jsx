@@ -162,7 +162,7 @@ function conversationItems(blocks, running, joins) {
 function PromptText({ text }) {
   if (!text.includes('[Point ') && !text.includes('[Session ')) return <Markdown text={text} preserveBreaks />;
   return <span className="point-message">{points.split(text).map(({ point, text: part }, i) =>
-    point ? <span className="point-chip" key={i} data-point={part} title={part}>{point.name}</span>
+    point ? <span className="point-chip" key={i} data-point={part} title={part}>{points.caption(point)}</span>
       : <Markdown key={i} text={part} preserveBreaks />)}</span>;
 }
 

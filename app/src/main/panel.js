@@ -54,6 +54,15 @@ async function textFile(file, limit = MAX_TEXT) {
   } finally { await handle.close(); }
 }
 
+function visibleAsset(view, file) {
+  const root = view.root || path.dirname(view.file);
+  return inside(root, file) && !path.relative(root, file).split(path.sep).some((part) => part.startsWith('.'));
+}
+function canServePanelFile(view, real, requested = real) {
+  return Boolean(view && visibleAsset(view, requested) && visibleAsset(view, real) && (key(view.file) === key(real) ||
+    (inside(view.root, real) && /\.(css|js|mjs|json|csv|txt|ico|avif|ttf|otf|wasm|map|mp3|wav|woff2?|png|jpe?g|gif|webp|svg|mp4|webm)$/i.test(real))));
+}
+
 function createPanel({ dir = store.panelDir(), meta, artifacts, changes, shell, thumbnail, made, names = gitNames, now = Date.now }) {
   const prune = createThrottledPruner({ dir, maxAgeMs: AGE, match: (name) => Boolean(store.sessionOfFile(name)) }, { clock: now });
   // A session can go away before the next read. Its saved patches still age out.
@@ -142,15 +151,7 @@ function createPanel({ dir = store.panelDir(), meta, artifacts, changes, shell, 
     if (views.size > 1024) views.delete(views.keys().next().value);
     return artifactUrl(file).replace('://local/', '://' + host + '/');
   }
-  function visibleAsset(view, file) {
-    const root = view.root || path.dirname(view.file);
-    return inside(root, file) && !path.relative(root, file).split(path.sep).some((part) => part.startsWith('.'));
-  }
-  function serves(host, real, requested = real) {
-    const view = views.get(host);
-    return Boolean(view && visibleAsset(view, requested) && visibleAsset(view, real) && (key(view.file) === key(real) ||
-      (inside(view.root, real) && /\.(css|js|mjs|json|csv|txt|ico|avif|ttf|otf|wasm|map|mp3|wav|woff2?|png|jpe?g|gif|webp|svg|mp4|webm)$/i.test(real))));
-  }
+  const serves = (host, real, requested) => canServePanelFile(views.get(host), real, requested);
   function page(address) {
     try {
       const parsed = new URL(address);
@@ -276,4 +277,4 @@ function createPanel({ dir = store.panelDir(), meta, artifacts, changes, shell, 
     catch (error) { return { ok: false, reason: error.message }; }
   } };
 }
-module.exports = { createPanel, canOpen, kind, MAX_TEXT, AGE };
+module.exports = { createPanel, canServePanelFile, canOpen, kind, MAX_TEXT, AGE };

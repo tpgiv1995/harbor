@@ -1,0 +1,58 @@
+.spot-layer {
+  position: fixed; inset: 0; z-index: 14000;
+  color: var(--tx); font: 14px/1.45 var(--font-ui);
+  overscroll-behavior: contain;
+}
+.spot-card {
+  position: absolute; box-sizing: border-box; width: min(304px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px); overflow: auto;
+  padding: 12px; background: var(--glass-2);
+  border: 1px solid color-mix(in srgb, var(--tx) 34%, transparent); border-radius: 14px;
+  box-shadow: 0 6px 28px rgb(0 0 0 / 32%);
+}
+.spot-label {
+  display: flex; align-items: center; gap: 7px;
+  margin: 0 0 8px; min-height: 20px; color: var(--tx);
+}
+.spot-label svg { flex: none; color: var(--ac2, #8eafff); }
+.spot-label strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.spot-input {
+  border: 1px solid var(--ln); background: var(--well, #101116); color: var(--tx); border-radius: 9px;
+  min-height: 60px; max-height: min(22dvh, 180px); overflow: auto; white-space: pre-wrap;
+  word-break: break-word; padding: 9px 10px; box-sizing: border-box; cursor: text; caret-color: var(--tx);
+  outline: none; text-align: start; user-select: text; -webkit-user-select: text;
+}
+.spot-input:empty::before { content: attr(data-placeholder); color: var(--sub); pointer-events: none; }
+.spot-input:focus { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac); }
+.spot-actions { display: flex; align-items: center; justify-content: end; gap: 6px; margin-top: 10px; }
+.spot-actions button {
+  font: 600 13px/1.3 var(--font-ui); border: none; padding: 7px 10px; color: var(--sub);
+  background: none; border-radius: 8px; cursor: pointer;
+}
+.spot-actions button:hover { background: var(--surface-2); color: var(--tx); }
+.spot-actions button:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.spot-actions .spot-remove { color: var(--err); margin-right: auto; }
+.spot-actions .spot-add { background: var(--btn); color: white; }
+.spot-actions .spot-add:hover { background: #346aec; }
+.spot-actions .spot-add:disabled { color: var(--sub); background: var(--surface-2); cursor: default; }
+.spot-info, .spot-error { color: var(--sub); margin-block: 6px; }
+.spot-error { color: var(--err); }
+.spot-target {
+  position: absolute; pointer-events: none; outline: 2px solid #3163e4; outline-offset: 1px;
+  background: rgb(49 99 228 / 9%); border-radius: 3px;
+}
+.spot-target.saved { outline-width: 1px; background: rgb(49 99 228 / 5%); }
+.spot-phone .spot-card { max-height: calc(var(--app-h, 100dvh) - 16px); width: min(346px, calc(100vw - 16px)); padding-bottom: 7px; }
+.spot-phone .spot-input { font-size: 16px; }
+.spot-phone .spot-actions button { min-height: 44px; font-size: 14px; }
+.spot-phone .spot-actions { margin-top: 7px; }
+.spot-pin {
+  font: 700 12px/1 var(--font-ui); font-variant-numeric: tabular-nums; color: white;
+  min-width: 24px; height: 24px; padding: 2px; box-sizing: border-box;
+  position: absolute; z-index: 2; transform: translate(-50%, -50%); border-radius: 99px;
+  border: 2px solid white; background: #2458d8; box-shadow: 0 2px 6px rgb(0 0 0 / 37%);
+  display: grid; place-items: center; cursor: pointer;
+}
+.spot-pin:not(.spot-current)::after { content: ''; position: absolute; inset: -8px; }
+.spot-pin:focus-visible { outline: 2px solid #202631; }
+.spot-current { pointer-events: none; min-width: 14px; width: 14px; height: 14px; }

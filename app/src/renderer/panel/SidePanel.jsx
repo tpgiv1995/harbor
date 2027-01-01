@@ -46,19 +46,20 @@ function Preview({ item, sessionId }) {
     <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={model.icon(item.kind)} /></svg>
   </span>;
 }
-function Artifacts({ sessionId, refresh, open, panel, visible }) {
+function Artifacts({ sessionId, refresh, open, panel, visible, picking }) {
   const data = useRead({ sessionId, action: 'list', refresh });
   const at = panel.items[sessionId]?.at;
   useEffect(() => {
     if (visible && data?.ok && at && data.items.some((item) => item.pinned && item.at === at)) panel.mark([sessionId]);
   }, [data, sessionId, at, panel.mark, visible]);
   if (!data?.ok) return <Status data={data} />;
-  return <div className="sp-scroll">{data.items.length ? data.items.map((item) => (
+  const items = picking ? data.items.filter(row => ['html', 'image', 'url'].includes(row.kind)) : data.items;
+  return <div className="sp-scroll">{items.length ? items.map((item) => (
     <button className="sp-artifact" type="button" key={item.path + item.at} title={item.path} onClick={() => open(item.path)}>
       <Preview item={item} sessionId={sessionId} />
-      <span><b>{model.fileTitle(item.title, item.path) ? <FileName value={item.title} /> : item.title}</b><small>{model.when(item.at)}{item.kind !== 'url' && ' · ' + model.size(item.bytes)}</small></span>
+      <span><b>{model.fileTitle(item.title, item.path) ? <FileName value={item.title} /> : item.title}</b><small>{picking && ({ html: 'Page', image: 'Picture', url: 'Website' }[item.kind] + ' · ')}{model.when(item.at)}{item.kind !== 'url' && ' · ' + model.size(item.bytes)}</small></span>
     </button>
-  )) : <p className="sp-status">{message.empty}</p>}</div>;
+  )) : <p className="sp-status">{picking ? 'No pages or pictures yet. Enter a web address above to open a page.' : message.empty}</p>}</div>;
 }
 
 function Branch({ sessionId, path, open, refresh }) {
@@ -140,12 +141,12 @@ function Changes({ blocks, ...props }) {
   </>;
 }
 
-function Viewer({ path, line, back, ...props }) {
+function Viewer({ path, line, back, commentAtOpen, ...props }) {
   const { sessionId, refresh } = props;
   const data = useRead({ sessionId, path, action: 'view', refresh });
   const [error, set] = useState('');
   if (data?.ok && ['html', 'url', 'image'].includes(data.kind)) {
-    return <PagePreview {...{ sessionId, data, back, panel: props.panel }} />;
+    return <PagePreview {...{ sessionId, data, back, panel: props.panel, commentAtOpen }} />;
   }
   const act = async (action) => set((await read({ sessionId, path, action })).reason || '');
   return <>
@@ -177,7 +178,7 @@ function Activity({ session, blocks, working }) {
     {!tasks.length && !jobs.length && !helpers.length && !summary && <p>{message.noPlan}</p>}
   </div>;
 }
-function Content({ panel, session, data, onSend, pane, onQuote }) {
+function Content({ panel, session, data, onSend, pane, onQuote, picking, consume }) {
   const [stack, set] = useState(() => panel.request?.sessionId === session.id && panel.request.path
     ? [{ path: panel.request.path }] : []);
   const working = Boolean(data?.header?.working);
@@ -198,11 +199,16 @@ function Content({ panel, session, data, onSend, pane, onQuote }) {
   }, [step]);
   useEffect(() => () => clearTimeout(due.current), []);
   const props = { sessionId: session.id, panel, onSend, blocks: data?.blocks || [],
-    open: (path, line) => set((all) => [...all, { path, line }]), refresh: revision + '/' + (panel.items[session.id]?.at || 0) };
+    open: (path, line) => {
+      if (picking) consume(panel.request);
+      set((all) => [...all, { path, line, commentAtOpen: picking }]);
+    }, refresh: revision + '/' + (panel.items[session.id]?.at || 0) };
   return <>
     <div hidden={Boolean(stack.length)} className="sp-base">
       {panel.tab === 'Artifacts' && <Address go={(url) => props.open(url)} />}
-      {panel.tab === 'Artifacts' && <Artifacts {...props} refresh={props.refresh + '/' + made} visible={!stack.length} />}
+      {panel.tab === 'Artifacts' && picking &&
+        <p className="sp-comment-intro">Choose a page or picture to comment on it.</p>}
+      {panel.tab === 'Artifacts' && <Artifacts {...props} picking={picking} refresh={props.refresh + '/' + made} visible={!stack.length} />}
       {panel.tab === 'Changes' && <Changes {...props}
         refresh={[props.refresh, data?.header?.reviewRevision, data?.header?.rewindWarning].join('/')} key={Boolean(data?.header) ? 'ready' : 'opening'} />}
       {panel.tab === 'Files' && <Files {...props} />}
@@ -216,6 +222,12 @@ function Content({ panel, session, data, onSend, pane, onQuote }) {
 export function SidePanel({ panel, session, data, onSend, pane, onQuote }) {
   const drag = useRef(null);
   const [dragging, cover] = useState(false);
+  // One request covers one selection. Back returns to ordinary browsing.
+  const [handled, consume] = useState(null);
+  const picking = panel.request?.comments === true && panel.request.sessionId === session?.id && handled !== panel.request;
+  useEffect(() => {
+    if (panel.request?.comments && panel.request.sessionId !== session?.id) consume(panel.request);
+  }, [panel.request, session?.id]);
   const ref = useRef(null);
   const [max, limit] = useState(0);
   React.useLayoutEffect(() => {
@@ -242,7 +254,7 @@ export function SidePanel({ panel, session, data, onSend, pane, onQuote }) {
     <nav className="sp-tabs">{model.tabs.map((tab) => (
       <button type="button" key={tab} aria-pressed={tab === panel.tab} onClick={() => panel.show(tab)}>{tab}</button>
     ))}</nav>
-    {session ? <Content key={JSON.stringify([session.id, panel.tab, panel.request])} {...{ panel, session, data, onSend, pane, onQuote }} />
+    {session ? <Content key={JSON.stringify([session.id, panel.tab, panel.request])} {...{ panel, session, data, onSend, pane, onQuote, picking, consume }} />
       : <p className="sp-status">{message.missing}</p>}
   </aside>;
 }

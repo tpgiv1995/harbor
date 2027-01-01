@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import model from '../../shared/preview.cjs';
 import artifacts from '../../shared/artifact-url.cjs';
 import './preview.css';
+import { CommentBox, CommentIcon, Pins, useComments } from './PointComments.jsx';
 
 const { words } = model;
 const request = (args) => window.harbor.panel.read({ action: 'preview', ...args }).catch(() => ({ ok: false }));
@@ -50,11 +51,11 @@ function Marker({ hit }) {
   if (!hit?.rect) return null;
   const { x, y, w, h } = hit.rect;
   return <div className="pv-mark" style={{ left: percent(x), top: percent(y), width: percent(w), height: percent(h) }}>
-    <span style={y < .12 ? { top: 0 } : { bottom: '100%' }}>{hit.label}</span>
+    <span style={y < .065 ? { top: '100%' } : { bottom: '100%' }}>{hit.label}</span>
   </div>;
 }
 
-export function Preview({ sessionId, data, back, panel }) {
+export function Preview({ sessionId, data, back, panel, commentAtOpen = false }) {
   const image = data.kind === 'image';
   const [address, show] = useState(data.url);
   const [width, changeWidth] = useState(0);
@@ -66,6 +67,7 @@ export function Preview({ sessionId, data, back, panel }) {
   const [history] = useState(() => model.consoleErrors(report));
   useEffect(() => history.reset, [history]);
   const [active, setActive] = useState(false);
+  const notes = useComments(sessionId, () => arm(false));
   const [hit, mark] = useState(null);
   const [generation, rebuild] = useState(0);
   const token = useRef(null);
@@ -81,22 +83,39 @@ export function Preview({ sessionId, data, back, panel }) {
   const file = image ? data.path : local ? artifacts.filePathFromUrlPath(new URL(address).pathname) : '';
   const frame = model.frame(available.w, width, zoom);
   const id = () => { try { return guest.current?.getWebContentsId(); } catch { return null; } };
-  const arm = useCallback((on) => {
+  const arm = useCallback((on, reloading = false) => {
     sequence.current++;
     pressed.current = cursor.current = null;
     mark(null);
+    if (reloading) notes.pageChanged();
+    else if (!on) notes.clear();
     setActive(on);
     token.current = on ? crypto.randomUUID() : null;
     request({ command: 'arm', token: token.current });
   }, []);
   useLayoutEffect(() => {
     panel.setPage(true);
+    measure({ w: stage.current.clientWidth, h: stage.current.clientHeight });
     const observer = new ResizeObserver(([entry]) => measure({ w: entry.contentRect.width, h: entry.contentRect.height }));
     observer.observe(stage.current);
     return () => { observer.disconnect(); panel.setPage(false); arm(false); };
   }, [panel.setPage, arm]);
+  const begin = useCallback(toggle => {
+    if (!notes.note) arm(toggle ? !active : true);
+  }, [arm, active, notes.note]);
   useEffect(() => {
-    if (image) return undefined;
+    const request = e => {
+      if (sessionId === e.detail?.sessionId) { e.preventDefault(); begin(e.detail.toggle); }
+    };
+    window.addEventListener('harbor-point-mode', request);
+    return () => window.removeEventListener('harbor-point-mode', request);
+  }, [begin, sessionId]);
+  const auto = useRef(commentAtOpen);
+  useEffect(() => {
+    if (image) {
+      if (auto.current) { auto.current = false; arm(true); }
+      return undefined;
+    }
     const view = document.createElement('webview');
     guest.current = view;
     view.setAttribute('partition', model.partition);
@@ -116,7 +135,9 @@ export function Preview({ sessionId, data, back, panel }) {
     view.addEventListener('did-start-navigation', (e) => {
       if (!model.newPage(e)) return;
       failed = false;
-      arm(false);
+      // A save can replace the guest at any moment. Keep the click
+      // shield in place across a reload, even before the next dom-ready.
+      arm(Boolean(token.current) && e.url === current.current, true);
       history.reset();
       report({ count: 0, lines: [] });
       popup(null);
@@ -125,7 +146,10 @@ export function Preview({ sessionId, data, back, panel }) {
     view.addEventListener('did-navigate', sync);
     view.addEventListener('did-navigate-in-page', sync);
     view.addEventListener('dom-ready', () => {
-      if (guest.current === view && !view.getURL().startsWith('chrome-error:')) sync();
+      if (guest.current === view && !view.getURL().startsWith('chrome-error:')) {
+        sync();
+        if (auto.current) { auto.current = false; arm(true); }
+      }
     });
     view.addEventListener('did-fail-load', (e) => {
       if (e.isMainFrame && e.errorCode !== -3) {
@@ -135,7 +159,7 @@ export function Preview({ sessionId, data, back, panel }) {
         update({ error: words.failed, back: view.canGoBack() });
       }
     });
-    view.addEventListener('render-process-gone', () => { arm(false); update({ error: words.stopped }); });
+    view.addEventListener('render-process-gone', () => { arm(false, true); update({ error: words.stopped }); });
     view.addEventListener('console-message', (e) => {
       if (e.level === 3 || e.level === 'error') history.add(e.message);
     });
@@ -153,11 +177,7 @@ export function Preview({ sessionId, data, back, panel }) {
   }, []);
   useEffect(() => {
     const keys = (e) => {
-      if (model.shortcut(e)) {
-        e.preventDefault(); e.stopPropagation();
-        if (!e.repeat) arm(!active);
-        return;
-      }
+      if (notes.note) return;
       if (e.key === 'Escape' && (active || menu)) {
         e.preventDefault(); e.stopPropagation(); popup(null); arm(false);
       }
@@ -177,7 +197,7 @@ export function Preview({ sessionId, data, back, panel }) {
       } else if (!image && point.selector) probe({ selector: point.selector, target: point.page }, true);
     };
     const off = window.harbor.panel.onPreview((e) => {
-      if (id() !== e.id) return;
+      if (id() !== e.id || notes.note) return;
       // Subsequent arrows and Escape belong to the host while pointing.
       stage.current?.focus({ preventScroll: true });
       arm(!active);
@@ -185,7 +205,50 @@ export function Preview({ sessionId, data, back, panel }) {
     window.addEventListener('keydown', keys, true);
     document.addEventListener('mouseover', hover);
     return () => { off(); window.removeEventListener('keydown', keys, true); document.removeEventListener('mouseover', hover); };
-  }, [active, arm, file, image, menu, probe]);
+  }, [active, arm, file, image, menu, probe, notes.note]);
+  const reposition = useCallback(async () => {
+    if (!active || image || !notes.pins.length) return;
+    const key = token.current;
+    await Promise.all(notes.pins.map(async pin => {
+      const result = await request({ command: 'highlight', id: id(), target: pin.point.page, selector: pin.point.selector });
+      if (key === token.current) notes.locate(pin.id, result.hit?.rect || null);
+    }));
+  }, [active, image, notes.locate]);
+  useEffect(() => {
+    if (!active || image) return undefined;
+    const frame = requestAnimationFrame(reposition);
+    return () => cancelAnimationFrame(frame);
+  }, [active, image, available.w, available.h, zoom, width, reposition]);
+  useEffect(() => {
+    const node = surface.current;
+    if (!node || !active || image) return undefined;
+    let frame, distance = 0, at;
+    const key = token.current;
+    const wheel = e => {
+      if (!e.isTrusted || e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const box = node.getBoundingClientRect();
+      const factor = e.deltaMode === 2 ? box.height : e.deltaMode === 1 ? 16 : 1;
+      distance += e.deltaY * factor * node.clientHeight / Math.max(1, box.height);
+      at = position(e, node);
+      if (frame) return;
+      frame = requestAnimationFrame(async () => {
+        frame = null;
+        if (!key || key !== token.current) return;
+        const change = request({ command: 'scroll', id: id(), token: key, ...at, distance });
+        distance = 0;
+        sequence.current++;
+        mark(null);
+        if ((await change).ok && key === token.current) {
+          reposition();
+          if (cursor.current) probe(cursor.current);
+        }
+      });
+    };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => { node.removeEventListener('wheel', wheel); cancelAnimationFrame(frame); };
+  }, [active, image, probe, reposition]);
   const stop = (e) => {
     if (e.button !== 0 || !pressed.current || !e.nativeEvent.isTrusted) return;
     const end = position(e, surface.current);
@@ -193,13 +256,14 @@ export function Preview({ sessionId, data, back, panel }) {
     pressed.current = null;
     const keep = e.shiftKey;
     const key = token.current;
-    request({ command: 'pick', id: id(), sessionId, token: key, picture: image ? file : null, start, end,
-      client: { x: e.clientX, y: e.clientY }, ...end, depth: cursor.current?.depth || 0 }).then((result) => {
-      if (key !== token.current || !result.ok) return;
-      if (!keep) arm(false);
-      else { sequence.current++; cursor.current = null; mark(null); }
-      sendDraft(sessionId, result.text, true);
+    const picked = request({ command: 'pick', id: id(), sessionId, token: key, picture: image ? file : null, start, end,
+      client: { x: e.clientX, y: e.clientY }, ...end, depth: cursor.current?.depth || 0 });
+    sequence.current++; cursor.current = null; mark(null);
+    // Shift retains the quick, reference-only gesture.
+    if (keep) picked.then(result => {
+      if (key === token.current && result.ok) sendDraft(sessionId, result.text, true);
     });
+    else notes.start(end, picked, image ? start : null);
   };
   const pop = (kind, e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -218,10 +282,15 @@ export function Preview({ sessionId, data, back, panel }) {
         <Tool name="forward" disabled={!state.forward} onClick={() => guest.current.goForward()} />
         <Tool name="reload" onClick={() => state.error ? rebuild((n) => n + 1) : guest.current.reloadIgnoringCache()} />
       </>}
-      {image ? <span className="pv-name" title={file}>{data.title}</span> :
+      {active ? <span className="pv-name pv-tip" role="status">
+        {notes.pins.length ? 'Add a spot or edit a pin' : image ? 'Click or drag over a spot' : 'Click a spot to comment'}
+      </span> : image ? <span className="pv-name" title={file}>{data.title}</span> :
         <Address initial={file ? file.split(/[\\/]/).at(-1) : address} go={(url) => guest.current.loadURL(url).catch(() => {})} />}
       {errors.count > 0 && <button type="button" className="pv-errors" onClick={(e) => pop('errors', e)}>{model.errorCount(errors.count)}</button>}
-      <Tool name="point" aria-pressed={active} onMouseDown={(e) => e.preventDefault()} onClick={() => arm(!active)} />
+      <button type="button" className="pv-comment" title={active ? 'Stop commenting (Escape)' : 'Point at it (Ctrl+Shift+P)'}
+        aria-pressed={active} onMouseDown={e => e.preventDefault()} onClick={() => arm(!active)}>
+        <CommentIcon />{active ? 'Done' : 'Comment'}
+      </button>
       {(!file || data.open) && <Tool name="open" onClick={() => act('open')} />}
       <Tool name="menu" aria-expanded={Boolean(menu)} onClick={(e) => pop('options', e)} />
     </div>
@@ -240,6 +309,7 @@ export function Preview({ sessionId, data, back, panel }) {
         </>}
       </div>
     </div>, document.body)}
+    <CommentBox notes={notes} surface={surface} />
     <div className="pv-space" ref={stage} tabIndex={-1}>
       <div className={image ? undefined : 'pv-clip'} style={image ? undefined : { width: frame.drawn, height: available.h }}>
       <div ref={surface} className={'pv-surface' + (image ? ' picture' : '')} style={image ? { zoom } :
@@ -260,6 +330,7 @@ export function Preview({ sessionId, data, back, panel }) {
           onPointerLeave={() => {
             if (!pressed.current) { sequence.current++; cursor.current = null; mark(null); }
           }} />}
+        {active && <Pins notes={notes} />}
         {image && <Marker hit={hit} />}
       </div>
       {!image && <Marker hit={hit} />}

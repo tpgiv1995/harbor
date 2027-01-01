@@ -46,7 +46,7 @@ function split(value) {
     start = match.index + match[0].length;
   }
   if (start < value.length) result.push({ text: value.slice(start) });
-  return result;
+  return points.distinguish(result);
 }
 
 function age(ms, now = Date.now()) {
@@ -55,4 +55,4 @@ function age(ms, now = Date.now()) {
   return minutes < 60 ? minutes + 'm' : minutes < 1440 ? Math.floor(minutes / 60) + 'h' : Math.floor(minutes / 1440) + 'd';
 }
 
-module.exports = { token, matches, wire, parse, split, age };
+module.exports = { caption: points.caption, distinguish: points.distinguish, token, matches, wire, parse, split, age };

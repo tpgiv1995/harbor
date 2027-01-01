@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.0 (2027-01-01)
+
+- **Comment on a page or picture.** Choose Comment beside your message on your computer or phone. Pick a page or picture, select a spot, and type what to change. Choose Add to message for each spot. Select a numbered pin to revise the comment, then send the changes together.
+
 ## 0.12.0 (2027-01-01)
 
 - **Find an old message.** Choose Search or press Ctrl+K on your computer. On your phone, tap the magnifying glass. Type words from a question or reply to see who wrote it and when. Choose a match to read it in the conversation. If a log has no message time, Saved shows when the file was last saved. Harbor builds the search index on your computer in the background, starting with recent chats.

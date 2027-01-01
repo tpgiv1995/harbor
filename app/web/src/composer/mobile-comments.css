@@ -1,0 +1,77 @@
+.phone-points {
+  position: fixed; inset: 0; box-sizing: border-box;
+  width: 100%; height: var(--app-h, 100dvh); z-index: 11800;
+  display: flex; flex-direction: column;
+  background: var(--glass-2); color: var(--tx);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  font: 15px/1.4 var(--font-ui); text-align: left;
+}
+.phone-points button, .composer-comment {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 600 14px/1.35 var(--font-ui); background: none; color: var(--sub);
+  min-width: 44px; min-height: 44px; border: none; border-radius: 10px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone-points button:active, .composer-comment:active { background: var(--surface-2); }
+.phone-points button:focus-visible, .composer-comment:focus-visible { outline: 2px solid var(--ac); }
+.composer-comment { gap: 5px; flex: none; padding: 0 5px; font-size: 13px; }
+.pp-head, .pp-foot { display: flex; align-items: center; gap: 4px; padding: 5px 8px; }
+.pp-head { border-bottom: 1px solid var(--ln); }
+.pp-head strong {
+  flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  font-size: 16px; font-weight: 600;
+}
+.pp-head strong:first-child { padding-left: 10px; }
+.pp-foot { gap: 8px; padding: 10px 14px; border-top: 1px solid var(--ln); }
+.pp-foot span { flex: 1; min-width: 0; font-size: 14px; color: var(--sub); }
+.pp-foot button, .pp-status button { flex: none; background: var(--btn); color: white; padding: 6px 14px; }
+.pp-stage { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--well); }
+.pp-stage.pp-view { display: grid; place-items: center; overflow: hidden; container-type: size; }
+.pp-frame { position: relative; flex: none; max-width: 100%; max-height: 100%; }
+.pp-frame img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.pp-glass { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pp-area { position: absolute; outline: 2px solid var(--ac); pointer-events: none; background: rgb(60 105 255 / 15%); }
+.pp-frame .spot-pin { min-width: 28px; min-height: 28px; height: 28px; padding: 0 4px; color: white; border: 2px solid white; background: #2458d8; border-radius: 99px; }
+.pp-frame .spot-current { min-width: 16px; min-height: 16px; width: 16px; height: 16px; }
+.phone-points .pp-item {
+  width: 100%; display: flex; gap: 14px; border-radius: 0; text-align: left; padding: 14px 18px;
+  color: var(--tx); border-bottom: 1px solid var(--ln); font-size: 16px;
+}
+.pp-item svg { flex: none; color: var(--sub); }
+.pp-item svg:first-child { color: var(--ac2, #89aeff); }
+.pp-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pp-item small { display: block; margin-top: 3px; font-size: 13px; color: var(--sub); font-weight: 400; }
+.pp-empty, .pp-status { padding: 18px; line-height: 1.5; color: var(--sub); }
+.pp-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 16px; text-align: center; z-index: 3; background: rgb(12 13 18 / 88%); color: var(--tx); }
+/* Stop and Send keep their full targets and separation. Compact the
+   labels first so both choices still have words on a narrow phone. */
+@media (max-width: 400px) {
+  .composer-bar:has(.composer-stop) .composer-comment { padding: 0 2px; }
+  .composer-bar:has(.composer-stop) .composer-comment { gap: 3px; }
+  .composer-bar:has(.composer-stop) .composer-comment svg { width: 14px; }
+  .composer-bar:has(.composer-stop) .commands-trigger { padding-inline: 4px; font-size: 13px; }
+}
+@media (max-width: 374px) {
+  .composer-comment { font-size: 12px; padding: 0 2px; }
+  .composer-comment svg { display: none; }
+}
+@media (max-width: 352px) {
+  .composer-bar:has(.composer-stop) { padding-inline: 10px; gap: 4px; }
+  .composer-bar:has(.composer-stop) .commands-trigger { font-size: 12px; padding: 0; gap: 2px; }
+  .composer-bar:has(.composer-stop) .commands-trigger svg { width: 8px; }
+  .composer-bar:has(.composer-stop) .composer-comment { padding-inline: 0; }
+  .composer-bar:has(.composer-stop) .commands-trigger::after {
+    content: ''; width: 1px; height: 14px; background: var(--ln); transform: translateX(1px);
+  }
+}
+
+
+.phone-point-label, .composer .point-chip, .conv-user .point-chip {
+  display: inline-block; vertical-align: middle; max-width: 100%;
+  background: rgb(67 127 254 / 16%); color: #a8c5ff; padding: 1px 6px;
+  font: 600 13px/1.55 var(--font-ui); border-radius: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.conv-user-text:has(.point-chip) :is(.md, .md p) { display: inline; }
+.conv-user-text .point-chip ~ .point-chip { margin-top: 6px; }

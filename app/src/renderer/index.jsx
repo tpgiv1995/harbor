@@ -1732,7 +1732,7 @@ function App() {
   };
   useEffect(() => {
     const onKey = (event) => {
-      if (event.metaKey) return;
+      if (event.metaKey || document.body.hasAttribute('data-comment-open')) return;
       if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         event.stopPropagation();
@@ -1804,6 +1804,16 @@ function App() {
         return;
       }
       if (!event.ctrlKey || event.altKey) return;
+      if (!event.defaultPrevented && event.shiftKey && event.key.toLowerCase() === 'p' && view === 'agents'
+        && selectedId && !concealed && !event.target?.closest?.('.terminal-pane, .tile-tty, .xterm')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) {
+          const detail = { sessionId: selectedId, comments: true, toggle: true };
+          if (window.dispatchEvent(new CustomEvent('harbor-point-mode', { detail, cancelable: true }))) panel.show('Artifacts', detail);
+        }
+        return;
+      }
       if (toolsKey && event.key === ';' && view === 'agents' && selectedId) {
         event.preventDefault();
         event.stopPropagation();
@@ -1975,6 +1985,10 @@ function App() {
       if (id === 'side') panel.show('Ask');
       if (id === 'changes') panel.show('Changes');
       if (id === 'panel') panel.toggle();
+      if (id === 'comment') {
+        const detail = { sessionId: selectedId, comments: true };
+        if (window.dispatchEvent(new CustomEvent('harbor-point-mode', { detail, cancelable: true }))) panel.show('Artifacts', detail);
+      }
       if (id === 'focus') toggleFocus(selectedId);
       if (id === 'terminal') toggleTty(selectedId);
       if (id === 'close') closeTile(selectedId);

@@ -39,6 +39,17 @@ function pictureName(file) {
   const name = String(file).split(/[\\/]/).at(-1);
   return clean(name, 48) || words.picture;
 }
+// The file and its position are display text only. The composer and
+// message bubble still carry the complete original reference.
+function caption(point) {
+  if (!point.position) {
+    const name = point.ordinal ? point.ordinal.toLocaleString() + '. ' + point.name : point.name;
+    const clue = point.ordinal && point.heading ? point.heading : point.source;
+    return clue && clue !== point.name ? name + ' · ' + clean(clue, 36) : name;
+  }
+  const place = point.position.replace(/^the (?:area from|spot at) /, '').replaceAll(' %', '%');
+  return point.name + ' · ' + place;
+}
 function reference(path, hit, line) {
   const name = clean(hit.label, 48) || clean(hit.firstCell, 48) || clean(hit.text, 48) || clean(hit.heading, 48) || clean(hit.tag, 48);
   const parts = ['page=' + quote(path, 4096), 'name=' + quote(name, 48), 'tag=' + quote(hit.tag, 48)];
@@ -60,6 +71,30 @@ function parse(value) {
   }
   return result.page && result.name && result.tag && (result.selector || result.position) ? result : null;
 }
+// Number only ambiguous labels. Keep the counter local to each page,
+// in the same order as the pins. Never alter the text we send.
+function distinguish(parts) {
+  const pages = new Map();
+  for (const { point } of parts) {
+    if (!point?.page) continue;
+    let group = pages.get(point.page);
+    if (!group) pages.set(point.page, group = { count: 0, first: new Map() });
+    const n = ++group.count;
+    if (!point.selector) continue;
+    const prior = group.first.get(point.name);
+    if (prior) {
+      prior.point.ordinal = prior.n;
+      point.ordinal = n;
+    } else group.first.set(point.name, { point, n });
+  }
+  if (pages.size > 1) {
+    for (const { point } of parts) {
+      if (!point?.selector) continue;
+      point.source = address(point.page) ? new URL(point.page).hostname : pictureName(point.page);
+    }
+  }
+  return parts;
+}
 function split(text) {
   const value = String(text || '');
   const out = [];
@@ -72,7 +107,11 @@ function split(text) {
     at = match.index + match[0].length;
   }
   if (at < value.length) out.push({ text: value.slice(at) });
-  return out;
+  return distinguish(out);
+}
+function queueLabel(item) {
+  if (!item.text?.includes('[Point ')) return item.textPreview;
+  return split(item.text).map(({ point, text }) => point ? caption(point) : text).join('').replace(/\s+/g, ' ').trim();
 }
 function sourceLine(source, opening) {
   if (!opening) return null;
@@ -117,4 +156,4 @@ function consoleErrors(publish, schedule = setTimeout, cancel = clearTimeout) {
   }
   return { add, reset };
 }
-module.exports = { pictureName, consoleErrors, newPage, partition, widths, zooms, words, shortcut, errorCount, address, frame, clean, spot, reference, parse, split, sourceLine, reloadFor };
+module.exports = { caption, distinguish, queueLabel, pictureName, consoleErrors, newPage, partition, widths, zooms, words, shortcut, errorCount, address, frame, clean, spot, reference, parse, split, sourceLine, reloadFor };

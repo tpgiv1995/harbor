@@ -384,7 +384,7 @@ const INLINE_PATTERNS = [
 ];
 
 function pointSpec(part) {
-  return part.point ? { tag: 'span', point: part.text, children: [part.point.name] } : part.text;
+  return part.point ? { tag: 'span', point: part.text, children: [points.caption(part.point)] } : part.text;
 }
 
 function inlineToSpec(text) {
@@ -625,6 +625,21 @@ function markdownToSpec(markdown) {
     i += 1;
   }
 
+  // Line parsing runs independently. Two same-named targets on
+  // different lines still need the same numbers as the sent bubble.
+  if (source.includes('[Point ')) {
+    const parts = [];
+    const visit = nodes => {
+      for (const node of nodes) {
+        if (node.point) parts.push({ node, point: points.parse(node.point) });
+        else if (node.children) visit(node.children);
+      }
+    };
+    visit(spec);
+    for (const { node, point } of points.distinguish(parts)) {
+      if (point) node.children = [points.caption(point)];
+    }
+  }
   return spec;
 }
 

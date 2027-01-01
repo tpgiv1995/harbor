@@ -116,7 +116,8 @@ LIVE_METHODS.push('session:later');
 LOCAL_ONLY_METHODS.push('session:later');
 LIVE_METHODS.push('session:edit-send', 'session:move-send', 'session:take-back', 'session:side-question');
 LOCAL_ONLY_METHODS.push('session:edit-send', 'session:move-send', 'session:take-back', 'session:side-question');
-LIVE_METHODS.push('panel:read');
+LIVE_METHODS.push('panel:read', 'panel:point');
+MUTATING_METHODS.push('panel:point');
 LOCAL_ONLY_METHODS.push('panel:read');
 LIVE_METHODS.push('transcript:earlier', 'transcript:step', 'transcript:select', 'transcript:run', 'transcript:plan');
 LOCAL_ONLY_METHODS.push('transcript:earlier', 'transcript:step', 'transcript:select');
@@ -124,11 +125,11 @@ MUTATING_METHODS.sort();
 LIVE_METHODS.sort();
 LIVE_PUSH_CHANNELS.push('orchestration:team-update');
 LIVE_PUSH_CHANNELS.sort();
-test('channel metadata covers exactly the captured 167 methods and 33 pushes', () => {
+test('channel metadata covers exactly the captured 168 methods and 33 pushes', () => {
   const { METHOD_CHANNELS, PUSH_CHANNELS } = require('../../src/main/rpc/channels.js');
   assert.deepEqual([...METHOD_CHANNELS.map(({ method }) => method)].sort(), LIVE_METHODS);
   assert.deepEqual([...PUSH_CHANNELS].sort(), LIVE_PUSH_CHANNELS);
-  assert.equal(new Set(METHOD_CHANNELS.map(({ method }) => method)).size, 167);
+  assert.equal(new Set(METHOD_CHANNELS.map(({ method }) => method)).size, 168);
   assert.equal(new Set(PUSH_CHANNELS).size, 33);
   assert.ok(METHOD_CHANNELS.every(({ capability }) => (
     ['local-only', 'remote-safe', 'mutating'].includes(capability)
@@ -139,7 +140,7 @@ test('channel metadata covers exactly the captured 167 methods and 33 pushes', (
       METHOD_CHANNELS.filter((entry) => entry.capability === capability).length,
     ])),
     // session:work-meter moved local-only -> remote-safe 2026-10-11 (phone header).
-    { 'local-only': 74, 'remote-safe': 47, mutating: 46 },
+    { 'local-only': 74, 'remote-safe': 47, mutating: 47 },
   );
   assert.deepEqual(
     METHOD_CHANNELS.filter(({ capability }) => capability === 'local-only')
@@ -166,7 +167,7 @@ test('every IPC registration under src/main has channel metadata', () => {
   const sources = mainSources();
   assert.deepEqual(
     registeredMethodChannels(),
-    METHOD_CHANNELS.map(({ method }) => method).filter((method) => method !== 'upload:image').sort(),
+    METHOD_CHANNELS.map(({ method }) => method).filter((method) => !['panel:point', 'upload:image'].includes(method)).sort(),
   );
   // path.join builds these, so the separator is the platform's: matching on a
   // literal '/' found nothing on a Windows runner and this guard threw instead

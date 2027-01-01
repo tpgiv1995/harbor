@@ -5010,7 +5010,7 @@ test('non-Claude /model never auto-answers a matching pane dialog', async () => 
   assert.deepEqual(h.sent.map(({ text }) => text), ['/model ', 'haiku', '\r']);
 });
 
-test('delivery reports sent immediately while transcript confirmation reconciles in background', async () => {
+test('delivery reports sent immediately while transcript confirmation reconciles in background', async (t) => {
   const os = require('node:os');
   const fsp = require('node:fs/promises');
   const path = require('node:path');
@@ -5020,16 +5020,28 @@ test('delivery reports sent immediately while transcript confirmation reconciles
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
   h.deps.readPane = async () => '──────\n❯\n──────';
   h.deps.getSessionMeta = async () => ({ cwd: '/x', path: file });
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
   const send = createSessionSend(h.deps);
-  setTimeout(() => {
-    fsp.appendFile(file, JSON.stringify({ type: 'user', message: { role: 'user', content: 'confirm me please' } }) + '\n');
-  }, 500);
-  const started = Date.now();
-  const res = await send.send({ sessionId: 's9', text: 'confirm me please', pane: { paneId: 'pane-1' } });
+  const phases = [];
+  send.emitter.on('status', status => phases.push(status.phase));
+  // Withhold the receipt until send has returned. A busy machine can
+  // delay either side of a timer race without changing that order.
+  const text = 'confirm me please';
+  const res = await send.send({ sessionId: 's9', text, pane: { paneId: 'pane-1' } });
   assert.equal(res.delivery, 'confirming');
-  assert.ok(Date.now() - started < 400, 'send completion did not wait for transcript confirmation');
-  await new Promise((resolve) => setTimeout(resolve, 550));
-  await fsp.rm(dir, { recursive: true, force: true });
+  assert.equal(phases.at(-1), 'sent');
+  assert.equal((await fsp.stat(file)).size, 0);
+
+  const scanned = Promise.withResolvers();
+  const open = fsp.open;
+  t.mock.method(fsp, 'open', async (name, flags, ...args) => {
+    const handle = await open(name, flags, ...args);
+    if (name === file && flags === 'r') handle.once('close', scanned.resolve);
+    return handle;
+  });
+  await fsp.appendFile(file, JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n');
+  await scanned.promise;
+  assert.equal(phases.at(-1), 'sent');
 });
 
 test('a busy-session queue-operation enqueue confirms delivery without a false error', async () => {
