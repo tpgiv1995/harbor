@@ -79,17 +79,21 @@ function budget(file, rate = 35 * MiB, share = 0.20) {
   };
 }
 
-function createWriter({ file, catalog, choices, progress = () => {}, onError = () => {}, pace = budget(file) }) {
+function createWriter({ file, catalog, choices, beforeRepair, progress = () => {}, onError = () => {}, pace = budget(file) }) {
   const lock = takeOwnership(file, 0);
   if (!lock) return null;
   let index, sources;
   try {
     sources = catalogSources(catalog, choices);
     sweepDerived(file);
-    if (repair.marked(file)) setAside(file);
+    if (repair.marked(file)) {
+      beforeRepair?.();
+      setAside(file);
+    }
     try { index = openIndex(file); }
     catch (err) {
       if (!repair.signal(file, err)) throw err;
+      beforeRepair?.();
       setAside(file);
       index = openIndex(file);
     }

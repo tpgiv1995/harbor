@@ -324,3 +324,45 @@ test('a search while the writer is building its initial list cannot claim no mat
     assert.equal(ready.rows[0].sessionId, log.id);
   } finally { await service.close(); await writer.close(); }
 });
+
+test('a reader released after the last Windows sharing violation wakes the repair without another search',
+  { skip: process.platform !== 'win32', timeout: 15000 }, async t => {
+    const { dir, file, put, clean } = fixture(t);
+    const log = put(['first light over the inlet']);
+    const writes = new (require('node:events').EventEmitter)();
+    const desktop = createSearch({
+      cacheDir: dir, projectsDir: dir,
+      onProgress(state) { if (!state.left && state.visited) writes.emit('ready'); },
+      log(warning) { if (/EBUSY|EPERM|EACCES/.test(warning)) writes.emit('held'); },
+    });
+    clean.push(() => desktop.close());
+    const ready = once(writes, 'ready');
+    desktop.start();
+    await ready;
+    // The second process owns an actual SQLite handle. Hold the file
+    // open until after Windows has refused the very last rename.
+    const delayed = new Worker(String.raw`
+      const fs = require('node:fs');
+      const { workerData } = require('node:worker_threads');
+      const watch = fs.watch;
+      fs.watch = (name, options, fn) => watch(name, options, name.endsWith('.repair') ? () => {} : fn);
+      require(workerData.service);
+    `, { eval: true, workerData: {
+      conversationSearch: 'read', file, service: require.resolve('../../src/main/conversation-search/service.cjs'),
+    } });
+    clean.push(() => delayed.terminate());
+    const response = once(delayed, 'message');
+    delayed.postMessage({ id: 1, query: 'light' });
+    assert.equal((await response)[0].answer.rows.length, 1);
+    const damage = new (require('node:sqlite').DatabaseSync)(file, { defensive: false });
+    try { assert.ok(damage.prepare("UPDATE speech_data SET block=X'00' WHERE id>10").run().changes); }
+    finally { damage.close(); }
+    const rebuilt = once(writes, 'ready');
+    const held = once(writes, 'held');
+    assert.equal((await desktop.search('inlet')).ok, false);
+    await held;
+    delayed.postMessage({ close: true });
+    await rebuilt;
+    assert.equal((await desktop.search('inlet')).rows[0].sessionId, log.id);
+    assert.equal(fs.readdirSync(dir).filter(name => name.endsWith('.damaged')).length, 1);
+  });

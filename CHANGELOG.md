@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.1 (2027-01-01)
+
+- **Search recovers when another window is busy.** If the search index needs to be rebuilt, Harbor picks up as soon as the desktop or phone lets go of the old file. Your chat logs stay in place.
+
 ## 0.13.0 (2027-01-01)
 
 - **Comment on a page or picture.** Choose Comment beside your message on your computer or phone. Pick a page or picture, select a spot, and type what to change. Choose Add to message for each spot. Select a numbered pin to revise the comment, then send the changes together.

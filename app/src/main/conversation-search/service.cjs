@@ -108,10 +108,12 @@ function readWorker({ file }) {
   const repair = require('./repair.cjs');
   let index, watch;
   function release() {
+    const id = watch?.id;
     watch?.close();
     watch = null;
     index?.close();
     index = null;
+    repair.released(file, id);
   }
   parentPort.on('message', ({ id, query, before, sessionId, hit, close }) => {
     if (close) { release(); parentPort.close(); return; }
@@ -141,7 +143,7 @@ function writeWorker({ file, catalog, observe, choices }) {
   const progress = observe ? state => parentPort.postMessage({ progress: state }) : undefined;
   const { createWriter } = require('./writer.cjs');
   const repair = require('./repair.cjs');
-  let owner, watch, closing = false, retryAt = 0, triedAt = 0;
+  let owner, watch, reopening, closing = false, retryAt = 0, triedAt = 0;
   const warn = err => parentPort.postMessage({ kind: 'warning', code: err.code || 'could not read a conversation' });
   async function failed(old, err) {
     if (closing || !old || old !== owner) return;
@@ -159,6 +161,18 @@ function writeWorker({ file, catalog, observe, choices }) {
       maintain({});
     }
   }
+  // Arm before attempting to move anything. A reader may release its
+  // lock the instant the last rename fails, even in another process.
+  function beforeRepair() {
+    reopening?.close();
+    const pending = repair.duringRepair(file, () => {
+      if (!closing && !owner && pending === reopening) {
+        retryAt = 0;
+        maintain({});
+      }
+    });
+    reopening = pending;
+  }
   function maintain({ ids, gone, query }) {
     if (closing || Date.now() < retryAt) return;
     try {
@@ -167,7 +181,9 @@ function writeWorker({ file, catalog, observe, choices }) {
         // other application left. No timer probes for that transition.
         if (query && Date.now() - triedAt < 1000) return;
         triedAt = Date.now();
-        const made = createWriter({ file, catalog, onError: warn, progress, choices });
+        const made = createWriter({ file, catalog, onError: warn, progress, choices, beforeRepair });
+        reopening?.close();
+        reopening = null;
         if (!made) return; // the other application is maintaining it
         owner = made;
         watch = repair.observe(file, () => failed(made));
@@ -180,12 +196,20 @@ function writeWorker({ file, catalog, observe, choices }) {
       }
     } catch (err) {
       if (owner) failed(owner, err);
-      else { warn(err); retryAt = Date.now() + 30000; }
+      else {
+        if (!['EBUSY', 'EPERM', 'EACCES', 'ENOENT'].includes(err.code)) {
+          reopening?.close();
+          reopening = null;
+        }
+        warn(err);
+        retryAt = Date.now() + 30000;
+      }
     }
   }
   parentPort.on('message', async message => {
     if (message.close) {
       closing = true;
+      reopening?.close();
       watch?.close();
       try { await owner?.close(); } finally { parentPort.close(); }
       return;

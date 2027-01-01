@@ -33,4 +33,19 @@ function observe(file, notify) {
   return { id, close: () => watcher.close() };
 }
 
-module.exports = { marked, signal, observe };
+// A busy reader can hold Windows' last handle longer than a rename's
+// retries. Touch the existing marker *after* closing its SQLite connection.
+// Never rewrite the id. Other readers must still see the original signal.
+function released(file, id) {
+  if (!id || !marked(file, id)) return;
+  const now = new Date();
+  try { fs.utimesSync(file + '.repair', now, now); } catch { /* a new owner can have replaced it */ }
+}
+
+function duringRepair(file, resume) {
+  const watch = fs.watch(file + '.repair', { persistent: false }, resume);
+  watch.on('error', () => watch.close());
+  return watch;
+}
+
+module.exports = { marked, signal, observe, released, duringRepair };

@@ -1,6 +1,6 @@
 {
   "name": "harbor",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "description": "Run Claude Code, Codex, Cursor, and Gemini sessions side by side in desktop conversation windows with live transcripts.",
   "license": "MIT",
