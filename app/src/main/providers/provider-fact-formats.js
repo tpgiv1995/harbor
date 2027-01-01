@@ -44,4 +44,10 @@ module.exports = {
   'f1b9d0007cd1c3a1': 'de855f9475efa9c4',
   'fd0b21c7bb05c618': '1491d28f2cab1809',
   '7ec42c3cb8e358c5': '1491d28f2cab1809',
+  // When a Codex log was last written is read beside its head. A Codex row says so by its own mark
+  // (factsFormat) and is read again; what is saved of the others is unchanged.
+  'd5372e60cb040366': 'de855f9475efa9c4',
+  '7609cce75db32d52': 'de855f9475efa9c4',
+  '81f2c016445025f7': '1491d28f2cab1809',
+  '47e4e8adf892eefc': '1491d28f2cab1809',
 };

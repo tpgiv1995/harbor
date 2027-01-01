@@ -66,7 +66,10 @@ function runStateCue(session = {}, pane, header, now = Date.now()) {
   // direct connection carries the CLI's current state for this same process.
   const directIdle = session.claudeLine && session.agentStatus === 'idle';
   if (header?.blocked || alive && (session.agentStatus === 'blocked' || session.waits)) return { kind: 'blocked', label: 'needs your answer', ariaLabel: 'blocked: needs your answer' };
-  if (alive && !directIdle && (header?.working || session.agentStatus === 'working' || freshWorking(session.background, now))) {
+  // A Codex turn is open until Codex writes its end (delegations-worker.js). Whoever has the window's own header reads
+  // that end at once, and the list up to a minute later, so where there is a header it is believed.
+  const codexTurn = !header && session.background?.turnOpen;
+  if (alive && !directIdle && (header?.working || session.agentStatus === 'working' || codexTurn || freshWorking(session.background, now))) {
     const verb = header?.workingText || header?.text || 'Working';
     return { kind: 'running', label: verb, ariaLabel: `running: ${verb}` };
   }

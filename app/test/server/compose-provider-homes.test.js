@@ -232,6 +232,34 @@ test('a print-mode Gemini run in the same store is not a rail session on the pho
   assert.ok(!rows.some((row) => row.id === GEM_PRINT), 'headless runs belong to Orch, like codex exec runs');
 });
 
+// A Codex session at work for hours was "4h" with an empty grey ring on the phone: Windows leaves the time of an open
+// log alone, and nothing told the list that Codex was in a turn (2027-01-01).
+test('a Codex session at work is on the phone as working and as active now, though Windows calls its file old', async (t) => {
+  const { runStateCue } = require('../../src/shared/session-run-state.cjs');
+  const { composed, codexOther } = await compose(t);
+  const file = path.join(codexOther, 'sessions', '2026', '10', '31', `rollout-2026-10-31T10-00-00-${LIVE_OTHER}.jsonl`);
+  const line = (ms, type) => `${JSON.stringify({ timestamp: new Date(ms).toISOString(), type: 'event_msg', payload: { type } })}\n`;
+  const opened = (await fs.stat(file)).mtime;
+  const write = async (text) => { await fs.appendFile(file, text); await fs.utimes(file, opened, opened); };
+  const shown = async (right) => {
+    let row;
+    for (let i = 0; i < 400; i += 1) {
+      row = rowsOf((await composed.router.call('sidebar:get-state', {})).model).find((item) => item.id === LIVE_OTHER);
+      if (right(row)) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return row;
+  };
+  const began = Date.now() + 10 * 60_000; // a minute the file's own time cannot pass for
+  await write(line(began, 'task_started') + line(began + 1000, 'token_count'));
+  let row = await shown((item) => item.background?.turnOpen && item.lastActiveMs > Date.now());
+  assert.equal(row.lastActiveMs, Math.floor((began + 1000) / 60_000) * 60_000, 'to the minute, by its last line');
+  assert.equal(runStateCue(row)?.kind, 'running');
+  await write(line(began + 2000, 'task_complete'));
+  row = await shown((item) => item.background?.turnOpen === false);
+  assert.equal(runStateCue(row)?.kind, 'ready');
+});
+
 test('the phone hands the real bridge every provider option the desktop hands it (the drift that caused this)', async (t) => {
   const { cacheDir, codexMain, codexOther } = await compose(t);
   assert.equal(bridgeCalls.length, 1, 'composeServer built exactly one real bridge');

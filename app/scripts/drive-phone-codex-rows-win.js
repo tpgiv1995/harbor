@@ -47,6 +47,7 @@ const CODEX_DEFAULT = '01900000-aaaa-7000-8000-00000000000a';
 const CODEX_OTHER_1 = '01900000-bbbb-7000-8000-00000000000b';
 const CODEX_OTHER_2 = '01900000-cccc-7000-8000-00000000000c';
 const CODEX_OLD = '01900000-dddd-7000-8000-00000000000d';
+const CODEX_BUSY = '01900000-eeee-7000-8000-00000000000e';
 const CURSOR_OLD = '4692b1ae-1af9-4147-879c-65c0b0b48ca2';
 
 const PROMPTS = {
@@ -54,6 +55,7 @@ const PROMPTS = {
   [CODEX_OTHER_1]: 'Summarize the quarterly widget report',
   [CODEX_OTHER_2]: 'Compare the gadget pricing tiers',
   [CODEX_OLD]: 'Archived question about the gadget spec',
+  [CODEX_BUSY]: 'Rebuild the gadget catalog from the old sheets',
 };
 
 function iso(minutesAgo) { return new Date(Date.now() - minutesAgo * 60_000).toISOString(); }
@@ -121,6 +123,14 @@ async function makeFixture(root) {
   await writeRollout(codexOther, CODEX_OTHER_1, 4);
   await writeRollout(codexOther, CODEX_OTHER_2, 3);
   await writeRollout(codexOther, CODEX_OLD, 90);
+  // At work for four and a half hours, and its file still has the time it was opened at, as Windows leaves it (2027-01-01).
+  await writeRollout(codexOther, CODEX_BUSY, 270);
+  const busy = path.join(codexOther, 'sessions', '2026', '10', '31', `rollout-2026-10-31T10-00-00-${CODEX_BUSY}.jsonl`);
+  await fs.appendFile(busy, [
+    { timestamp: iso(269), type: 'event_msg', payload: { type: 'task_started' } },
+    { timestamp: iso(1), type: 'event_msg', payload: { type: 'agent_message', message: 'Half of the sheets are in.' } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(''));
+  await fs.utimes(busy, new Date(Date.now() - 270 * 60_000), new Date(Date.now() - 270 * 60_000));
 
   // Cursor: a finished session (its cwd is un-munged from a folder Harbor knows).
   const { mungeCwd } = require('../src/main/providers/provider-history.js');
@@ -142,14 +152,17 @@ async function makeFixture(root) {
   await fs.writeFile(path.join(claudeDir, `${CLAUDE_OLD}.jsonl`), claudeLines(CLAUDE_OLD, 'Rename the gadget helper', 200));
   await fs.writeFile(path.join(contextDir, `${CLAUDE_LIVE}.json`), JSON.stringify({ used_percentage: 43 }));
 
-  const pane = (id, agent, sessionId) => ({
-    id, cwd: work, pid: 5000 + id.length, agent, agent_session: sessionId, argv: [agent], created_at: iso(30),
+  const pane = (id, agent, sessionId, minutesAgo = 30) => ({
+    id, cwd: work, pid: 5000 + id.length, agent, agent_session: sessionId, argv: [agent], created_at: iso(minutesAgo),
   });
   const daemon = await startFakeSessiond(socket, [
     pane('pane-claude', 'claude', CLAUDE_LIVE),
     pane('pane-codex-default', 'codex', CODEX_DEFAULT),
     pane('pane-codex-other-1', 'codex', CODEX_OTHER_1),
     pane('pane-codex-other-2', 'codex', CODEX_OTHER_2),
+    pane('pane-codex-busy', 'codex', CODEX_BUSY, 271),
+    // Open, and nobody has written in it: no session, no file.
+    { ...pane('pane-codex-empty', 'codex', null, 2), provider_home: codexOther },
   ]);
 
   const { composeServer } = require(COMPOSE);
@@ -206,6 +219,12 @@ async function main() {
       title: node.querySelector('.session-title')?.textContent || '',
       live: Boolean(node.querySelector('.session-dot:is(.ready, .running, .blocked)')),
       meta: node.querySelector('.session-meta')?.textContent || '',
+      light: node.querySelector('.session-dot')?.className.split(' ').at(-1) || '',
+      badge: node.querySelector('.session-badge')?.textContent || '',
+      time: node.querySelector('.session-time')?.textContent || '',
+      maker: node.querySelector('.newsession-provider-mark')?.getAttribute('aria-label') || '',
+      drawn: getComputedStyle(node.querySelector('.newsession-provider-mark') || node).backgroundImage.includes('url('),
+      plan: node.querySelector('.plan-letter')?.textContent || '',
     })));
     console.log(`rows: ${JSON.stringify(rows)}`);
     await shot(page, '01-sessions-list');
@@ -221,6 +240,20 @@ async function main() {
       for (const id of [CODEX_DEFAULT, CODEX_OTHER_1, CODEX_OTHER_2]) assert.ok(named(PROMPTS[id]), `Codex row "${PROMPTS[id]}" is listed`);
       assert.ok(rows.some((row) => /widget auth flow/.test(row.title)), 'the Cursor session is listed');
       assert.ok(rows.some((row) => /flaky widget test/.test(row.title)), 'the Claude session is listed');
+      const row = (text) => rows.find((item) => item.title.includes(text));
+      const atWork = row(PROMPTS[CODEX_BUSY]);
+      assert.deepEqual([atWork.light, atWork.badge], ['running', 'Working'], 'a Codex session in a turn says so');
+      assert.match(atWork.time, /^(now|[12]m)$/, 'and was active when its last line was written, not when its file was opened');
+      assert.equal(row(PROMPTS[CODEX_OTHER_1]).light, 'ready', 'one that is not in a turn does not');
+      for (const item of rows) assert.ok(item.maker && item.drawn, `${item.title} shows its maker`);
+      assert.deepEqual([atWork.maker, atWork.plan], ['Codex', 'O']);
+      assert.deepEqual([row('flaky widget test').maker], ['Claude']);
+      assert.deepEqual([row('New Codex session')?.maker, row('New Codex session')?.plan], ['Codex', 'O'], 'an unused window is named for what it is');
+      await page.locator('.session-row', { hasText: 'New Codex session' }).first().click();
+      await page.waitForTimeout(1200);
+      await shot(page, '03-unused-window');
+      await page.getByRole('button', { name: /Switch session/ }).click();
+      await page.locator('.session-row').first().waitFor({ timeout: 10000 });
       // A tap opens a real conversation, not the "has not named its session" stub.
       await page.locator('.session-row', { hasText: PROMPTS[CODEX_OTHER_1] }).first().click();
       await page.waitForTimeout(1500);

@@ -296,3 +296,73 @@ test('incremental tool declarations do not consume the Codex rail title budget',
   const row = (await history.listSessions()).find(row => row.id === CODEX_ID);
   assert.equal(row.firstPrompt,'Fix the flaky widget test.');
 });
+
+// Codex keeps its log open, and Windows leaves the file's time at the moment it was opened.
+// A session at work for hours stood in the lists as hours old (2027-01-01).
+test('a Codex session was last active when its last line says, not when Windows says its log was written', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'provider-history-written-'));
+  const codexRoot = path.join(dir, 'codex-sessions');
+  const day = path.join(codexRoot, '2026', '07', '21');
+  await fs.mkdir(day, { recursive: true });
+  const file = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
+  const opened = new Date('2026-07-21T01:35:28.000Z');
+  const line = (timestamp, payload, type = 'event_msg') => `${JSON.stringify({ timestamp, type, payload })}\n`;
+  const write = async (text) => { await fs.appendFile(file, text); await fs.utimes(file, opened, opened); };
+  await write(line('2026-07-21T01:35:28.639Z', { session_id: CODEX_ID, cwd: '/home/user/dev/widget', originator: 'codex-tui' }, 'session_meta')
+    + line('2026-07-21T01:35:30.000Z', { type: 'user_message', message: 'Fix the flaky widget test.' }));
+  const { savedRows } = require('../support/saved-rows.js');
+  const saved = savedRows(path.join(dir, 'catalog.db'));
+  const open = () => createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved });
+  const history = open();
+  t.after(() => { history.close(); return fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
+  const look = async (from = history, how = 'listSessions') => (await from[how]()).find((row) => row.id === CODEX_ID);
+
+  // Four and a half hours on, in the same file, with the same file time.
+  await write(line('2026-07-21T06:05:00.000Z', { type: 'token_count' }));
+  let row = await look();
+  assert.equal(row.lastWriteMs, Date.parse('2026-07-21T06:05:00.000Z'));
+  assert.equal(row.lastActive, formatLocal(Date.parse('2026-07-21T06:05:00.000Z')));
+  assert.equal(row.title, 'Fix the flaky widget test.');
+  assert.equal(history.codexLogs()[0].mtimeMs, opened.getTime(), 'who keeps what it read under the size and time of the file gets that time');
+
+  // One line longer than the first look back, then half a line: the last whole time counts.
+  await write(line('2026-07-21T07:00:00.000Z', { type: 'item_completed', item: { text: 'x'.repeat(300_000) } }) + '{"timestamp":"2026-07-2');
+  row = await look();
+  assert.equal(row.lastWriteMs, Date.parse('2026-07-21T07:00:00.000Z'));
+
+  // A start shows the same before it asks one file.
+  const next = open();
+  t.after(() => next.close());
+  assert.equal((await look(next, 'listSaved')).lastWriteMs, Date.parse('2026-07-21T07:00:00.000Z'));
+
+  // A file time after the last line stands, as it always did.
+  const later = new Date('2026-07-22T00:00:00.000Z');
+  await fs.utimes(file, later, later);
+  row = await look(open());
+  assert.equal(row.lastWriteMs, later.getTime());
+  assert.ok(!('fileMs' in row));
+});
+
+test('a Codex row an earlier Harbor saved without that time is read again in the background', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'provider-history-rewritten-'));
+  const codexRoot = path.join(dir, 'codex-sessions');
+  const day = path.join(codexRoot, '2026', '07', '21');
+  await fs.mkdir(day, { recursive: true });
+  const file = path.join(day, `rollout-2026-07-21T01-35-28-${CODEX_ID}.jsonl`);
+  await fs.writeFile(file, [
+    JSON.stringify({ timestamp: '2026-07-21T01:35:28.639Z', type: 'session_meta', payload: { session_id: CODEX_ID, cwd: '/home/user/dev/widget' } }),
+    JSON.stringify({ timestamp: '2026-07-21T06:05:00.000Z', type: 'event_msg', payload: { type: 'user_message', message: 'widget' } })].join('\n'));
+  const opened = new Date('2026-07-21T01:35:28.000Z');
+  await fs.utimes(file, opened, opened);
+  const { size, mtimeMs } = await fs.stat(file);
+  const { FACTS_FORMAT } = require('../../src/main/providers/provider-history.js');
+  const { savedRows } = require('../support/saved-rows.js');
+  const saved = savedRows(path.join(dir, 'catalog.db'));
+  saved.save({ put: [{ provider: 'codex', id: CODEX_ID, path: file, size, mtimeMs, format: FACTS_FORMAT,
+    facts: { cwd: '/home/user/dev/widget', firstUser: 'widget', lineage: null } }], gone: [] });
+  const history = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved });
+  t.after(() => { history.close(); return fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
+  assert.equal((await history.listSessions())[0].lastWriteMs, opened.getTime(), 'what was saved is shown first');
+  assert.equal((await history.migrateEntries()).changed, 1);
+  assert.equal((await history.listSessions())[0].lastWriteMs, Date.parse('2026-07-21T06:05:00.000Z'));
+});

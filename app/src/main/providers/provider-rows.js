@@ -16,12 +16,13 @@ const ASK_AGAIN_MS = 5000;
 const toCatalog = ({ provider, id, path: file, size, mtimeMs, facts, format }) => ({
   provider, path: file, sessionId: id, size, mtime: mtimeMs / 1000, lastMs: mtimeMs, reader: format,
   cwd: facts.cwd, parentId: facts.lineage?.parentThreadId || null,
-  facts: { lineage: facts.lineage, isInternalSession: facts.isInternalSession }, first: facts.firstUser, recent: [],
+  facts: { lineage: facts.lineage, isInternalSession: facts.isInternalSession, ...(facts.writtenMs ? { writtenMs: facts.writtenMs } : null) }, first: facts.firstUser, recent: [],
 });
 // last_ms is the file's time to the last digit; `mtime` went through a division.
 const fromCatalog = (row) => ({
   provider: row.provider, id: row.sessionId, path: row.path, size: row.size, mtimeMs: row.lastMs, format: row.reader,
-  facts: { cwd: row.cwd, lineage: row.facts.lineage || null, isInternalSession: Boolean(row.facts.isInternalSession), firstUser: row.first },
+  facts: { cwd: row.cwd, lineage: row.facts.lineage || null, isInternalSession: Boolean(row.facts.isInternalSession), firstUser: row.first,
+    ...(row.facts.writtenMs ? { writtenMs: row.facts.writtenMs } : null) },
 });
 
 // The file of the version before, once.
@@ -260,7 +261,7 @@ function createProviderHistoryClient(catalog) {
     },
     // For the Files view, which must not walk and ask them all again, and drops what is not
     // in it. null until all of them were asked.
-    codexLogs: () => (complete ? ordered.filter(({ row }) => row.provider === 'codex').map(({ row, size }) => ({ file: row.path, sessionId: row.id, size, mtimeMs: row.lastWriteMs })) : null),
+    codexLogs: () => (complete ? ordered.filter(({ row }) => row.provider === 'codex').map(({ row, size }) => ({ file: row.path, sessionId: row.id, size, mtimeMs: row.fileMs ?? row.lastWriteMs })) : null),
     // Gemini's, with the folder its log does not name, and the session a helper agent works for.
     geminiLogs: () => (complete ? ordered.filter(({ row }) => row.provider === 'gemini').map(({ row, size }) => {
       let owner = row;

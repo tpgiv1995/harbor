@@ -5,15 +5,19 @@ import React from 'react';
 import { ProjectIcon } from './ProjectIcon.jsx';
 import { formatRelative } from './format.js';
 import { prettyModelId } from '../shell/model-label.js';
+import { PlanLetter } from '../capability/PlanChoices.jsx';
+import { providerLabel, sessionTitle } from '../provider-labels.cjs';
 
 export function SessionRow({
-  row, selected, onSelect, iconUrl, showProject = false,
+  row, selected, onSelect, iconUrl, showProject = false, profiles = null,
 }) {
   const { session } = row;
   const cue = runStateCue(session);
   const needsAnswer = cue?.kind === 'blocked';
   const working = cue?.kind === 'running';
-  const title = session.childTitle || session.title;
+  const title = sessionTitle(session);
+  const provider = session.provider || 'claude';
+  const plan = profiles?.find((item) => item.id === session.home);
   // What was looked at is known to the computer alone, so here an hour of quiet is enough for grey.
   const light = railStatus({ runState: cue, dormant: session.dormant, sinceMs: quietSince(session) });
 
@@ -38,6 +42,12 @@ export function SessionRow({
       <span className="session-body">
         <span className="session-title">{title}</span>
         <span className="session-meta">
+          {/* Whose session it is and on which plan, as in the computer's list. Without them a
+              Codex session could not be told from a Claude one here. */}
+          <span className="session-maker">
+            <span className="newsession-provider-mark" data-provider={provider} role="img" aria-label={providerLabel(provider)} />
+            {plan ? <PlanLetter plan={plan} /> : null}
+          </span>
           {showProject ? (
             <span className="session-project">{row.project?.label || session.project}</span>
           ) : session.subproject ? (

@@ -38,7 +38,7 @@ import { CopySessionIdButton, NewSessionHereButton } from './SessionActions.jsx'
 import { newSessionHerePreset } from './session-actions.cjs';
 import { ErrorBoundary } from '../../../src/renderer/ErrorBoundary.jsx';
 import './shell.css';
-import { providerLabel } from '../provider-labels.cjs';
+import { providerLabel, sessionTitle } from '../provider-labels.cjs';
 import { chatMount, draftOf, followedSessionId, moveDraft, renamedChats, unnamedDrafts } from './session-follow.cjs';
 import onTheirWay from '../composer/on-their-way.cjs';
 import queueModel from '../../../src/renderer/stage/queue-model.cjs';
@@ -138,7 +138,7 @@ function NotesScreen({ client }) {
 // text button in the corner.
 function SessionHeaderButton({ session, header, facts, iconUrl, onOpenBrowse }) {
   const project = session?.project && session.project !== '~' ? session.project : 'home';
-  const title = session ? (session.childTitle || session.title || 'Untitled session') : 'Choose a session';
+  const title = session ? sessionTitle(session) : 'Choose a session';
   const cue = runStateCue(session, null, header);
   const light = railStatus({ runState: cue, dormant: session?.dormant, sinceMs: Math.max(quietSince(session) || 0, header?.lastWriteMs || 0) });
   return (
@@ -629,6 +629,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
                 onClose={closeBrowse}
                 onNewSession={openNewSession}
                 fetchSlice={fetchSlice}
+                profiles={planProfiles}
               />
             </div>
           </div>

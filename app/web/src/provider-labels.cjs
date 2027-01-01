@@ -19,4 +19,12 @@ function providerLabel(provider, fallback = provider || 'Claude') {
   return PROVIDER_LABEL[provider] || fallback;
 }
 
-module.exports = { PROVIDER_LABEL, providerLabel };
+// What a session is called in the list and over its conversation. A window nobody has written in yet has no name of its
+// own, and two rows that both said "Live session" named neither the program nor what they were (2027-01-01).
+function sessionTitle(session) {
+  const title = session?.childTitle || session?.title || '';
+  if (/^(live|pane):/.test(session?.id || '') && (!title || title === 'Live session')) return `New ${providerLabel(session.provider)} session`;
+  return title || 'Untitled session';
+}
+
+module.exports = { PROVIDER_LABEL, providerLabel, sessionTitle };

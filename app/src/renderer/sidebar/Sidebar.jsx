@@ -169,7 +169,9 @@ const SessionRailRow = React.memo(function SessionRailRow({ onPeek, session, inT
       const provider = providerIdentity(session.provider);
       const disabled = session.isWindowsEra;
       const isChild = subSessionReadOnly(session);
-      const runState = runStateCue(session, undefined, inTurn ? { working: true } : undefined, clock);
+      // An open Codex window that is not in a turn has read the end of it, before the list does.
+      const header = inTurn ? { working: true } : isOpen && session.provider === 'codex' ? { working: false } : undefined;
+      const runState = runStateCue(session, undefined, header, clock);
       const displayTitle = isChild && session.childTitle ? session.childTitle : session.title;
       const status = railStatus({ runState, attention: attentionState, dormant: session.dormant, sinceMs: quietSince(session), now: clock });
       const renamable = canRenameSession(session);

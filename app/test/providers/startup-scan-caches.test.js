@@ -79,7 +79,7 @@ test('the catalog imports unchanged stage 1 head facts without a background rere
   // The two reader fingerprints before the move, for CRLF and LF checkouts.
   const crlf = fs.readFileSync(require.resolve('../../src/main/providers/provider-history.js'), 'utf8').includes('\r\n');
   saved.save({ put: [{ provider: 'codex', id: CODEX_ID, path: file, size, mtimeMs,
-    format: crlf ? '1491d28f2cab1809' : 'de855f9475efa9c4',
+    format: `${crlf ? '1491d28f2cab1809' : 'de855f9475efa9c4'}:written`,
     facts: { cwd: '/home/user/dev/widget', firstUser: 'widget', lineage: null } }], gone: [] });
   const provider = createProviderHistory({ codexRoot, cursorRoot: path.join(dir, 'none'), metadataFile: path.join(dir, 'meta.json'), saved });
   t.after(() => provider.close());

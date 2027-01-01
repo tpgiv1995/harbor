@@ -502,3 +502,46 @@ test('new Gemini logs share the old fold time budget and stay due until read', a
   assert.equal((await scanner(fresh, 'gemini')).signal.working, true);
   assert.equal(scanner.provisional(), false);
 });
+
+test('an open Codex window is in a turn until Codex writes its end, however long it is silent', async (t) => {
+  const { runStateCue } = require('../../src/shared/session-run-state.cjs');
+  const dir = tmp(t); const now = T0 + 5 * 60 * 60 * 1000;
+  const row = (id, records) => ({ id, provider: 'codex', path: write(path.join(dir, `${id}.jsonl`), records, T0), cwd: '/work/project', lastWriteMs: T0 });
+  const rows = [
+    // Silent for almost five hours in one command.
+    row(DONE, [ev(T0, { type: 'task_started' }), ev(T0 + 60_000, { type: 'token_count' })]),
+    row(FAILED, [ev(T0, { type: 'task_started' }), ev(T0 + 60_000, { type: 'task_complete' })]),
+    // Left open by a program that was killed; the window it is resumed in began later.
+    row(CUT, [ev(T0, { type: 'task_started' })]),
+    // At work, and in no window here.
+    row(PLAIN, [ev(T0, { type: 'task_started' })]),
+  ];
+  const since = { [DONE]: T0 - 1000, [FAILED]: T0 - 1000, [CUT]: T0 + 1000 };
+  const result = await scanRows(rows, [DONE, FAILED, CUT], now, { homes: [], contextCacheDir: dir }, since);
+  const said = new Map(result.parents.map((parent) => [parent.id, parent.background]));
+  assert.equal(said.get(DONE).turnOpen, true);
+  assert.equal(said.get(FAILED).turnOpen, false);
+  assert.equal(said.get(FAILED).lastTurnEndMs, T0 + 60_000);
+  assert.equal(said.get(CUT).turnOpen, false);
+  assert.ok(!said.has(PLAIN));
+  const cue = (id, header) => runStateCue({ id, provider: 'codex', isLive: true, background: said.get(id) }, null, header, now)?.kind;
+  assert.equal(cue(DONE), 'running', 'the list, and the phone, say that it works');
+  assert.equal(cue(FAILED), 'ready');
+  assert.equal(cue(CUT), 'ready');
+  // Its own window reads the end at once, up to a minute before the list does.
+  assert.equal(cue(DONE, { working: false }), 'ready');
+});
+
+test('an open Codex window with helpers keeps them and says its turn', async (t) => {
+  const dir = tmp(t); const now = T0 + 60 * 60 * 1000;
+  const rows = [
+    { id: PARENT, provider: 'codex', path: write(path.join(dir, 'parent.jsonl'), [ev(T0, { type: 'task_started' })], T0), cwd: '/work/project', lastWriteMs: T0 },
+    { id: SUB, provider: 'codex', path: write(path.join(dir, 'sub.jsonl'), [ev(T0 + 1000, { type: 'task_started' })], T0), cwd: '/work/project', lastWriteMs: T0,
+      lineage: { kind: 'subagent', parentThreadId: PARENT } },
+  ];
+  const result = await scanRows(rows, [PARENT], now, { homes: [], contextCacheDir: dir }, { [PARENT]: T0 - 1000 });
+  const mine = result.parents.filter((parent) => parent.id === PARENT);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].background.turnOpen, true);
+  assert.equal(result.built.groups.find((group) => group.parentId === PARENT)?.agents.length ?? 1, 1);
+});

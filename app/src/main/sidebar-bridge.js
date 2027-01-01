@@ -531,7 +531,7 @@ function createSidebarBridge(options = {}) {
     // Links by folder and time are drawn from ALL sessions. One drawn while some are still
     // missing can name the wrong parent, and it is saved for good (CATALOG.md, contract 1).
     if (!listComplete()) return;
-    const liveSince = Object.fromEntries(resolvedPanes().filter((pane) => pane.agent === 'gemini' && sessionId(pane)).map(pane => [
+    const liveSince = Object.fromEntries(resolvedPanes().filter((pane) => ['gemini', 'codex'].includes(pane.agent) && sessionId(pane)).map(pane => [
       sessionId(pane), pane.gemini_launch_id ? { launchId: pane.gemini_launch_id, since: Date.parse(pane.created_at) || 0 } : Date.parse(pane.created_at) || 0,
     ]));
     const result = await delegationIndex.scan(historySessions, liveIds, liveSince).catch((error) => { settled = true; listedOnce = true; throw error; });
@@ -573,8 +573,8 @@ function createSidebarBridge(options = {}) {
       const background = parents.get(row.id)?.background;
       row.ownerEvidence = parents.get(row.id)?.ownerEvidence;
       if (background) row.background = { ...background, tasks: undefined, outstanding: (background.outstanding || []).map(({ command, prompt, rounds, ...task }) => (neverEnds({ ...task, command }) ? { ...task, standing: true } : task)) };
-      // Only an open Gemini window has an entry; what a closed one ran died with it.
-      else if (row.provider === 'gemini') row.background = null;
+      // Only an open Gemini or Codex window has an entry; what a closed one ran died with it.
+      else if (row.provider === 'gemini' || row.provider === 'codex') row.background = null;
       row.delegatedBy = parentOf(row);
       membershipChanged ||= wasSubSession !== isSubSession(row);
       patches.set(id, { background: row.background || null, ownerEvidence: row.ownerEvidence || null,

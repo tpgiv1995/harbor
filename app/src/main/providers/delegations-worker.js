@@ -372,6 +372,14 @@ function shellBackground(row, commands) {
     working: Boolean(signal.working), awaitingFinal: false,
     lastInTurnMs: signal.working ? signal.lastSignalMs || 0 : 0, lastSignalMs: signal.lastSignalMs || 0 };
 }
+// WHETHER AN OPEN CODEX WINDOW IS IN A TURN (2027-01-01). Codex says when one begins and ends, and nothing while a
+// command runs for an hour, so a turn is open until its end is written: no time runs out on it. Only one that began in
+// this window counts: a turn left open by a program that was killed is over (transcript.js, heldByPane). `turnOpen` is
+// for the lists. An open window reads the end itself, and sooner (session-run-state.cjs).
+function codexTurn({ signal = {}, lastWriteMs = 0 }, since) {
+  return { turnOpen: Boolean(signal.working && since && signal.startedMs >= since),
+    lastTurnEndMs: signal.endedMs || 0, lastSignalMs: Math.max(signal.lastSignalMs || 0, lastWriteMs || 0) };
+}
 // Null: nothing asks for another look by the clock.
 const soonest = (a, b) => (a === null ? b : b === null ? a : Math.min(a, b));
 // What an open Gemini window still runs, by its status line. The line of an earlier launch of the conversation says
@@ -435,7 +443,7 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, live
     scanned.add(row.id);
     try {
       const entry = await scan(row.path, 'codex', hint(row));
-      row.signal = entry.signal; row.lastWriteMs = entry.mtimeMs;
+      row.signal = entry.signal; row.lastWriteMs = Math.max(row.lastWriteMs || 0, entry.mtimeMs);
     } catch { /* unreadable linked evidence remains unknown */ }
   };
   // Discovery: live or recent Codex rollouts are read first, because a Codex
@@ -477,7 +485,16 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, live
   }
   for (const row of providers) if (linked.has(row.id)) await scanProvider(row);
   const built = buildDelegationGroups(parents, allRows, now, links);
-  return { parents: [...parents.filter(row => row.provider !== 'gemini'), ...geminiParents], providers, built, nextMs: Number.isFinite(nextMs) ? nextMs : null };
+  // Every open Codex window has an entry; one with helpers has it already.
+  const openTurns = [];
+  for (const row of providers) {
+    if (!live.has(row.id)) continue;
+    const turn = codexTurn(row, liveSince[row.id]);
+    const parent = parents.find((item) => item.id === row.id);
+    if (parent) parent.background = { ...parent.background, ...turn };
+    else openTurns.push({ id: row.id, background: { tasks: [], ...turn } });
+  }
+  return { parents: [...parents.filter(row => row.provider !== 'gemini'), ...geminiParents, ...openTurns], providers, built, nextMs: Number.isFinite(nextMs) ? nextMs : null };
 }
 // Whether agy's own file says that a helper was stopped. A helper without that file is not looked for again for a minute: 100 of
 // them cost 100 failed reads, one after the other, on every listing.

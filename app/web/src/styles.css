@@ -429,11 +429,21 @@ input {
 
 .session-meta {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-top: 2px;
   color: var(--fnt);
   font-size: 12px;
 }
+
+.session-maker {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+.session-maker .newsession-provider-mark { flex-basis: 13px; width: 13px; height: 13px; border-radius: 3px; }
+.session-maker .plan-letter { width: 16px; height: 16px; border-radius: 4px; font-size: 10.5px; line-height: 1; }
 
 .session-project {
   overflow: hidden;

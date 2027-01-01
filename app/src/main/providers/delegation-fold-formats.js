@@ -10,4 +10,9 @@ module.exports = {
   'd3526cbe931a0ba7': 'ac0a1ec2d6e46670',
   '21b4906ba2faac92': '677bec954772a007',
   'ac9bda31aec84a1d': 'b5e9eaa1c17542b8',
+  // 2027-01-01: whether an open Codex window is in a turn is told from the fold, after it.
+  '27a9ce25d7812782': 'd87c600f555e1211',
+  'c9ce957646cedbf7': '858b07ef7ebb0b68',
+  '38edbc0417d23932': '1d5d37fc6a6d63a7',
+  'f2fbffe2f228cef4': 'ac9e16b69c17a433',
 };

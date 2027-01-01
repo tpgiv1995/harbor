@@ -88,8 +88,10 @@ const FACTS_FORMAT = (() => {
   const digest = hash.digest('hex').slice(0, 16);
   return require('./provider-fact-formats.js')[digest] || digest;
 })();
-// Earlier Gemini heads lack the start time used by the lane join. Other providers keep their format.
-const factsFormat = provider => provider === 'gemini' ? FACTS_FORMAT + ':started' : FACTS_FORMAT;
+// Earlier Gemini heads lack the start time used by the lane join, and earlier Codex facts the
+// time of the last line (codexWrittenMs). Other providers keep their format.
+const FACTS_MARK = { gemini: ':started', codex: ':written' };
+const factsFormat = provider => FACTS_FORMAT + (FACTS_MARK[provider] || '');
 // A first prompt can be a whole pasted document, and every reader of it goes
 // through oneLine with a max of at most 400, so the stored copy is collapsed
 // and clipped well past that: oneLine(stored, max) === oneLine(original, max)
@@ -103,12 +105,52 @@ function storableFacts(facts) {
     lineage: facts.lineage || null,
     firstUser: firstUser == null ? null : (collapsed ? collapsed.slice(0, 2000) : firstUser.slice(0, 1)),
     isInternalSession: Boolean(facts.isInternalSession),
+    ...(facts.writtenMs ? { writtenMs: facts.writtenMs } : null),
   };
+}
+
+// WHEN A CODEX SESSION LAST DID SOMETHING STANDS IN ITS LAST LINE (2027-01-01). Codex keeps its
+// log open, and Windows leaves the file's time where it was when the log was opened: 3,132 of
+// 3,770 logs of December were behind, one by 93 hours, and it stays so after Codex has ended.
+// A session that had worked for four and a half hours stood in the list as four hours old,
+// below everything touched since. Its size does move, so the log is read again when it grows,
+// and this reads only the end of it. A picture or a long command output can be one line of
+// megabytes, so the look back widens before it gives up. Null: the file's own time stands (a
+// compressed log is closed, and was packed days later).
+const LINE_START = '\n{"timestamp":"';
+const WRITTEN_TAIL_BYTES = 64 * 1024;
+const WRITTEN_TAIL_MAX = 4 * 1024 * 1024;
+async function codexWrittenMs(file) {
+  if (!file.endsWith('.jsonl')) return null;
+  const handle = await fsp.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    for (let span = WRITTEN_TAIL_BYTES; ; span *= 8) {
+      const from = Math.max(0, size - span);
+      const bytes = Buffer.alloc(size - from);
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, from);
+      const tail = bytes.subarray(0, bytesRead);
+      // The last one may still be being written: then the one before it.
+      for (let at = tail.lastIndexOf(LINE_START); at >= 0; at = at ? tail.lastIndexOf(LINE_START, at - 1) : -1) {
+        const begin = at + LINE_START.length;
+        const end = tail.indexOf('"', begin);
+        const ms = end > 0 && end - begin < 40 ? Date.parse(tail.toString('latin1', begin, end)) : NaN;
+        if (Number.isFinite(ms)) return ms;
+      }
+      if (!from || span >= WRITTEN_TAIL_MAX) return null;
+    }
+  } finally { await handle.close(); }
+}
+
+async function extractRowFacts(file, provider) {
+  const facts = await extractHeadFacts(file, provider);
+  const writtenMs = provider === 'codex' ? await codexWrittenMs(file) : null;
+  return writtenMs ? { ...facts, writtenMs } : facts;
 }
 
 // Read complete records: a large session_meta line must not consume the entire
 // title budget. Stop early once a real prompt is found, with a bounded scan.
-async function extractRowFacts(file, provider) {
+async function extractHeadFacts(file, provider) {
   // The first Codex record is unbounded (it currently embeds the system
   // prompt), so cwd + lineage use the complete-line reader rather than this
   // module's bounded conversation head.
@@ -476,10 +518,16 @@ function createProviderHistory(options = {}) {
   let sideRefused = false; // a small file beside the logs, likewise
   let folderRefused = null; // in the walk of that listing; null: it walked nothing
 
+  // `fileMs` is there when the file's own time is another one: a reader that keeps what it
+  // read under the file's size and time (codexLogs) needs that one.
+  const writtenAt = (fileMs, writtenMs = 0) => {
+    const ms = Math.max(fileMs, writtenMs || 0);
+    return { lastActive: formatLocal(ms), lastWriteMs: ms, ...(ms > fileMs ? { fileMs } : null) };
+  };
   // The transcript's own facts, and nothing from anywhere else.
   const rowOf = (file, entry, stat, facts) => ({
     id: entry.id,
-    lastActive: formatLocal(stat.mtimeMs),
+    ...writtenAt(stat.mtimeMs, facts.writtenMs),
     project: (facts.cwd ? projectLabelForCwd(facts.cwd) : entry.projectHint) || entry.projectHint || '',
     isInternalSession: Boolean(facts.isInternalSession),
     title: facts.lineage?.kind === 'guardian' ? (oneLine(facts.firstUser) || 'approval review')
@@ -487,7 +535,6 @@ function createProviderHistory(options = {}) {
         : oneLine(facts.firstUser) || `(${entry.provider} session)`,
     lineage: facts.lineage || null,
     delegatedBy: facts.lineage?.parentThreadId || null,
-    lastWriteMs: stat.mtimeMs,
     firstPrompt: facts.firstUser ? oneLine(facts.firstUser, 400) : null,
     cwd: facts.cwd || null,
     provider: entry.provider,
@@ -526,7 +573,7 @@ function createProviderHistory(options = {}) {
         silent.add(file);
         waiting.add(file);
         fileRefused = true;
-        return hit ? { ...hit.row, lastActive: formatLocal(stat.mtimeMs), lastWriteMs: stat.mtimeMs } : rowOf(file, entry, stat, facts);
+        return hit ? { ...hit.row, ...writtenAt(stat.mtimeMs, hit.row.lastWriteMs) } : rowOf(file, entry, stat, facts);
       }
     }
     // Asked by itself meanwhile (askNow), and later than this.

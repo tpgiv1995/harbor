@@ -3842,7 +3842,9 @@ function createTranscriptProvider(options = {}) {
   // differs from the last one sent and goes out the moment it changes.
   const emitUpdate = (entry, payload, { onlyIfChanged = false } = {}) => {
     if (closed || open.get(entry.sessionId) !== entry) return;
-    const stat = entry.lastMtimeMs;
+    // A Codex log keeps the time it was opened at (provider-history.js, codexWrittenMs), so its last line says.
+    const stat = entry.provider === 'codex' && entry.lastMtimeMs
+      ? Math.max(entry.lastMtimeMs, Date.parse(entry.parser.header.lastEventTs) || 0) : entry.lastMtimeMs;
     // Exact owner liveness: the teed pid is checked against the process
     // table, with the cmdline required to still be a claude (pid reuse
     // guard). The mtime beacon is only a fallback for sessions whose tee

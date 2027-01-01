@@ -44,6 +44,7 @@ export function SessionBrowser({
   onClose,
   onNewSession,
   fetchSlice: fetchSliceProp,
+  profiles = null,
 }) {
   // AppShell already owns a loaded sidebar model. This component used to open
   // a SECOND useSidebar subscription and fall back to the pre-built `rows`
@@ -242,6 +243,7 @@ export function SessionBrowser({
                   selected={row.session.id === activeSessionId}
                   iconUrl={row.iconUrl}
                   showProject={showProject}
+                  profiles={profiles}
                   onSelect={(session) => {
                     onPick(session);
                     onClose();
@@ -259,7 +261,7 @@ export function SessionBrowser({
             </div>
           ) : null}
           {slice?.truncated ? (
-            <p className="browser-note">Showing the {slice.shown} most recent{searching ? ' matches' : ''}. Search to reach older sessions.</p>
+            <p className="browser-note">Showing the {slice.shown.toLocaleString('en-US')} most recent{searching ? ' matches' : ''}. Search to reach older sessions.</p>
           ) : null}
           {list.map((row) => {
             if (row.kind === 'project') {
@@ -299,6 +301,7 @@ export function SessionBrowser({
                 selected={row.session.id === activeSessionId}
                 iconUrl={row.iconUrl}
                 showProject={showProject}
+                profiles={profiles}
                 onSelect={(session) => {
                   onPick(session);
                   onClose();
