@@ -37,6 +37,13 @@ function parseEmitLine(line) {
 function createHistoryProvider(options = {}) {
   const defaults = deriveDefaults();
   const provider = new EventEmitter();
+  if (options.search) {
+    provider.words = require('../conversation-search/service.cjs').createSearch({
+      cacheDir: options.cacheDir || defaults.paths.cacheDir,
+      projectsDir: options.projectsPath || defaults.paths.projectsDir,
+      program: options.program, log: line => provider.emit('log', line),
+    });
+  }
   // The sessions out of the catalog (CATALOG.md): it answers from what it knew at once and
   // looks at the files behind that. `program` names a file of its own for the phone server.
   const catalog = options.catalog || createCatalogThread({
@@ -53,6 +60,8 @@ function createHistoryProvider(options = {}) {
     // the first answer.
     onChanged: () => provider.emit('history-changed'),
     onNamed: (id) => provider.emit('named', id),
+    search: Boolean(provider.words),
+    onSaved: change => provider.words?.changed(change),
   });
   const watchFactory = options.watchFactory || ((target, cb) => watchPath(target, { recursive: true }, cb));
   const debounceMs = options.debounceMs ?? 5000;
@@ -158,6 +167,7 @@ function createHistoryProvider(options = {}) {
   let complete = false;
   provider.hold = () => {
     holding = true;
+    provider.words?.hold();
     clearTimeout(timer);
     timer = firstChangeAt = null;
     if (!watcher || reported.has(null) || reported.has('') || reported.size > heldLimit) {
@@ -173,6 +183,7 @@ function createHistoryProvider(options = {}) {
     try {
       // noteChanged acknowledges enqueue. A wake needs the commits too.
       const others = await catalog.drain(names, wake);
+      if (wake) provider.words?.wake();
       // Windows may report no write until somebody stats the open file.
       // Ask only known live sessions here, without searching for missing ids.
       const programs = {};
@@ -226,13 +237,14 @@ function createHistoryProvider(options = {}) {
   provider.titleIndex = catalog;
   provider.providerHistory = options.providers ? createProviderHistoryClient(catalog) : null;
   provider.close = () => {
+    const released = provider.words?.close();
     ended = true; clearTimeout(rearmTimer);
     clearTimeout(timer);
     timer = null;
     firstChangeAt = null;
     if (watcher) watcher.close();
     watcher = null;
-    return catalog.close?.();
+    return Promise.all([catalog.close?.(), released]);
   };
   return provider;
 }

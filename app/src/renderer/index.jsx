@@ -8,6 +8,7 @@ import later from './stage/later.cjs';
 import { lastReply } from './stage/step-rows.cjs';
 import conversationTools from './stage/conversation-tools.cjs';
 import replyTools from './stage/reply-tools.cjs';
+import { revealMessage } from './stage/use-found-message.js';
 import { Jump } from './jump/Jump.jsx';
 import jumpModel from './jump/jump-model.cjs';
 import { useRetainedAdds } from './RetainedAdds.jsx';
@@ -625,8 +626,8 @@ function App() {
     });
   };
 
-  const openSession = useCallback((session, preferredSlot, { background = false } = {}) => {
-    if (!session?.id || session.isWindowsEra) return;
+  const openSession = useCallback((session, preferredSlot, { background = false, reading = false } = {}) => {
+    if (!session?.id || (session.isWindowsEra && !reading)) return;
     if (background) {
       setStagePersist((prev) => placeBackgroundTile(prev, session.id, { isResolvable: isTileResolvableRef.current, maxTiles: MAX_TILES }));
       return;
@@ -636,8 +637,9 @@ function App() {
     setView('agents');
     setStagePersist((prev) => {
       const existing = prev.tiles.find((t) => t.sessionId === session.id);
+      const focus = reading && prev.focusedId ? { focusedId: session.id } : {};
       if (existing) {
-        return { ...prev, selectedId: session.id, tiles: prev.tiles.map((t) => (t === existing ? { ...t, lastSel: Date.now() } : t)) };
+        return { ...prev, ...focus, selectedId: session.id, tiles: prev.tiles.map((t) => (t === existing ? { ...t, ...(reading && { tty: false }), lastSel: Date.now() } : t)) };
       }
       let tiles = [...prev.tiles];
       if (tiles.length >= MAX_TILES) {
@@ -655,7 +657,7 @@ function App() {
         isResolvable: isTileResolvableRef.current,
         maxTiles: MAX_TILES,
       });
-      return { ...prev, tiles, selectedId: session.id };
+      return { ...prev, ...focus, tiles, selectedId: session.id };
     });
   }, [setView]);
 
@@ -1937,7 +1939,11 @@ function App() {
     const { id } = item;
     if (item.kind === 'command' && id === 'hide') { cycleSharing(); return; }
     if (item.kind === 'command' && id === 'protect') { saveSharing({ contentProtection: !writer.requested().contentProtection }); return; }
-    if (item.kind === 'session') {
+    if (item.kind === 'message') {
+      setOrchSessions(previous => new Map(previous).set(id, item.session));
+      openSession(item.session, undefined, { reading: true });
+      revealMessage(item.hit, item.query);
+    } else if (item.kind === 'session') {
       setView('agents');
       openSession(sessionsWithSynthetic.get(id), undefined, { background: beside });
     } else if (item.kind === 'file') window.harbor.artifacts.openExternal({ path: id });

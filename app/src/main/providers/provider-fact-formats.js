@@ -50,4 +50,9 @@ module.exports = {
   '7609cce75db32d52': 'de855f9475efa9c4',
   '81f2c016445025f7': '1491d28f2cab1809',
   '47e4e8adf892eefc': '1491d28f2cab1809',
+  // Reading a search hit adds no fields to the saved session facts.
+  'd6399ec33eb17de4': 'de855f9475efa9c4',
+  '9d6b4997b116cc68': 'de855f9475efa9c4',
+  '2ccc5d85414aa60b': '1491d28f2cab1809',
+  'b6a53c2a8be784fd': '1491d28f2cab1809',
 };

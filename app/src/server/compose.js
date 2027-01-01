@@ -247,6 +247,7 @@ async function composeServer(options = {}) {
     // groups, on the phone only.
     projectLabelForCwd,
     history: options.history || createHistoryProvider({
+      search: true,
       projectsPath: config.paths.projectsDir,
       cacheDir: config.paths.cacheDir,
       profiles: config.profiles,
@@ -300,6 +301,7 @@ async function composeServer(options = {}) {
     try { preferences = normalizePreferences(JSON.parse(await fs.readFile(configFile, 'utf8')).preferences); } catch { /* as it was */ }
   };
   const transcript = options.transcript || createTranscriptProvider({
+    messageLocation: (id, hit) => sidebar.messageLocation(id, hit),
     geminiModelsFile: config.paths.cacheDir && path.join(config.paths.cacheDir, 'gemini-models.json'),
     // The phone draws the checklist, not the edited-files card.
     turnCards: () => preferences.turnCards,
@@ -486,7 +488,9 @@ async function composeServer(options = {}) {
   const handlers = {
     // The phone's projection (phone-rail.js): live rows plus the drawer's window,
     // or a capped search across all history. Never the whole history model.
-    'sidebar:get-state': (payload) => projectRail(sidebar.getState(), payload || {}, { contextPct }),
+    'sidebar:get-state': (payload) => payload?.scope === 'messages'
+      ? sidebar.searchMessages(payload)
+      : projectRail(sidebar.getState(), payload || {}, { contextPct }),
     // The live task meter under the window header, parsed off the pane's
     // status line: numbers only, read-only (channels.js moved it to remote-safe
     // 2026-10-11 so the phone header can show it).
@@ -542,6 +546,10 @@ async function composeServer(options = {}) {
     'transcript:open': async (payload = {}, ctx = {}) => {
       const { clientId } = ctx;
       const { sessionId } = payload;
+      if (payload.hit != null) {
+        if (clientId && !clientResources.holds(clientId, 'transcript', sessionId)) return { ok: false };
+        return transcript.messages({ sessionId, hit: payload.hit });
+      }
       const pending = { sessionId, gone: false };
       if (clientId) {
         if (!opening.has(clientId)) opening.set(clientId, new Set());
@@ -608,7 +616,7 @@ async function composeServer(options = {}) {
     },
     'orchestration:list-delegations': () => sidebar.listDelegations(),
     'orchestration:list-sub-sessions': (request) => sidebar.listSubSessions(request),
-    'orchestration:get-session': ({ id }) => sidebar.getSession(id),
+    'orchestration:get-session': ({ id }) => sidebar.lookupSession ? sidebar.lookupSession(id) : sidebar.getSession(id),
     'session:send-queue': ({ sessionId } = {}) => sessionSend.getQueueState(sessionId),
     'session:cancel-send': ({ sessionId, sendId } = {}) => sessionSend.cancelQueued(sessionId, sendId),
     'session:interrupt': async ({ paneId, sessionId = null } = {}) => {

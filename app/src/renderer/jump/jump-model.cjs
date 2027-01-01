@@ -1,8 +1,7 @@
 'use strict';
 
-// Ctrl+K: one box that finds a session, a file an agent made, or a command
-// (Jump.jsx draws it). Every rule and every word is here. Pure: the caller
-// passes `now`, and rows are read, never changed.
+// Ctrl+K's local session, file, and command rows. Jump.jsx adds
+// conversation results. The caller passes `now` and rows stay unchanged.
 
 const GROUP_LIMIT = 8;
 const RECENT_SHOWN = 6;
@@ -12,16 +11,16 @@ const RECENT_KEPT = 12;
 const WORDS = {
   toggle: 'Search everything (Ctrl+K)',
   dialog: 'Jump to',
-  placeholder: 'Jump to a session, a file or a command',
+  placeholder: 'Search sessions, messages, files, and commands',
   footer: 'Enter opens. Ctrl+Enter opens beside. Use > for commands, / for files, task followed by a title to add a task.',
   nothing: 'Nothing matches',
-  nothingElse: 'No session or command matches',
-  nothingYet: 'Type to find a session, a file or a command',
+  nothingElse: 'No session, message, or command matches',
+  nothingYet: 'Search sessions, messages, files, and commands',
 };
-const FILES_ARE = 'Files are the pages, pictures, PDFs and videos agents made in the last 14 days.';
+const FILES_ARE = 'Files are the pages, pictures, PDFs, and videos agents made in the last 14 days.';
 const SEARCHED = {
-  all: `This box searches session titles, projects and first messages, file names and paths, and commands. ${FILES_ARE}`,
-  files: `Only file names, projects and paths were searched. ${FILES_ARE}`,
+  all: `This box searches session titles, projects, messages, file names, paths, and commands. ${FILES_ARE}`,
+  files: `Only file names, projects, and paths were searched. ${FILES_ARE}`,
   commands: 'Only commands were searched. Delete the > to search everything.',
 };
 const STATE_WORDS = { needs: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' };

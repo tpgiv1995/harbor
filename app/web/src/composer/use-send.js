@@ -88,6 +88,7 @@ export function useSend({ sessionId, paneId, onSent }) {
 
   const send = useCallback(async (words, images = []) => {
     const text = markSentFrom(words, deviceOf(navigator));
+    window.dispatchEvent(new CustomEvent('harbor-conv-follow', { detail: { sessionId } }));
     setSending(true);
     setStatus(null);
     const pane = paneId ? { paneId } : null;

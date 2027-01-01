@@ -1,5 +1,5 @@
 import React, {
-  useCallback, useEffect, useMemo, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { loadSettings } from '../rpc/client.js';
 import { useOptionalRpc } from '../rpc/rpc-context.jsx';
@@ -18,7 +18,47 @@ import {
   saveCollapsedProjects,
   splitBrowserRows,
 } from './rows.js';
+import hits from '../../../src/renderer/jump/message-hits.cjs';
+import { MessageHit, messageStatus, useMessageSearch } from '../../../src/renderer/jump/MessageSearch.jsx';
+import { revealMessage } from '../../../src/renderer/stage/use-found-message.js';
 import './browser.css';
+
+function MessageList({ query, fetchSlice, client, onPick, onClose, catalog }) {
+  const read = useCallback((term, before) => fetchSlice({ scope: 'messages', query: term, before }), [fetchSlice]);
+  const page = useMessageSearch(query, read, catalog);
+  const [failed, fail] = useState(false);
+  const request = useRef(null);
+  const list = useRef(null);
+  const status = messageStatus(page);
+  useLayoutEffect(() => {
+    fail(false);
+    list.current.scrollTop = 0;
+    return () => { request.current = null; };
+  }, [query]);
+  const choose = async hit => {
+    const ticket = {};
+    request.current = ticket;
+    const session = await client.call('orchestration:get-session', { id: hit.sessionId }).catch(() => null);
+    if (request.current !== ticket) return;
+    if (!session) { fail(true); return; }
+    onPick(session);
+    revealMessage(hit, query);
+    onClose();
+  };
+  return <div ref={list} className="session-browser-list browser-messages" aria-busy={page.loading || undefined}>
+    {failed && <p className="browser-note" role="alert">That conversation could not be opened. Search again for the latest results.</p>}
+    {status && <p role="status" className="browser-note">{status}
+      {!page.loading && <button type="button" className="browser-refresh" onClick={page.retry}>{page.failed ? 'Try again' : 'Refresh'}</button>}</p>}
+    {!query ? <div className="message-prompt"><strong>Search all conversations</strong>
+      <p>Find what you or an agent wrote. Use quotes to match an exact phrase.</p></div>
+      : !page.rows.length && !status && !page.next ? <p className="browser-note" role="status">No matching messages. {hits.hint(query)}</p> : null}
+    {page.rows.map(hit =>
+      <button key={hit.id} type="button" className="browser-message" disabled={page.pending} onClick={() => choose(hit)}>
+        <MessageHit hit={hit} query={page.query || query} />
+      </button>)}
+    {!page.failed && page.next ? <button type="button" className="browser-more" onClick={page.more} disabled={page.loading}>More messages</button> : null}
+  </div>;
+}
 
 function Chevron({ collapsed }) {
   return (
@@ -45,6 +85,7 @@ export function SessionBrowser({
   onNewSession,
   fetchSlice: fetchSliceProp,
   profiles = null,
+  messagesFirst = false,
 }) {
   // AppShell already owns a loaded sidebar model. This component used to open
   // a SECOND useSidebar subscription and fall back to the pre-built `rows`
@@ -55,13 +96,15 @@ export function SessionBrowser({
   // and 31 before and after collapsing a project. Prefer the model handed
   // down; keep the local subscription only as a fallback.
   const client = useOptionalRpc();
-  const { model: ownModel, fetchSlice: ownFetchSlice } = useSidebar(client);
+  const { model: ownModel, fetchSlice: ownFetchSlice } = useSidebar(modelProp && fetchSliceProp ? null : client);
   const liveModel = modelProp?.projects?.length ? modelProp : ownModel;
   const fetchSlice = fetchSliceProp || ownFetchSlice;
   const { serverUrl } = loadSettings();
   const { iconUrl } = useProjectIcons(client, serverUrl);
 
   const [query, setQuery] = useState('');
+  const [messages, setMessages] = useState(messagesFirst);
+  const search = useRef(null);
   const [prefs, setPrefs] = useState(loadBrowserPrefs);
 
   // The pushed list is the phone projection (live + 48 h, 2026-10-11). A wider
@@ -72,7 +115,7 @@ export function SessionBrowser({
   const searching = needle.length >= 2;
   const [slice, setSlice] = useState(null);
   useEffect(() => {
-    if (!open || !fetchSlice || (!wantsWide && !searching)) { setSlice(null); return undefined; }
+    if (messages || !open || !fetchSlice || (!wantsWide && !searching)) { setSlice(null); return undefined; }
     const request = searching
       ? { query: needle, days: 'all', limit: 300 }
       : { days: prefs.filter.kind === 'all' ? 'all' : Number(prefs.filter.days), limit: 1000 };
@@ -83,7 +126,7 @@ export function SessionBrowser({
       }).catch(() => {});
     }, searching ? 250 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [open, fetchSlice, wantsWide, searching, needle, prefs.filter]);
+  }, [open, messages, fetchSlice, wantsWide, searching, needle, prefs.filter]);
   const model = useMemo(() => (slice ? mergeRailModels(slice.model, liveModel) : liveModel), [slice, liveModel]);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState(loadCollapsedProjects);
@@ -116,6 +159,7 @@ export function SessionBrowser({
       // Only fall back to the unfiltered prop when there is genuinely no model
       // at all, never when the user has actually chosen a filter or collapsed
       // something: falling back there is what made the controls inert.
+      if (messages) return [];
       const source = (model?.projects?.length ? model : null);
       if (!source) return _rows?.length ? _rows : [];
       return buildBrowserRows(source, {
@@ -127,7 +171,7 @@ export function SessionBrowser({
         expandedOlder,
       });
     },
-    [model, _rows, iconUrl, prefs, query, collapsedProjects, expandedOlder],
+    [messages, model, _rows, iconUrl, prefs, query, collapsedProjects, expandedOlder],
   );
 
   const { pinned, list } = useMemo(
@@ -152,7 +196,10 @@ export function SessionBrowser({
               <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <h2 className="session-browser-title">Sessions</h2>
+          <div className="browser-scope" role="group" aria-label="Search in">
+            <button type="button" aria-pressed={!messages} onClick={() => setMessages(false)}>Sessions</button>
+            <button type="button" aria-pressed={messages} onClick={() => { setMessages(true); search.current?.focus(); }}>Messages</button>
+          </div>
           {onNewSession ? (
             <button type="button" className="session-browser-add" onClick={onNewSession} aria-label="New session">
               <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
@@ -171,13 +218,21 @@ export function SessionBrowser({
             <input
               autoComplete="off"
               type="search"
-              placeholder="Search sessions"
+              ref={search}
+              autoFocus={messagesFirst}
+              placeholder={messages ? 'Search all messages' : 'Search sessions'}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search sessions"
+              aria-label={messages ? 'Search messages' : 'Search sessions'}
             />
+            {messages && query && <button type="button" className="browser-clear" aria-label="Clear search"
+              onMouseDown={event => event.preventDefault()} onClick={() => { setQuery(''); search.current?.focus(); }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>}
           </div>
-          <button
+          {!messages && <button
             type="button"
             className={`browser-filter-toggle${controlsOpen ? ' open' : ''}`}
             aria-expanded={controlsOpen}
@@ -187,10 +242,10 @@ export function SessionBrowser({
             <span className="browser-filter-label">{activeFilterLabel}</span>
             <span className="browser-filter-sep">·</span>
             <span className="browser-filter-group">{prefs.grouping === 'date' ? 'Date' : 'Project'}</span>
-          </button>
+          </button>}
         </div>
 
-        {controlsOpen ? (
+        {!messages && controlsOpen ? (
           <div id="browser-filter-panel" className="browser-filter-panel" role="region" aria-label="Filter and group sessions">
             <div className="browser-filter-chips" role="group" aria-label="Time window">
               {BROWSER_FILTER_OPTIONS.map((option) => (
@@ -225,6 +280,7 @@ export function SessionBrowser({
       </div>
 
       <div className="session-browser-body">
+        {messages ? <MessageList query={needle} catalog={liveModel} client={client} fetchSlice={fetchSlice} onPick={onPick} onClose={onClose} /> : <>
         {pinned.length > 0 ? (
           <div className="session-browser-pinned" aria-label="Needs your answer">
             {pinned.map((row) => {
@@ -310,6 +366,7 @@ export function SessionBrowser({
             );
           })}
         </div>
+        </>}
       </div>
     </div>
   );

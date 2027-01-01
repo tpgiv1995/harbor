@@ -79,7 +79,7 @@ export function NeedsTray(tools) {
     const run = timing(data?.blocks);
     const silent = data?.header?.working && run.due <= now;
     const minutes = silent && Math.floor((now - run.last) / 60000);
-    const line = silent ? 'no sign for ' + minutes + (minutes === 1 ? ' minute' : ' minutes')
+    const line = silent ? 'no sign for ' + minutes.toLocaleString() + (minutes === 1 ? ' minute' : ' minutes')
       : [run.label, run.title, run.line].filter(Boolean).join(' · ') || 'Working';
     return { id, title: session.title || session.project, project: session.project, line, silent,
       due: data?.header?.working && run.due, when: spell(now - Date.parse(data?.header?.turn?.startTs || run.since)) };

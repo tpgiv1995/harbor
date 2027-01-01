@@ -282,7 +282,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   );
   const workMeter = useWorkMeter(session, pane, Boolean(header?.working) && !awaitingAnswer, meterPrompt);
   const timing = header?.working && !awaitingAnswer ? work.timing(blocks) : {};
-  const quiet = timing.due <= Date.now() ? 'quiet ' + Math.floor((Date.now() - timing.last) / 60000) + ' min' : '';
+  const quiet = timing.due <= Date.now() ? 'quiet ' + Math.floor((Date.now() - timing.last) / 60000).toLocaleString() + ' min' : '';
   const [meterTime, meterTokens] = (workMeter?.label || '').split(' · ');
   const showTip = (event) => setTaskTip(event.currentTarget.getBoundingClientRect());
   const hideTip = () => setTaskTip(null);
@@ -457,7 +457,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
           ) : null}
           {session.delegationSummary?.total ? <button className="orch-pill delegation-pill" type="button" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onOpenDelegations(); }}>agents {session.delegationSummary.running} running / {session.delegationSummary.total}</button> : null}
           <OrchestrationPill summary={queueSummary} onClick={onOpenOrch} />
-          {readOnly ? <span className="ro-flag" title="Orchestration worker: read-only">read-only</span> : null}
+          {readOnly ? <span className="ro-flag" title={session.isWindowsEra ? 'Conversation from a previous system' : 'Orchestration worker: read-only'}>read-only</span> : null}
           {runState && (runState.kind !== 'ready' || quiet) ? <span className={`runstate-verb runstate-${runState.kind}`} title={runState.tooltip ? undefined : quiet || runState.label} {...tipHandlers}>{quiet || runState.label}</span> : null}
           </div>
           <div className="wh-ctl">
@@ -549,6 +549,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
       ) : (
         <WorkTime.Provider value={workMeter?.now}>
         <Conversation
+          ready={Boolean(data)}
           sinceSeen={sinceSeen} looking={looking} onQuote={onQuote ? quoteReply : null}
           onReview={onReview ? review : null} onFile={onFile ? showFile : null}
           provider={session.provider}

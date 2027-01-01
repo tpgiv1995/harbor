@@ -3,7 +3,7 @@
 const keys = [
   ['@', 'Name another session. Type to narrow the list, Enter to choose or Escape to keep the text.'],
   ['B / A / N', 'In a picture preview, draw a box, arrow or number. Ctrl+Z undoes. Done and Escape keep your edits.'],
-  ['Ctrl+K', 'Find a session, file, setting, plan or command.'],
+  ['Ctrl+K', 'Find a session, message, file, setting, plan, or command.'],
   ['Ctrl+Shift+P', 'Point at it in a page or picture. Escape stops pointing.'],
   ['Up / Down', 'In an empty message box, recall an earlier message or return to an empty box.'],
   ['Ctrl+F', 'Choose from your messages across the session. Type to search loaded messages. Enter goes forward and Shift+Enter goes back.'],
@@ -45,6 +45,7 @@ const topics = [
   ]],
   ['Sessions and plans', [
     'Rest on a session for half a second to read its full title, state, last prompt and last reply. Click to open it. Right-click for rename, archive and resume options.',
+    'Press Ctrl+K to search all conversations. Choose Messages to see only questions and replies. Put a phrase in quotes to match the words in order. Choose a result to read it in the chat.',
     'Click the rail search to filter that list. In Ctrl+K start with > for commands or / for files. Ctrl+Enter opens a session beside the others. Type task followed by a title to add to My Day.',
     'Type jobs: to find sessions with background work. Search for bulk to close finished windows, open sessions that need you or keep only this window. Open the windows just closed restores the last group. The grid holds 16 windows.',
     'Click the arrow beside plan usage to fold it. The line keeps plan letters and percentages at 75% or higher. New session shows the branch, uncommitted changes and available plan room.',

@@ -14,6 +14,13 @@ function createRailRest({ sidebar, clock = systemClock, enabled = true, logger, 
   let closed = false;
   let work = 0;
   let since, periodic, names;
+  let settling = false;
+  function listed() {
+    if (sidebar.settled?.() === false) return;
+    settling = false;
+    sidebar.emitter.off('history-refreshed', listed);
+    idle();
+  }
   const clients = new Set();
 
   function later(fn, ms) {
@@ -26,6 +33,14 @@ function createRailRest({ sidebar, clock = systemClock, enabled = true, logger, 
     if (!enabled || closed || work || clients.size || hasTranscripts() || state !== 'ready') return;
     clock.clearTimeout(timer);
     timer = later(() => {
+      // A wake drains pending file reports. During the initial catalog
+      // walk that would wait behind every log on disk, even with the
+      // saved list already visible. Keep serving it through that walk.
+      if (sidebar.settled?.() === false && sidebar.emitter?.on) {
+        if (!settling) sidebar.emitter.on('history-refreshed', listed);
+        settling = true;
+        return;
+      }
       state = 'resting';
       since = clock.now();
       names = 0;
@@ -151,7 +166,12 @@ function createRailRest({ sidebar, clock = systemClock, enabled = true, logger, 
       });
     },
     update, run,
-    close() { closed = true; clock.clearTimeout(timer); clock.clearTimeout(throttle); },
+    close() {
+      closed = true;
+      if (settling) sidebar.emitter.off('history-refreshed', listed);
+      clock.clearTimeout(timer);
+      clock.clearTimeout(throttle);
+    },
   };
 }
 

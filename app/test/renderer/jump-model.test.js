@@ -302,12 +302,12 @@ test('nothing found says what was searched', () => {
   assert.match(all.body, /last 14 days/);
   assert.match(words('/zz', 'files').body, /^Only file names/);
   assert.match(words('>zz', 'commands').body, /Delete the >/);
-  assert.equal(words('', 'all').title, 'Type to find a session, a file or a command');
+  assert.equal(words('', 'all').title, 'Search sessions, messages, files, and commands');
 });
 
 test('with the files missing, nothing is claimed about them', () => {
   for (const gone of [{ files: null }, { files: null, filesError: 'boom' }]) {
-    assert.deepEqual(jump.emptyWords({ query: 'zz', scope: 'all', ...gone }), { title: 'No session or command matches', body: '' });
+    assert.deepEqual(jump.emptyWords({ query: 'zz', scope: 'all', ...gone }), { title: 'No session, message, or command matches', body: '' });
     assert.equal(jump.emptyWords({ query: '/zz', scope: 'files', ...gone }), null);
     assert.equal(jump.emptyWords({ query: '>zz', scope: 'commands', ...gone }).title, 'Nothing matches');
   }

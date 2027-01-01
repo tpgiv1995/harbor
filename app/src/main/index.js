@@ -989,7 +989,8 @@ function registerIpc() {
     userDataPath: app.getPath('userData'),
   });
 
-  ipcMain.handle('sidebar:get-state', () => sidebarBridge.getState());
+  ipcMain.handle('sidebar:get-state', (_event, request) => request?.scope === 'messages'
+    ? sidebarBridge.searchMessages(request) : sidebarBridge.getState());
   ipcMain.handle('daemon:get-banner', () => daemonBanner);
   ipcMain.handle('daemon:details', async () => {
     const health = await pingDaemonOnce({ env: process.env, sessionStorePolicy, requestTimeoutMs: 3000 });
@@ -1367,7 +1368,9 @@ function registerIpc() {
 
   // ---- Slate conversation surface ----
   ipcMain.handle('transcript:select', (_event, { sessionId }) => transcriptProvider.select(sessionId));
-  ipcMain.handle('transcript:open', (_event, payload) => transcriptProvider.open(payload.sessionId, payload));
+  ipcMain.handle('transcript:open', (_event, payload) => payload?.hit != null
+    ? transcriptProvider.messages({ sessionId: payload.sessionId, hit: payload.hit })
+    : transcriptProvider.open(payload.sessionId, payload));
   ipcMain.handle('transcript:run', (_event, payload) => transcriptProvider.run(payload));
   ipcMain.handle('transcript:step', (_event, payload) => transcriptProvider.step(payload));
   ipcMain.handle('transcript:plan', (_event, payload) => transcriptProvider.plan(payload));
@@ -1918,7 +1921,7 @@ function registerIpc() {
 
   ipcMain.handle('orchestration:list-delegations', () => sidebarBridge.listDelegations());
   ipcMain.handle('orchestration:list-sub-sessions', (_event, request) => sidebarBridge.listSubSessions(request));
-  ipcMain.handle('orchestration:get-session', (_event, { id }) => sidebarBridge.getSession(id));
+  ipcMain.handle('orchestration:get-session', (_event, { id }) => sidebarBridge.lookupSession(id));
   async function listOrchestrationRuns() {
     const queues = await delegateProvider.listQueues();
     const historyRows = await orchHistoryRows(queues);
@@ -3035,6 +3038,7 @@ app.whenReady().then(async () => {
   // Decided once, for the index that shows the names and the titler that writes them.
   const titlesFile = process.env.HARBOR_TITLES_FILE || path.join(harborConfig.paths.cacheDir, 'session-titles.json');
   const historyProvider = createHistoryProvider({
+    search: true,
     projectsPath: harborConfig.paths.projectsDir,
     cacheDir: harborConfig.paths.cacheDir,
     profiles: harborConfig.profiles,
@@ -3135,6 +3139,7 @@ app.whenReady().then(async () => {
   // Conversation-surface plumbing: transcript tailing, the command-bar send
   // engine, and the provisional session<->pane link registry.
   transcriptProvider = createTranscriptProvider({
+    messageLocation: (id, hit) => sidebarBridge.messageLocation(id, hit),
     geminiModelsFile: path.join(harborConfig.paths.cacheDir, 'gemini-models.json'),
     turnCards: () => normalizePreferences(harborConfig.preferences).turnCards,
     getSessionMeta: (id) => sidebarBridge.getSessionMeta(id),

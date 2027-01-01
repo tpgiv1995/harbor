@@ -910,6 +910,18 @@ function createSidebarBridge(options = {}) {
       backgroundScanMs: Date.now() - providersDone,
     };
     publish();
+    if (settled && history.words) {
+      // A rollout copied between plans can have two active files. Use
+      // the same winner as getSessionMeta, even if its copy is older.
+      const copies = new Map();
+      if (historyById.size < historySessions.length) {
+        for (const row of providerRows) {
+          const chosen = historyById.get(row.id)?.path;
+          if (chosen && row.path !== chosen) copies.set(row.id, chosen);
+        }
+      }
+      history.words.start(copies);
+    }
     emitter.emit('history-refreshed');
     if (!releasing) providerLinker?.resolveTitlesNow?.();
   });
@@ -1209,6 +1221,16 @@ function createSidebarBridge(options = {}) {
         dormant: !live.has(row.id) && sleptSince(dormantSessions[row.id], parseLocalDateTime(row.lastActive)?.getTime() || 0),
       })), request);
     },
+    // A pick can arrive between a watch report and the next merged list,
+    // including during the first walk. Look up only the named conversation.
+    // A short lookup that found nothing cannot authorize an action.
+    async lookupSession(id) {
+      if (history.look && !historyById.has(id) && /^[a-f0-9-]{36}$/i.test(id)) {
+        const answer = await history.look([id], {}, { far: false });
+        if (answer[id]?.state === 'known') takeLooked(answer);
+      }
+      return this.getSession(id);
+    },
     getSession: (id) => {
       const row = historyById.get(id);
       if (!row) return null;
@@ -1236,6 +1258,24 @@ function createSidebarBridge(options = {}) {
     },
     setRailPromoted,
     railPromoted: (id) => railPromotions.has(id),
+    // Search is another projection of the session list. Join just this
+    // page to the actual rows, including conversations outside the rail.
+    async searchMessages({ query, before } = {}) {
+      if (!history.words || typeof query !== 'string') return { ok: false, rows: [] };
+      const result = await history.words.search(query, before);
+      const rows = [];
+      for (const hit of result.rows || []) {
+        const row = historyById.get(hit.sessionId);
+        if (!row || (row.provider || 'claude') !== hit.provider) continue;
+        rows.push({ ...hit, worker: isSubSession(row), project: row.project, title: row.title || row.firstPrompt || '' });
+      }
+      // The other client can already have indexed a conversation
+      // while this client's first list is still on its way.
+      const merging = !settled && rows.length < (result.rows?.length || 0);
+      return { ...result, rows, merging };
+    },
+    messageLocation: (id, hit) => Number.isSafeInteger(hit?.id) && typeof hit.match === 'string' && historyById.has(id)
+      ? history.words?.locate(id, hit) : null,
     getSessionLabel: (id) => {
       const row = historyById.get(id);
       return row ? { title: row.title, project: row.project } : null;

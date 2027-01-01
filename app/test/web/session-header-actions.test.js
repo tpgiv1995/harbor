@@ -165,7 +165,10 @@ test('while disconnected both session buttons step aside for the connection pill
   const source = readSrc('shell/AppShell.jsx');
   assert.match(source, /\{disconnected \? null : <NewSessionHereButton/);
   assert.match(source, /\{disconnected \? null : <CopySessionIdButton/);
-  assert.match(readSrc('shell/shell.css'), /\.hdr-kicker \.hdr-project \{ flex: 0 0\.25 auto/, 'squeezed, the status loses characters before the project name');
+  const css = readSrc('shell/shell.css');
+  assert.match(css, /\.hdr-kicker \.hdr-project \{ flex: 0 1 auto/, 'a long folder gives back the full excess width');
+  assert.match(css, /\.hdr-kicker \.hdr-status \{ flex: none/, 'the status stays beside a long project');
+  assert.match(css, /\.hdr-status \.hdr-meter \{ display: none/, 'on a phone the part to drop first is the meter');
 });
 
 test('the New session sheet belongs to one open: cleared on close and preset change, Start waits for this open\'s list', () => {

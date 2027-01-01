@@ -71,6 +71,8 @@ test('no pulse without a time to stand on, and a clock behind the file reads as 
 });
 
 test('a length of time in words', () => {
+  assert.equal(spell(2805 * 3600000 + 4 * 60000), (2805).toLocaleString() + ' h 04 min');
+  assert.equal(spell(1000 * 3600000), (1000).toLocaleString() + ' h');
   assert.deepEqual([40, 400, 4000, 4600, 60_000, 80_000, 7_500_000, 7_200_000].map(spell), ['under 0.1 s', '0.4 s', '4 s', '4.6 s', '1 min', '1 min 20 s', '2 h 05 min', '2 h']);
 });
 

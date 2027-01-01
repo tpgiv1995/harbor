@@ -144,7 +144,8 @@ function spell(ms) {
   if (s < 60) return `${s} s`;
   if (s < 3600) return s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`;
   const m = Math.round(s / 60);
-  return m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m / 60} h`;
+  const hours = Math.floor(m / 60).toLocaleString();
+  return m % 60 ? `${hours} h ${String(m % 60).padStart(2, '0')} min` : `${hours} h`;
 }
 
 const SAID_AFTER_MS = 10_000;

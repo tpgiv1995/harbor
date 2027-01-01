@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.12.0 (2027-01-01)
+
+- **Find an old message.** Choose Search or press Ctrl+K on your computer. On your phone, tap the magnifying glass. Type words from a question or reply to see who wrote it and when. Choose a match to read it in the conversation. If a log has no message time, Saved shows when the file was last saved. Harbor builds the search index on your computer in the background, starting with recent chats.
+
 ## 0.11.1 (2027-01-01)
 
 - **Codex sessions show what they are doing, on the phone and in the list.** One that had worked for hours could stand there as hours old, with a grey light and no word that it was busy, below everything you had touched since. It now says Working until Codex ends its turn, and its time is that of its last line. Windows does not update the time of a file that a program keeps open, and that was the time Harbor showed. After the update, the times of older Codex sessions correct themselves over a few minutes.

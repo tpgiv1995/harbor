@@ -19,6 +19,7 @@ import { useHookAsks } from '../ask/use-hook-asks.js';
 import { SessionBrowser } from '../browse/SessionBrowser.jsx';
 import { ProjectIcon } from '../rail/ProjectIcon.jsx';
 import { Composer } from '../composer/Composer.jsx';
+import { ProjectName } from '../../../src/renderer/jump/MessageSearch.jsx';
 import { NewSessionSheet } from '../newsession/NewSessionSheet.jsx';
 import { SettingsSheet } from '../settings/SettingsSheet.jsx';
 import { CapabilitySheet } from '../capability/CapabilitySheet.jsx';
@@ -146,7 +147,7 @@ function SessionHeaderButton({ session, header, facts, iconUrl, onOpenBrowse }) 
       {session ? <ProjectIcon label={session.project} url={iconUrl} /> : null}
       <span className="hdr-id">
         <span className="hdr-kicker">
-          <span className="hdr-project">{session ? project : 'Harbor'}</span>
+          <span className="hdr-project">{session ? <ProjectName label={project} /> : 'Harbor'}</span>
           {session ? <SessionStatus facts={facts} /> : null}
         </span>
         <span className="hdr-title">{title}</span>
@@ -265,6 +266,7 @@ export function SessionBody({ client, session, onHeader }) {
         sessionId={session.id}
         provider={session.provider}
         blocks={blocks}
+        ready={!stale && !loading}
         waiting={session.claudeLine && session.agentStatus === 'blocked'}
         header={header}
         empty={empty}
@@ -549,6 +551,13 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
                 /> : <ViewHeader view={view} />}
                 <div className="hdr-tools" ref={toolsRef}>
                 {disconnected ? <ConnectionPill long={offlineLong} error={connectionError} onRetry={retryNow} /> : null}
+                {view === 'chat' && !disconnected && (
+                  <button type="button" className="btn-ghost hdr-act hdr-search" onClick={() => setBrowseOpen('messages')} aria-label="Search messages">
+                    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                      <circle cx="8.4" cy="8.4" r="5.8" /><path d="m12.9 12.9 4.5 4.5" />
+                    </svg>
+                  </button>
+                )}
                 {view === 'chat' && activeSession ? (
                   <>
                     {/* Offline neither button has a job worth its room: a new session
@@ -622,6 +631,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
             <div className="shell-drawer">
               <SessionBrowser
                 open
+                messagesFirst={browseOpen === 'messages'}
                 model={model}
                 rows={browserRows}
                 activeSessionId={activeId}

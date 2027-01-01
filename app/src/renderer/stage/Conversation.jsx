@@ -1,6 +1,8 @@
 import { markPicture } from './ImagePreview.jsx';
 import work from './work.cjs';
 import { LiveLine, Additions, Evidence } from './Work.jsx';
+import { FoundContext } from './FoundContext.jsx';
+import { useFoundMessage, useFoundPlace } from './use-found-message.js';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CloseMark } from '../Marks.jsx';
 import { createPortal } from 'react-dom';
@@ -292,7 +294,7 @@ function Find({ items, locate, close, sessionId, jump }) {
 const readEarlier = globalThis.window?.harbor?.transcript?.earlier || null;
 
 export const Conversation = memo(function Conversation({
-  sessionId, sinceSeen, looking = false, onQuote, blocks: liveBlocks, header, empty, emptyAction = null, provider, onReview = null, onFile, tail = null,
+  sessionId, ready = true, sinceSeen, looking = false, onQuote, blocks: liveBlocks, header, empty, emptyAction = null, provider, onReview = null, onFile, tail = null,
 }) {
   const [find, setFind] = useState(0);
   useEffect(() => {
@@ -304,29 +306,19 @@ export const Conversation = memo(function Conversation({
   const holdBelow = useRef(null);
   const beforeRows = useCallback(() => holdBelow.current?.(), []);
   const earlier = useEarlier({ sessionId, blocks: liveBlocks, completeFrom: header?.completeFrom, read: readEarlier, beforeRows });
-  const [archive, display] = useState(null);
-  const [target, point] = useState(null);
+  const found = useFoundMessage({
+    sessionId, ready, life: header?.completeFrom?.life, rows: earlier.rows,
+    read: payload => window.harbor.transcript.open(payload), closeFind: () => setFind(0),
+  });
+  const { archive, display, target, point } = found;
   const blocks = archive?.blocks || earlier.rows;
-  useEffect(() => {
-    const resume = e => { if (e.detail?.sessionId === sessionId) display(null); };
-    window.addEventListener('harbor-conv-follow', resume);
-    return () => window.removeEventListener('harbor-conv-follow', resume);
-  }, [sessionId]);
-  useEffect(() => { display(null); point(null); }, [sessionId, header?.completeFrom?.life]);
   const { scrollRef, contentRef, onScroll: keepPlace, onImageLoad, locate, follow, hold, holdAt, release } = useConversationScroll({
     sessionId,
     hasBlocks: blocks.length > 0,
     layoutDeps: [blocks, header?.working],
   });
-  React.useLayoutEffect(() => {
-    if (!target) return;
-    locate(target.key);
-    const row = [...contentRef.current.children].find(child => child.dataset.anchor === target.key);
-    if (row) row.dataset.flash = 'true';
-    const timer = setTimeout(() => point(null), 1800);
-    return () => { clearTimeout(timer); if (row) delete row.dataset.flash; };
-  }, [target, locate, contentRef]);
   const { opened, toggle } = useOpenRows(blocks, { hold, release });
+  useFoundPlace({ target, point, locate, contentRef, opened, toggle });
   const latest = useAwayFromLatest({ scrollRef, blocks, follow });
   const { settle } = earlier;
   const steps = useMemo(() => ({
@@ -387,6 +379,8 @@ export const Conversation = memo(function Conversation({
   return (
     <PictureSession.Provider value={sessionId}>
     <StepSource.Provider value={steps}>
+    <FoundContext {...found} rows={liveBlocks} working={header?.working} away={latest.away} needsAnswer={Boolean(tail)}
+      latest={() => { display(null); point(null); follow(); }} />
     {find > 0 && <Find key={find} sessionId={sessionId} jump={(key, page) => { display(page || null); point({ key }); }} items={items} locate={locate} close={() => { setFind(0); window.dispatchEvent(new Event('harbor-focus-composer')); }} />}
     {/* Ctrl+C and right-click Copy both land here: the clipboard gets clean
         formatting instead of Harbor's dark theme (copy-flavors.cjs). */}
@@ -406,11 +400,10 @@ export const Conversation = memo(function Conversation({
           ])
         )}
         {header?.rewindWarning && <div className="conv-note warn">{header.rewindWarning}</div>}
-        {tail}
+        {!archive && tail}
         {active && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
       </div>
-      {archive ? <button className="archive-latest" onClick={() => { display(null); point(null); follow(); }}>Back to latest</button>
-        : <JumpToLatest {...latest} since={since} />}
+      {!archive && <JumpToLatest {...latest} away={latest.away && !found.loaded} since={since} />}
     </div>
     </StepSource.Provider>
     </PictureSession.Provider>

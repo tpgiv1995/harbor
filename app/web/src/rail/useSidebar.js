@@ -49,7 +49,7 @@ export function useSidebar(client) {
   const fetchSlice = useCallback(async (request) => {
     if (!client || client.getState() !== CONNECTION.connected) return null;
     const state = await client.call('sidebar:get-state', request);
-    return state?.model ? state : null;
+    return request?.scope === 'messages' || state?.model ? state : null;
   }, [client]);
 
   // A slow safety net only: pushes and the refresh on every reconnect keep the

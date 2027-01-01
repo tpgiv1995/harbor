@@ -91,7 +91,13 @@ export function useSessionFacts({ client, session, header, pane, background = nu
 
 export function SessionStatus({ facts }) {
   if (!facts?.status) return null;
-  return <span className={`hdr-status hdr-status-${facts.status.kind}`}>{facts.status.label}</span>;
+  const { kind, label } = facts.status;
+  const brief = { working: 'Working', off: 'Not running', idle: 'Idle', quiet: 'Idle' }[kind];
+  return <span className={`hdr-status hdr-status-${kind}`} title={label} aria-label={label}>
+    {brief && label.startsWith(brief)
+      ? <>{brief}<span className="hdr-meter">{label.slice(brief.length)}</span></>
+      : label}
+  </span>;
 }
 
 export function SessionMeta({ facts }) {

@@ -3,6 +3,8 @@ import { LiveLine, Additions, Evidence } from '../../../src/renderer/stage/Work.
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Markdown } from '../md/index.jsx';
+import { FoundContext } from '../../../src/renderer/stage/FoundContext.jsx';
+import { useFoundMessage, useFoundPlace } from '../../../src/renderer/stage/use-found-message.js';
 import { useConversationScroll } from '../../../src/renderer/stage/use-conversation-scroll.js';
 import messageTimes from '../../../src/renderer/stage/message-time.cjs';
 import turnMeta from '../../../src/renderer/stage/turn-meta.cjs';
@@ -227,10 +229,16 @@ const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day
 });
 
 export const Conversation = memo(function Conversation({
-  client, sessionId, provider, blocks, header, empty, waiting = false, emptyAction = null, topAction = null, tail = null,
+  client, sessionId, provider, blocks: liveBlocks, ready = true, header, empty, waiting = false, emptyAction = null, topAction = null, tail = null,
 }) {
   const day = useSyncExternalStore(subscribeDay, currentDay);
-  const { scrollRef, contentRef, onScroll: keepPlace, onImageLoad, follow } = useConversationScroll({
+  const found = useFoundMessage({
+    sessionId, ready, life: header?.completeFrom?.life, rows: liveBlocks,
+    read: payload => client.call('transcript:open', payload),
+  });
+  const { archive, display, target, point } = found;
+  const blocks = archive?.blocks || liveBlocks;
+  const { scrollRef, contentRef, onScroll: keepPlace, onImageLoad, follow, locate } = useConversationScroll({
     sessionId,
     hasBlocks: blocks.length > 0,
     layoutDeps: [blocks, header?.working],
@@ -246,9 +254,11 @@ export const Conversation = memo(function Conversation({
     });
   }, []);
 
+  useFoundPlace({ target, point, locate, contentRef, opened: expandedGroups, toggle: toggleGroup });
   const loadRun = useCallback((key) => client.call('transcript:run', { sessionId, key }), [client, sessionId]);
-  const view = useMemo(() => work.report(blocks, Boolean(header?.working)), [blocks, header?.working]);
-  const active = useMemo(() => header?.working ? work.currentWork(blocks) : null, [blocks, header?.working]);
+  const working = !archive && Boolean(header?.working);
+  const view = useMemo(() => work.report(blocks, working), [blocks, working]);
+  const active = useMemo(() => working ? work.currentWork(blocks) : null, [blocks, working]);
   const items = useMemo(() => stepRows.groupSteps(stepRows.withPictures(blocks)), [blocks]);
 
   // A WAY BACK TO THE LATEST (2026-10-21 review). A reader scrolled up is left
@@ -268,13 +278,16 @@ export const Conversation = memo(function Conversation({
     }
   };
   const jumpToLatest = useCallback(() => {
+    display(null);
+    point(null);
     setAway(false);
     follow();
-  }, [follow]);
-  const unseen = away ? replyTools.newMessages(blocks, awayBaseRef.current) : 0;
+  }, [display, point, follow]);
+  const unseen = away && !archive ? replyTools.newMessages(blocks, awayBaseRef.current) : 0;
 
   return (
     <div className="conv-glass">
+      <FoundContext {...found} rows={liveBlocks} working={header?.working} away={away} needsAnswer={Boolean(tail)} latest={jumpToLatest} />
       <div className="conv" ref={scrollRef} onScroll={onScroll} role="log" aria-label="Conversation transcript" aria-live={header?.working ? 'polite' : 'off'} aria-relevant="additions text">
         <div className="conv-body" ref={contentRef}>
           {topAction}
@@ -313,9 +326,9 @@ export const Conversation = memo(function Conversation({
             })
           )}
           {header?.rewindWarning && <div className="conv-note warn">{header.rewindWarning}</div>}
-          {tail}
+          {!archive && tail}
           {active && !waiting && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
-          {away ? (
+          {!archive && !found.loaded && away ? (
             <div className="conv-jump-dock" data-lint="ok: floats over whatever scrolls under it">
               <button type="button" className="conv-jump" onClick={jumpToLatest} aria-label={unseen ? `Jump to latest, ${unseen} new` : 'Jump to latest'}>
                 <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3v9.5M3.5 8.5 8 13l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>

@@ -279,6 +279,20 @@ function clipProse(text) {
   return `${s.slice(0, MAX_TEXT_CHARS)}\n\n[clipped by Harbor: the full message is in the transcript]`;
 }
 
+// A search result can be beyond the displayed end of a long bubble.
+function wholeMessageBlocks(provider, obj) {
+  const parser = new TranscriptParser(provider, null, { deliveriesOnly: true });
+  const before = copyingPrompt;
+  copyingPrompt = true;
+  try {
+    parser.applyAt(obj, 0, 1, true);
+    return parser.blocks.filter(b => b.kind === 'assistant' || own.personal(b) || b.peer);
+  } finally {
+    copyingPrompt = before;
+    for (const b of parser.blocks) b.images?.forEach(releaseImageRef);
+  }
+}
+
 function clip(text, max = MAX_TEXT_CHARS) {
   const s = String(text ?? '');
   return s.length > max ? `${s.slice(0, max)}…` : s;
@@ -1431,9 +1445,15 @@ const PRESENT_TENSE = {
   'Entered plan mode': 'Entering plan mode',
 };
 
+// A queued message is displayed where it was written. Search indexes
+// its completed record. Keep the second position with that same block.
+const deliveredAt = new WeakMap();
+
 class TranscriptParser {
-  constructor(provider = 'claude', seedModel = null) {
+  constructor(provider = 'claude', seedModel = null, { keepSenderLine = false, deliveriesOnly = false } = {}) {
     this.provider = provider;
+    this.keepSenderLine = keepSenderLine;
+    this.deliveriesOnly = deliveriesOnly;
     this.blocks = [];
     this.counts = { messages: 0, steps: 0, thoughts: 0 };
     this.runs = new Map();
@@ -1854,6 +1874,7 @@ class TranscriptParser {
     this.dequeuedUser = null;
     this.settleTextless(dequeued, raw);
     if (dequeued?.block && dequeued.key === normalizeQueuedKey(raw) && this.blocks.includes(dequeued.block)) {
+      if (this.record) deliveredAt.set(dequeued.block, this.record.at);
       changed.push(dequeued.block.key);
       return dequeued.block;
     }
@@ -2155,6 +2176,17 @@ class TranscriptParser {
     // (task notifications) as a count only, and the header carries what still
     // waits so the window says so.
     if (obj.type === 'queue-operation') {
+      // Search context can split a queue and its delivery across either
+      // edge of the page. Use the delivered record on both sides. Native
+      // session replies alone live only on the enqueue. A historic excerpt
+      // cannot tell whether anything is still waiting in the live queue.
+      if (this.deliveriesOnly) {
+        if (obj.operation === 'enqueue' && /^\s*<cross-session-message[\s>]/.test(obj.content || '')) {
+          const peer = userTextFor(obj.content);
+          if (peer) this.push({ kind: 'user', ...peer, peer: true, ts });
+        }
+        return changed;
+      }
       if (noteQueuePop(this, obj, changed)) return changed;
       if (obj.operation === 'enqueue') {
         this.dequeuedUser = null;
@@ -2227,6 +2259,7 @@ class TranscriptParser {
         attachImages(existing, images);
         existing.queueState = 'delivered';
         existing.deliveredTs = ts;
+        if (this.record) deliveredAt.set(existing, this.record.at);
         this.queuePending = this.queuePending.filter(item => item.block !== existing);
         this.noteQueue();
         // The bubble was drawn from its enqueue, often minutes earlier: a
@@ -2399,7 +2432,7 @@ class TranscriptParser {
         const pictures = item.type === 'UserMessage' && Array.isArray(item.content)
           ? codexPictures(item.content.filter((part) => part?.type === 'local_image')) : {};
         if (text || pictures.images) {
-          if (item.type === 'UserMessage') this.codexPrompt({ kind: 'user', text: clipProse(text), ts, ...pictures });
+          if (item.type === 'UserMessage') this.codexPrompt({ ...this.typedPrompt(text, ts), ...pictures });
           else {
             this.push({ kind: 'assistant', text: clipProse(text), ts });
             // Codex narrates mid-turn ("phase": "commentary"); only its final
@@ -2577,6 +2610,12 @@ class TranscriptParser {
     changed.push(row.key);
   }
 
+  typedPrompt(text, ts) {
+    const peer = !this.keepSenderLine && typedSenderParts(text);
+    return { kind: 'user', text: clipProse(peer ? peer.body : text), ts,
+      ...(peer ? { peer: true, peerFrom: peer.from } : {}) };
+  }
+
   applyCursorLine(obj) {
     const ts = obj.timestamp || null;
     const changed = [];
@@ -2588,7 +2627,7 @@ class TranscriptParser {
         if (part?.type !== 'text' || !part.text) continue;
         const framed = String(part.text).match(/<user_query>\s*([\s\S]*?)\s*<\/user_query>/i);
         const text = framed?.[1]?.trim() || (String(part.text).startsWith('<') ? null : part.text);
-        if (text) this.push({ kind: 'user', text: clipProse(text), ts: obj.timestamp || null });
+        if (text) this.push(this.typedPrompt(text, ts));
       }
       this.header.lastSignal = 'user-turn';
       return changed;
@@ -3212,8 +3251,7 @@ async function prefixFingerprint(handle, end) {
   const head = Buffer.alloc(length);
   const tail = Buffer.alloc(length);
   const first = await handle.read(head, 0, length, 0);
-  const last = await handle.read(tail, 0, length, end - length);
-  if (first.bytesRead !== length || last.bytesRead !== length) return null;
+  if (first.bytesRead !== length) return null;
   const hash = (buffer) => crypto.createHash('sha1').update(buffer).digest('hex');
   const mid = crypto.createHash('sha1');
   if (end > 2 * length) {
@@ -3225,6 +3263,9 @@ async function prefixFingerprint(handle, end) {
       mid.update(sample);
     }
   }
+  // In ascending order a packed conversation needs a single pass.
+  const last = await handle.read(tail, 0, length, end - length);
+  if (last.bytesRead !== length) return null;
   return { head: hash(head), tail: hash(tail), mid: mid.digest('hex'), newline: tail[length - 1] === 0x0a };
 }
 
@@ -3359,7 +3400,7 @@ async function initialTailOffset(filePath, size) {
 // arbitrary chunk boundary, exactly like the live tailing reader's own
 // `skipFirstPartial`. Splitting on raw '\n' bytes (never on decoded string
 // length) keeps line-start offsets exact regardless of multi-byte UTF-8.
-async function readChunkEndingAt(filePath, provider, endOffset, chunkSize, shared = null) {
+async function readChunkEndingAt(filePath, provider, endOffset, chunkSize, shared = null, deliveriesOnly = false) {
   const start = Math.max(0, endOffset - chunkSize);
   if (start >= endOffset) return { blocks: [], reachedStart: true };
   const handle = shared || await openRollout(filePath);
@@ -3378,7 +3419,7 @@ async function readChunkEndingAt(filePath, provider, endOffset, chunkSize, share
       lineBegin = i + 1;
     }
   }
-  const parser = new TranscriptParser(provider);
+  const parser = new TranscriptParser(provider, null, { deliveriesOnly });
   const firstLineIsPartial = start > 0;
   // Track by parser.seq, NOT parser.blocks.length: once a chunk pushes past
   // the class's own MAX_BLOCKS cap, push() evicts an old block for every new
@@ -3454,7 +3495,7 @@ async function settleSteps(parser, filePath, endOffset) {
 // blocks are found or the start of the file is reached. Doubling keeps a
 // short session's page cheap (one small chunk) while a page deep into a
 // 100+MB file still terminates in a bounded number of reads.
-async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minCount, omitted = []) {
+async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minCount, omitted = [], deliveriesOnly = false) {
   for (const [start, end] of omitted.slice().reverse()) {
     if (start < endOffset && endOffset <= end) endOffset = start;
   }
@@ -3465,7 +3506,7 @@ async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minC
   const shared = filePath.endsWith('.jsonl.zst') ? await openRolloutTail(filePath, PAGE_CHUNK_MAX_BYTES, endOffset) : null;
   try {
     for (;;) {
-      result = await readChunkEndingAt(filePath, provider, endOffset, chunkSize, shared);
+      result = await readChunkEndingAt(filePath, provider, endOffset, chunkSize, shared, deliveriesOnly);
       if (omitted.length) result.blocks = result.parser.blocks = result.blocks.filter(b => !omitted.some(([a, z]) => b._pageOffset >= a && b._pageOffset < z));
       if (messagesIn(result.blocks) >= minCount || result.reachedStart || chunkSize >= PAGE_CHUNK_MAX_BYTES) break;
       chunkSize *= 2;
@@ -4524,13 +4565,23 @@ function createTranscriptProvider(options = {}) {
 
   // Read only at a history gesture. Do not extend the live parser, its
   // snapshots or its image budget to the size of the whole conversation.
-  const messages = async ({ sessionId, row, life, context = false } = {}) => {
+  const messages = async ({ sessionId, row, life, context = false, hit = null } = {}) => {
     const entry = open.get(sessionId);
     if (!entry) return { ok: false };
     const lifetime = entry.parser.life;
     const end = entry.lineBuffer.at;
-    const parser = new TranscriptParser(entry.provider);
+    const deliveriesOnly = hit != null;
+    const parser = new TranscriptParser(entry.provider, null, { deliveriesOnly });
     try {
+      if (hit != null) {
+        // The index can point at a record, never supply a path to open.
+        // Read the actual conversation and compare the words again. A
+        // stale hit after a rewrite must not point at a neighbouring turn.
+        row = await options.messageLocation?.(sessionId, hit);
+        if (!row || row.provider !== entry.provider || entry.parser.geminiOmitted.some(([a, z]) => row.start >= a && row.start < z)) return { ok: false };
+        context = true;
+        life = lifetime;
+      }
       if (!row) {
         const index = own.indexer(parser, releaseImageRef);
         await scanRecords(parser, entry.path, 0, end, false, (obj, at, next) => {
@@ -4548,14 +4599,23 @@ function createTranscriptProvider(options = {}) {
       const valid = r => Number.isSafeInteger(r.start) && Number.isSafeInteger(r.end)
         && r.start >= 0 && r.start < r.end && r.end <= end;
       if (life !== lifetime || !valid(row) || (row.picture && !valid(row.picture))) return { ok: false };
+      let selected;
       await scanRecords(parser, entry.path, row.start, row.end, false, (obj, at, next) => {
-        if (!own.candidate(entry.provider, obj)) return false;
-        copyingPrompt = !context;
+        selected = obj;
+        if (hit == null && !own.candidate(entry.provider, obj)) return false;
+        copyingPrompt = hit != null || !context;
         try { parser.applyAt(obj, at, next, true); } finally { copyingPrompt = false; }
         return false;
       });
-      const message = parser.blocks.find(b => own.personal(b) && b.text.slice(0, 240) === row.excerpt);
+      const message = hit == null ? parser.blocks.find(b => own.personal(b) && b.text.slice(0, 240) === row.excerpt)
+        : parser.blocks.filter(b => (b.kind === 'assistant' || own.personal(b) || b.peer) && b.text?.trim())[row.part];
       if (!message) return { ok: false };
+      if (hit != null) {
+        const speaker = message.peer ? 'peer' : entry.provider === 'claude' && message.kind === 'user' && selected.promptSource === 'sdk'
+          ? 'worker' : message.kind;
+        // SQLite stores valid UTF-8 even if a record ended in half a surrogate pair.
+        if (message.text.toWellFormed() !== row.body || speaker !== row.speaker) return { ok: false };
+      }
       if (row.picture) await scanRecords(parser, entry.path, row.picture.start, row.picture.end, false, (obj, at, next) => {
         if (own.candidate(entry.provider, obj)) parser.applyAt(obj, at, next, true);
         return false;
@@ -4563,8 +4623,8 @@ function createTranscriptProvider(options = {}) {
       commitBlockImages(message);
       if (!await stillCurrent(entry, lifetime)) return { ok: false };
       if (!context) return { ok: true, message };
-      const before = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, row.start, 5, entry.parser.geminiOmitted);
-      const after = new TranscriptParser(entry.provider);
+      const before = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, row.start, 5, entry.parser.geminiOmitted, deliveriesOnly);
+      const after = new TranscriptParser(entry.provider, null, { deliveriesOnly });
       // What a rewind left behind stands between this message and the one that followed it: it is stepped over, as the list
       // of messages and the page above do.
       const gone = entry.parser.geminiOmitted;
@@ -4576,7 +4636,11 @@ function createTranscriptProvider(options = {}) {
       });
       if (!await stillCurrent(entry, lifetime)) return { ok: false };
       after.blocks.forEach(commitBlockImages);
-      return { ok: true, life, blocks: [...before.blocks, { ...message, key: 'selected-message' },
+      const sourceKey = hit == null ? null : entry.parser.blocks.find(b =>
+        b.kind === message.kind && b.text === message.text &&
+        (entry.parser.places.get(seqOf(b)) === row.start || deliveredAt.get(b) === row.start))?.key;
+      return { ok: true, life, sourceKey, previous: row.previous, next: row.next,
+        blocks: [...before.blocks, { ...message, key: 'selected-message' },
         ...after.blocks.map(b => ({ ...b, key: 'next-' + b.key }))] };
     } catch { return { ok: false }; }
   };
@@ -4814,6 +4878,7 @@ function createTranscriptProvider(options = {}) {
 
 module.exports = {
   createTranscriptProvider,
+  wholeMessageBlocks,
   isCompactContinuation,
   TranscriptParser,
   LineBuffer,

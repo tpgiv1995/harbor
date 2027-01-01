@@ -35,7 +35,9 @@ function listedByDefault(row) { return Boolean(row.railPromoted) || (!row.isChil
 function railSessionVisible(row) { return !isSubSession(row) || Boolean(row.isLive); }
 function subSessionReadOnly(row) {
   if (!row) return false;
-  if (subSessionKind(row) === 'batch worker') return true;
+  // A log from a different operating system can be read from search.
+  // Its working directory cannot be used to resume a session here.
+  if (row.isWindowsEra || subSessionKind(row) === 'batch worker') return true;
   return Boolean((row.isSubSession || isSubSession(row)) && !(row.isLive && row.isLiveInteractive));
 }
 // A historical launch mode is not the mode of a resumed foreground process.

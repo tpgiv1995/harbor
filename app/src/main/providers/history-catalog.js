@@ -195,7 +195,9 @@ function createHistoryCatalog(options = {}) {
     if (!owed.size || store.kind === 'guest') return; // a guest saves nothing
     if (unsaved && !now && nowMs() < unsaved.at) return;
     try {
-      store.save({ put: [...owed.values()].filter(Boolean), gone: [...owed].filter(([, row]) => !row).map(([file]) => file) });
+      const gone = [...owed].filter(([, row]) => !row).map(([file]) => file);
+      store.save({ put: [...owed.values()].filter(Boolean), gone });
+      if (store.kind === 'own') options.onSaved?.({ ids: [...owedOf.keys()], gone });
       owed.clear();
       owedOf.clear();
       lastFault = null;

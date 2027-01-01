@@ -159,7 +159,9 @@ async function extractHeadFacts(file, provider) {
   let lineage = meta?.lineage || null;
   const stream = provider === 'codex' ? codexTitleStream(file, HEAD_BYTES) : fs.createReadStream(file, { end: HEAD_BYTES - 1 });
   const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
-  const parser = new TranscriptParser(provider);
+  // Retain the sender in a saved first prompt. Conversation bubbles
+  // separate that line into the sender label and the message.
+  const parser = new TranscriptParser(provider, null, { keepSenderLine: true });
   let isInternalSession = lineage?.kind === 'guardian';
   let count = 0;
   let firstUser = null;

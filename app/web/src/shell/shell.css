@@ -126,6 +126,7 @@
 .hdr-chip:disabled { cursor: default; opacity: 0.6; }
 
 .hdr-chip-effort {
+  transform: translateY(-0.5px);
   padding: 1px 5px;
   border-radius: 5px;
   background: #ffffff14;
@@ -184,17 +185,24 @@
 .hdr-ctx-unit { color: var(--fnt); font-size: 11px; }
 /* The project line carries the status: "CDT-APP  ● Waiting on you". */
 .hdr-kicker {
+  container: identity / inline-size;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
 }
-/* The project name is where you are; the status is a fact that can lose a few
-   characters. Squeezed (the pill's longer 'Reconnecting' at 375), the status gives
-   up four times as much as the name (2026-10-31 review: the name read 'HAR...'). */
-.hdr-kicker .hdr-project { flex: 0 0.25 auto; min-width: 2.5em; }
+/* Preserve the project leaf and leave room for the live state. */
+.hdr-kicker .hdr-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hdr-kicker .hdr-status { flex: none; max-width: min(11em, max(5em, 100% - 6em)); }
+@container identity (max-width: 230px) {
+  .hdr-status .hdr-meter { display: none; }
+  .hdr-kicker :is(.hdr-status-blocked, .hdr-status-off) { max-width: calc(100% - 3.5em); }
+}
+@container identity (max-width: 108px) {
+  .hdr-kicker .hdr-status:not(.hdr-status-blocked) { width: 6px; text-overflow: clip; }
+}
 .hdr-status {
   flex: 0 1 auto;
   min-width: 0;
@@ -538,6 +546,7 @@
 
 /* The new-session and copy-id buttons are the settings button's own style (a
    .btn-ghost: 44px square, no chrome), so the three read as one set. */
+.hdr-act-new svg { transform: translateY(0.8px); }
 .hdr-act-id-text {
   font-size: 14px;
   font-weight: 600;

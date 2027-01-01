@@ -66,3 +66,14 @@
   .jp-row { gap: 8px; padding: 0 8px; }
   .jp-head { padding-inline: 8px; }
 }
+
+.island-row > .titlebar-btn.search-toggle, .titlebar-btn.search-toggle { width: auto; gap: 6px; padding-inline: 10px; font-size: 12px; font-weight: 500; }
+.jp-row.jp-message { height: auto; padding-block: 8px; }
+.jp-filter, .jp-more { background: transparent; border: none; color: var(--ac); font: 550 12px/1.4 var(--font-ui); cursor: pointer; padding: 0; }
+.jp-more:hover { text-decoration: underline; }
+.jp-filter { display: inline-flex; align-items: center; gap: 4px; color: var(--tx); background: var(--surface-2); border-radius: 7px; padding: 6px 10px; }
+.jp-filter:hover { background: var(--surface-3); }
+.jp-filter[aria-pressed="true"] { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent); }
+.jp-filter .jp-svg { width: 13px; height: 13px; }
+.jp-next { display: block; margin: 0 auto; padding: 10px; }
+.jp-note + .jp-note { padding-top: 0; }

@@ -15,7 +15,7 @@ const STUCK_MS = 60 * 1000;
 const PATIENCE = 10; // of those, for one question
 const bounded = (promise, ms) => { let timer = null; return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer)); };
 
-function createCatalogThread({ onChanged, onNamed, onLog, stuckMs = STUCK_MS, threadFile = __filename, ...options } = {}) {
+function createCatalogThread({ onChanged, onNamed, onSaved, onLog, stuckMs = STUCK_MS, threadFile = __filename, ...options } = {}) {
   const log = onLog || ((line) => console.warn(line));
   let worker = null;
   let nextId = 1;
@@ -38,6 +38,7 @@ function createCatalogThread({ onChanged, onNamed, onLog, stuckMs = STUCK_MS, th
       if (worker === made) silent = false;
       if (message.changed) { if (!closed) onChanged?.(); return; }
       if (message.named) { if (!closed) onNamed?.(message.named); return; }
+      if (message.saved) { if (!closed) onSaved?.(message.saved); return; }
       if (message.log) { log(message.log); return; }
       const request = worker === made ? waiting.get(message.id) : null;
       if (!request) return;
@@ -173,7 +174,8 @@ function runThread() {
   const { providers, ...options } = workerData.options;
   const onChanged = () => parentPort.postMessage({ changed: true });
   const onNamed = (id) => parentPort.postMessage({ named: id });
-  catalog = createHistoryCatalog({ ...options, log, onChanged, onWork: go, onFolders: () => others?.folders(), onOther: () => others?.reseed(), seedMore: () => rowsOfFacts(providers?.factsFile) });
+  const onSaved = options.search ? saved => parentPort.postMessage({ saved }) : null;
+  catalog = createHistoryCatalog({ ...options, log, onChanged, onSaved, onWork: go, onFolders: () => others?.folders(), onOther: () => others?.reseed(), seedMore: () => rowsOfFacts(providers?.factsFile) });
   others = providers ? createProviderRows({ ...providers, home: options.home, profiles: options.profiles, log, onChanged, onNamed,
     rows: catalog.otherRows, save: catalog.keepOthers, knownCwds: catalog.knownCwds }) : null;
 

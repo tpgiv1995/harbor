@@ -28,6 +28,7 @@ const api = {
   },
   sidebar: {
     getState: () => ipcRenderer.invoke('sidebar:get-state'),
+    messages: (query, before) => ipcRenderer.invoke('sidebar:get-state', { scope: 'messages', query, before }),
     onUpdate: (listener) => {
       const handler = (_event, payload) => listener(payload);
       ipcRenderer.on('sidebar:update', handler);

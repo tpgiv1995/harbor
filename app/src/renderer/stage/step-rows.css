@@ -62,7 +62,7 @@
 .own-list span { flex: 1; white-space: nowrap; text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--tx); }
 .own-list time { font-size: 11px; }
 .conv-user[data-flash=true] { outline: 2px solid var(--ac); outline-offset: -2px; }
-.archive-latest { position: absolute; bottom: 6px; right: 8px; z-index: 3; background: var(--glass-2); color: var(--tx); border: 1px solid var(--ln2); border-radius: 6px; padding: 4px 8px; font: 12px var(--font-ui); }
+
 .conv-find { padding: 5px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
 .conv-find small, .conv-hit { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sub); }
 .conv-find mark { color: var(--tx); background: var(--surface-3); }

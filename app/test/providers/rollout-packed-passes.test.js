@@ -82,3 +82,21 @@ test('the window serves the same bytes as the log, before it too', { skip: noZst
     assert.equal(bytesRead, Math.min(2000, text.length - position));
   }
 });
+
+test('opening a packed search hit reads the ordered prefix samples in one pass', { skip: noZstd }, async t => {
+  const { file, text } = packed(t);
+  const seen = passes(t, file);
+  const handle = await require('../../src/main/providers/rollout-reader.js').openRollout(file);
+  t.after(() => handle.close());
+  for (const position of [0, 4_100, 2_300_000, 6_900_000, 8_000_000, text.length - 4_096]) {
+    const buffer = Buffer.alloc(4096);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    assert.equal(bytesRead, buffer.length);
+    assert.deepEqual(buffer, text.subarray(position, position + buffer.length));
+  }
+  assert.equal(seen.count, 1);
+  const head = Buffer.alloc(2000);
+  await handle.read(head, 0, head.length, 72);
+  assert.deepEqual(head, text.subarray(72, 72 + head.length));
+  assert.equal(seen.count, 2);
+});

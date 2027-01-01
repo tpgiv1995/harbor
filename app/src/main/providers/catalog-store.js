@@ -218,6 +218,33 @@ function copyCatalog(file, { DatabaseSync = sqlite(), busyMs = 5000 } = {}) {
   return true;
 }
 
+function sweepDerived(file, at = Date.now()) {
+  const base = path.basename(file) + '.';
+  sweep(path.dirname(file), (name) => name.startsWith(base) && /\.(new|restored|damaged)(-wal|-shm)?$/.test(name), at);
+}
+
+function setAside(file, at = Date.now()) {
+  const aside = file + '.' + at + '.damaged';
+  for (const end of ['-wal', '-shm', '']) if (fs.existsSync(file + end)) move(file + end, aside + end);
+  return aside;
+}
+
+// One local writer. Readers of a separate derived index never wait on this
+// lock. SQLite releases it on close or process exit.
+function takeOwnership(what, waitMs = 200, DatabaseSync = sqlite()) {
+  let lock = null;
+  try {
+    fs.mkdirSync(path.dirname(what), { recursive: true });
+    lock = new DatabaseSync(`${what}.owner`);
+    lock.exec(`PRAGMA busy_timeout=${waitMs}; BEGIN EXCLUSIVE`);
+    return lock;
+  } catch (error) {
+    try { lock?.close(); } catch { /* not open */ }
+    if (faultOf(error) !== 'busy') throw error;
+    return null;
+  }
+}
+
 // `guestOf`: files to read, and only read, while the program they belong to runs.
 // `seeds` give the rows for a file that is not there yet (the lists of the version before,
 // each by itself: one that cannot be read costs only its own rows), and are asked only then.
@@ -229,19 +256,7 @@ function openCatalog({ file, seeds = [], tempDir = path.join(os.tmpdir(), 'harbo
   let wasRead = false;
   const copyFile = copyOf(file);
 
-  const own = (what = file, waitMs = 200) => {
-    let lock = null;
-    try {
-      fs.mkdirSync(path.dirname(what), { recursive: true });
-      lock = new DatabaseSync(`${what}.owner`);
-      lock.exec(`PRAGMA busy_timeout=${waitMs}; BEGIN EXCLUSIVE`);
-      return lock;
-    } catch (error) {
-      try { lock?.close(); } catch { /* not open */ }
-      if (faultOf(error) !== 'busy') throw error;
-      return null;
-    }
-  };
+  const own = (what = file, waitMs = 200) => takeOwnership(what, waitMs, DatabaseSync);
   // The lock is an empty file. One with something else in it locks nothing, and is made anew.
   const ownAfresh = () => {
     try { return own(); } catch (error) {
@@ -252,9 +267,8 @@ function openCatalog({ file, seeds = [], tempDir = path.join(os.tmpdir(), 'harbo
   };
   const disown = () => { try { owner?.close(); } catch { /* gone */ } owner = null; };
 
-  const setAside = () => {
-    const aside = `${file}.${now()}.damaged`;
-    for (const end of ['-wal', '-shm', '']) if (fs.existsSync(file + end)) move(file + end, aside + end);
+  const discardCatalog = () => {
+    const aside = setAside(file, now());
     log(`the session catalog was damaged; it was set aside as ${aside}`);
   };
   function* seedRows() {
@@ -340,11 +354,10 @@ function openCatalog({ file, seeds = [], tempDir = path.join(os.tmpdir(), 'harbo
     try {
       owner ||= ownAfresh();
       if (!owner) return goPrivate('another Harbor has it open');
-      const base = `${path.basename(file)}.`;
-      sweep(path.dirname(file), (name) => name.startsWith(base) && /\.(new|restored|damaged)(-wal|-shm)?$/.test(name), now());
+      sweepDerived(file, now());
       try { return openFile(); } catch (error) {
         if (faultOf(error) !== 'damaged') throw error;
-        setAside();
+        discardCatalog();
         return openFile();
       }
     } catch (error) { disown(); return goPrivate(error.message); }
@@ -410,7 +423,7 @@ function openCatalog({ file, seeds = [], tempDir = path.join(os.tmpdir(), 'harbo
       try { db.close(); } catch { /* closed */ }
       statements = new Map();
       if (guest) visiting = []; // not ours to mend: on with a file of its own
-      else if (at === file) { try { setAside(); } catch (error) { disown(); db = goPrivate(`it is damaged and cannot be moved: ${error.message}`); return; } }
+      else if (at === file) { try { discardCatalog(); } catch (error) { disown(); db = goPrivate(`it is damaged and cannot be moved: ${error.message}`); return; } }
       db = open();
     },
     // Working on a file of its own because the real one was held: is it free now? What was
@@ -444,4 +457,4 @@ function openCatalog({ file, seeds = [], tempDir = path.join(os.tmpdir(), 'harbo
   };
 }
 
-module.exports = { FORMAT, catalogFile, copyCatalog, copyOf, faultOf, openCatalog };
+module.exports = { FORMAT, takeOwnership, sweepDerived, setAside, catalogFile, copyCatalog, copyOf, faultOf, openCatalog };

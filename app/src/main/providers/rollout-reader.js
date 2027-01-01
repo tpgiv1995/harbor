@@ -15,8 +15,11 @@ function rolloutName(names, id) {
 // The recorder uses offsets in the uncompressed JSONL. Decode on demand and
 // keep only the current chunk. No extracted copy is left in the user's home.
 async function* decodedRange(file, start = 0, end = Infinity) {
-  const decoder = createZstdDecompress();
-  const input = fs.createReadStream(file);
+  // For a whole log the default 16 KB output chunks put thousands of
+  // extra callbacks between a search pick and its first visible words.
+  const size = 512 * 1024;
+  const decoder = createZstdDecompress({ chunkSize: size });
+  const input = fs.createReadStream(file, { highWaterMark: size });
   input.on('error', err => decoder.destroy(err));
   input.pipe(decoder);
   let position = 0;
@@ -99,7 +102,9 @@ async function openRollout(file) {
   return {
     stat: () => rolloutStat(file), close,
     async read(buffer, offset, length, position) {
-      if (position !== cursor || !iterator) {
+      // The prefix check asks for a series of later byte ranges.
+      // Advance from here instead of decoding everything before each.
+      if (!iterator || position < cursor) {
         await close();
         cursor = position;
         iterator = decodedRange(file, position);
@@ -108,6 +113,12 @@ async function openRollout(file) {
       while (bytesRead < length) {
         if (!pending?.length) pending = (await iterator.next()).value;
         if (!pending) break;
+        if (cursor < position) {
+          const skip = Math.min(position - cursor, pending.length);
+          pending = pending.subarray(skip);
+          cursor += skip;
+          continue;
+        }
         const count = pending.copy(buffer, offset + bytesRead, 0, Math.min(length - bytesRead, pending.length));
         pending = pending.subarray(count);
         bytesRead += count;

@@ -139,7 +139,9 @@ test('a closed phone session reopens once with the selected changes and without 
 function phoneBox(t, { drafts = {}, answers = {} } = {}) {
   const rpc = client(answers);
   const before = { window: globalThis.window, localStorage: globalThis.localStorage };
-  globalThis.window = { addEventListener() {}, removeEventListener() {}, innerHeight: 800 };
+  const follow = [];
+  globalThis.window = Object.assign(new EventTarget(), { innerHeight: 800 });
+  globalThis.window.addEventListener('harbor-conv-follow', event => follow.push(event.detail.sessionId));
   const key = (id) => `harbor-draft:${id}`;
   const held = new Map(Object.entries(drafts).map(([id, words]) => [key(id), words]));
   globalThis.localStorage = { getItem: (name) => held.get(name) ?? null, setItem: (name, value) => held.set(name, String(value)), removeItem: (name) => held.delete(name) };
@@ -152,7 +154,7 @@ function phoneBox(t, { drafts = {}, answers = {} } = {}) {
     input.props.onInput({ currentTarget: { nodeType: 1, childNodes: [{ nodeType: 3, data: words, nodeValue: words, textContent: words }] } });
     return show(shown);
   };
-  return { rpc, box, show, write, redraw: () => show(shown), draft: (id) => held.get(key(id)) || '' };
+  return { rpc, box, show, write, follow, redraw: () => show(shown), draft: (id) => held.get(key(id)) || '' };
 }
 const pressSend = (tree) => nodes(tree).find((node) => /^Send/.test(node.props?.['aria-label'] || '')).props.onClick();
 
@@ -170,6 +172,7 @@ test('the sent words leave the box or the draft wherever they stand, and words w
     let answer;
     const p = phoneBox(t, { drafts: { a: 'Never' }, answers: { 'session:send': () => new Promise((done) => { answer = done; }) } });
     const sending = pressSend(await p.show('a'));
+    assert.deepEqual(p.follow, ['a'], 'leave a found passage when sending to its conversation');
     for (let i = 0; i < 20 && !answer; i += 1) await new Promise((done) => { setImmediate(done); });
     await steps(p);
     answer({ ok: true });

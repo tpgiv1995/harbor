@@ -10129,7 +10129,7 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 
 .guide-keys, .help-grid section { font: 12.5px/1.5 var(--font-ui); color: var(--sub); }
 .guide-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 8px 22px; margin-top: 16px; }
-.guide-keys > div { display: grid; grid-template-columns: 120px auto; justify-items: start; align-items: start; }
+.guide-keys > div { display: grid; grid-template-columns: 120px auto; justify-items: start; align-items: center; }
 .help-grid section h3, .help-grid section strong { color: var(--tx); font-weight: 600; }
 .help-grid section h3 { font-size: 14px; border-top: 1px solid var(--ln); padding-top: 12px; }
 .help-grid section p { margin: 6px 0; }

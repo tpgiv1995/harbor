@@ -314,3 +314,28 @@ test('a wake over 40 seconds refuses waiting calls and never runs the send later
   await f.call('sidebar:get-state');
   assert.deepEqual(f.state.sent, []);
 });
+
+test('rest during the first catalog walk never puts an open behind the entire index', async t => {
+  const { createRailRest } = require('../../src/server/rail-rest.js');
+  const time = clock(), emitter = new EventEmitter();
+  let complete = false, holds = 0, woke = 0;
+  const rail = createRailRest({ clock: time, logger: {}, hasTranscripts: () => false,
+    sidebar: { emitter, settled: () => complete, holdRefreshes: () => holds++, releaseRefreshes: () => ++woke } });
+  t.after(() => rail.close());
+  await rail.start(Promise.resolve());
+  await time.advance(15000);
+  assert.equal(rail.state, 'ready');
+  rail.connected('handset');
+  assert.equal(await rail.call('sidebar:get-state', () => 'list', []), 'list');
+  assert.equal(woke, 0);
+  rail.gone('handset');
+  emitter.emit('history-refreshed');
+  await time.advance(15000);
+  assert.equal(holds, 0);
+  complete = true;
+  emitter.emit('history-refreshed');
+  await time.advance(15000);
+  assert.equal(holds, 1);
+  assert.equal(rail.state, 'resting');
+  assert.equal(emitter.listenerCount('history-refreshed'), 0);
+});
