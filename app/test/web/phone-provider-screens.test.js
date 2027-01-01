@@ -4,6 +4,7 @@
 // it, the controls it may offer, and the menus it asks for.
 
 const test = require('node:test');
+const path = require('node:path');
 const assert = require('node:assert/strict');
 const { component, nodes, text, named, webFile } = require('../support/jsx-component.js');
 
@@ -243,4 +244,27 @@ test('the phone\'s answer in one\'s own words names the ticks beside it', async 
   await nodes(await view.settle(props)).find((node) => node.props?.['aria-label'] === 'Send this answer').props.onClick();
   const { action } = rpc.calls.find((call) => call.method === 'session:menu-answer').payload;
   assert.deepEqual([action.type, action.text, action.indexes, action.expect], ['text', 'also grapes', [2], 'this one']);
+});
+
+test('an approval goes out though its card is drawn anew meanwhile, and the new card says why one did not', async (t) => {
+  const sent = [];
+  let cycled;
+  const props = (result) => ({ sessionId: ID, stepId: 'gemini-1-0', load: async () => ({ ok: true, waits: true, asked: { label: 'Plan', text: '# Plan\n\n1. Write it' } }),
+    send: async (...args) => { sent.push(args); return result; }, cycle: () => new Promise((done) => { cycled = done; }) });
+  const button = (tree, name) => nodes(tree).find((node) => node.type === 'button' && text(node) === name);
+  for (const [result, shown] of [[{ ok: false, reason: 'The window was closed' }, /The window was closed/], [{ ok: true }, null]]) {
+    const card = component(path.join(webFile(''), '../../src/renderer/stage/PlanCard.jsx'), 'PlanCard');
+    t.after(card.unmount);
+    const going = button(await card.settle(props(result)), 'Approve and accept edits').props.onClick();
+    await new Promise((done) => { setImmediate(done); });
+    card.remount();
+    const between = await card.settle(props(result));
+    assert.equal(button(between, 'Sending…').props.disabled, true, 'the new card knows that one is on its way');
+    const before = sent.length;
+    cycled({ ok: true, mode: 'Accept edits' });
+    await going;
+    assert.deepEqual([sent.length, sent.at(-1)[1]], [before + 1, { planStep: 'gemini-1-0' }]);
+    const alert = nodes(await card.settle(props(result))).find((node) => node.props?.role === 'alert');
+    if (shown) assert.match(text(alert), shown); else assert.equal(alert, undefined);
+  }
 });

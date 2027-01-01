@@ -53,7 +53,7 @@ async function driveWindow(ctx) {
   const panel = page.locator('.conn-panel');
   await panel.waitFor({ timeout: 10000 });
   const row = (name) => panel.locator(`.conn-row[data-server="${name}"]`);
-  const reads = (name, re, what) => until(async () => { const text = await row(name).count() ? (await row(name).innerText()).replace(/\s+/g, ' ') : ''; return re.test(text) ? text : null; }, what, 20000, 200);
+  const reads = (name, re, what) => until(async () => { const text = await row(name).count() ? (await row(name).innerText()).replace(/\s+/g, ' ') : ''; return re.test(text) ? text : null; }, what, 45000, 200).catch(async (error) => { throw new Error(`${error.message}; the panel says: ${(await panel.innerText().catch(() => 'it is closed')).replace(/\s+/g, ' ').slice(0, 900)}`); });
   check('/mcp opens Harbor\'s panel with what each server says in this window', /Connected/.test(await reads('tiny', /Connected/, 'the working server')) && /Failed/.test(await reads('broken', /Failed/, 'the broken one')));
   await shot('31-servers');
   await row('tiny').getByRole('button', { name: 'Disable' }).click();

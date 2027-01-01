@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.8.1 (2027-01-01)
+
+- Approving a Gemini plan goes through when its card is drawn again meanwhile, and when you open another chat right after the click. On a busy computer the approval could get lost without a word.
+- On a busy computer Harbor gives Gemini more time to change its permission mode and to switch a tool server on or off.
+
 ## 0.8.0 (2027-01-01)
 
 ### Highlights

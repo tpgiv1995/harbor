@@ -5880,7 +5880,7 @@ function createSessionSend(deps) {
         try { await verifyPaneServes(sessionId, { paneId }); } catch (error) { throw error.code === 'TARGET_CHANGED' ? new Error(OTHER_CONVERSATION) : error; }
         if (geminiBoxState(await readPane(paneId, MENU_READ_LINES, 'visible')) === 'noprompt') throw new Error('Gemini is asking something. Answer it first');
       } });
-      for (let waited = 0; waited < 3000; waited += 100) {
+      for (let waited = 0; waited < 10_000; waited += 100) { // its status line is a program of its own, slow on a busy computer
         await sleep(100);
         const now = (await readGeminiTee(sessionId))?.permission;
         if (now && now !== before) return { mode: geminiPermissionLabel(now) };

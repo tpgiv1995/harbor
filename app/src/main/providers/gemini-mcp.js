@@ -86,6 +86,8 @@ async function configuredServers({ geminiDir, cwd = null, plugins = [] }) {
 
 const owns = (screen) => Boolean(parseGeminiMcpPage(screen));
 const STEP_MS = 120;
+// How long agy may take for one key. Every wait ends with its answer, so only a busy computer ever gets this far.
+const KEY_MS = 3000;
 // Opens the page in a lent box, runs `work` on it, and closes it again. Escape goes only to the page: in the box it stops a turn.
 async function onPage(io, work) {
   const until = async (test, ms) => {
@@ -109,9 +111,9 @@ async function onPage(io, work) {
     return { ok: false, reason: await inBox('', 600) ? why : `${why}. Something still stands in its box: clear it in the >_ terminal` };
   };
   await io.type('/mcp');
-  if (!await inBox('/mcp', 2000)) return clear('Gemini did not take /mcp in its box, so nothing was opened');
+  if (!await inBox('/mcp', KEY_MS)) return clear('Gemini did not take /mcp in its box, so nothing was opened');
   await io.type('\r');
-  const page = await until((now) => now, 5000);
+  const page = await until((now) => now, 10_000);
   if (!page) return clear('Gemini did not open its server page');
   // One Escape for one layer: the open buttons, then the list. Until the layer is seen to go no other follows, because in the
   // box an Escape stops a running turn.
@@ -144,11 +146,11 @@ const readPage = (io) => onPage(io, async (page, until) => ({ ok: true, page: aw
 // Walks to where `want` is, one key at a time, and reads after each.
 async function walk(until, type, { at, want, back, on, steps }) {
   for (let step = 0; step <= steps; step += 1) {
-    const from = await until((now) => { const place = now ? at(now) : -1; return place >= 0 && { place }; }, 900);
+    const from = await until((now) => { const place = now ? at(now) : -1; return place >= 0 && { place }; }, KEY_MS);
     if (!from) return false;
     if (from.place === want) return true;
     await type(from.place < want ? on : back);
-    await until((now) => now && at(now) !== from.place, 900);
+    await until((now) => now && at(now) !== from.place, KEY_MS);
   }
   return false;
 }
@@ -159,19 +161,19 @@ const actOnPage = (io, { name, action }) => onPage(io, async (page, until) => {
   const unchanged = (why) => ({ ok: false, message: `${why}, so nothing was changed` });
   if (!await walk(until, io.type, { at: (now) => now.servers.findIndex((server) => server.at), want, back: '\x1b[A', on: '\x1b[B', steps: page.servers.length })) return unchanged('Gemini did not go to that server');
   const there = (now) => now?.servers.find((server) => server.at)?.name === name;
-  if (!await until(there, 600)) return unchanged('Gemini\'s list moved');
+  if (!await until(there, KEY_MS)) return unchanged('Gemini\'s list moved');
   await io.type('\r');
-  const open = await until((now) => there(now) && now.buttons, 1500);
+  const open = await until((now) => there(now) && now.buttons, KEY_MS);
   const button = open ? open.findIndex(({ label }) => BUTTON[action].test(label)) : -1;
   if (button < 0) return unchanged(open ? `Gemini does not offer that for ${name} now` : 'Gemini did not show what it can do with that server');
   const chosen = (now) => (now.buttons || []).findIndex((one) => one.chosen);
   if (!await walk(until, io.type, { at: chosen, want: button, back: '\x1b[D', on: '\x1b[C', steps: open.length })
-    || !await until((now) => there(now) && chosen(now) === button, 600)) return unchanged('Gemini did not go to that button');
+    || !await until((now) => there(now) && chosen(now) === button, KEY_MS)) return unchanged('Gemini did not go to that button');
   await io.type('\r');
   const after = await until((now) => {
     const row = now && !now.buttons && now.servers.find((server) => server.name === name);
     return row && row.status !== 'connecting' && (row.status === 'disabled') === (action === 'disable') && row;
-  }, action === 'disable' ? 4000 : 12000);
+  }, action === 'disable' ? 10_000 : 20_000);
   if (!after) return { ok: false, message: 'Gemini has not shown a result yet. Check again in a moment' };
   if (after.status === 'failed') return { ok: false, message: `${name} did not start: ${after.statusText.replace(/^error:\s*/, '')}` };
   if (after.status === 'needs-auth') return { ok: false, message: `${name} still needs a sign-in. Finish it in the browser, then restart it` };

@@ -1,10 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useReducer, useRef, useState } from 'react';
 import plans from './plan-review.cjs';
 import { Markdown } from './md.jsx';
 import './plan-card.css';
 
 // Remarks outlive the window they were typed in: a closed and reopened window still has them.
 const kept = new Map();
+// So does an answer on its way, and why one did not go: the card can be drawn anew in between, and until 2027-01-01 that dropped
+// the approval without a word. Whether the plan still waits is looked at where it is sent, under the window's lock.
+const answers = new Map(); // place -> { busy, error }
+const cards = new Set(); // the cards on screen, by what draws them again
+const say = (place, state) => { if (state) answers.set(place, state); else answers.delete(place); for (const draw of cards) draw(); };
 
 // A PLAN THAT WAITS FOR A GO-AHEAD (Gemini), at the end of its conversation: it scrolls with it and takes no room from the
 // window. Each step takes a remark; with one written the button sends the remarks, and the agent changes the plan and asks
@@ -15,8 +20,9 @@ export function PlanCard({ sessionId, stepId, load, send, cycle = null, who = 'G
   const [cut, setCut] = useState(0);
   const [notes, setNotes] = useState(() => kept.get(place) || {});
   const [open, setOpen] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [, draw] = useReducer((n) => n + 1, 0);
+  useEffect(() => { cards.add(draw); return () => { cards.delete(draw); }; }, []);
+  const { busy = false, error = null } = answers.get(place) || {};
   const calls = useRef({});
   calls.current = { load, send, cycle };
   useEffect(() => {
@@ -26,8 +32,6 @@ export function PlanCard({ sessionId, stepId, load, send, cycle = null, who = 'G
     }).catch(() => { if (live) setText(''); });
     return () => { live = false; };
   }, [stepId]);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!text) return null;
   const plan = plans.planSteps(text);
   const count = plans.noteCount(notes);
@@ -35,18 +39,17 @@ export function PlanCard({ sessionId, stepId, load, send, cycle = null, who = 'G
   // Why an answer to what stands here would be for another plan, or null.
   const changed = async () => {
     const now = await calls.current.load(stepId);
-    if (!mounted.current || !now?.ok || !now.waits) return 'This plan was answered or replaced meanwhile, so nothing was sent';
+    if (!now?.ok || !now.waits) return 'This plan was answered or replaced meanwhile, so nothing was sent';
     if (now.asked.text === text && (now.asked.cut || 0) === cut) return null;
     setText(now.asked.text);
     setCut(now.asked.cut || 0);
     return 'The plan changed since you read it, so nothing was sent. This is how it reads now';
   };
   const answer = async (work) => {
-    setBusy(true);
-    setError(null);
+    say(place, { busy: true });
     const result = await Promise.resolve().then(work).catch((failure) => ({ ok: false, reason: String(failure?.message || failure) }));
-    setBusy(false);
-    if (result?.ok === false) setError(result.reason || 'That was not sent'); else kept.delete(place);
+    if (result?.ok !== false) kept.delete(place);
+    say(place, result?.ok === false ? { error: result.reason || 'That was not sent' } : null);
   };
   return (
     <section className="plan-review" aria-label={`${who}'s plan`} data-anchor="plan">
