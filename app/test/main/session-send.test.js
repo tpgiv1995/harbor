@@ -6608,7 +6608,39 @@ test('round 3: a Codex send that changed characters says exactly what changed', 
   const sent = statuses.find((value) => value.phase === 'sent');
   assert.match(sent.detail, /with \u2013 as -/);
   assert.match(sent.detail, /without \u2713/);
+  assert.match(sent.detail, /^Sent\. /, 'it reads as sent, never as a failure');
   assert.deepEqual(codexSafeText('a\u2019b\u2019c').mapped, [['\u2019', "'"]]);
+});
+
+// 2027-01-01, from the phone: "Codex cannot show some characters, so this went
+// with ’ as '" stood above the message box after a message that arrived whole,
+// and read as an error. A phone types those characters by itself.
+test('a Codex send whose only changes are the phone\u2019s own punctuation says nothing', async () => {
+  const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
+  h.deps.platform = 'win32';
+  const pane = codexPane(h, { dropsSymbols: true });
+  const send = createSessionSend(h.deps);
+  const statuses = [];
+  send.emitter.on('status', (value) => statuses.push(value));
+  await send.send({ sessionId: 'pane:codex-quiet', text: 'I haven\u2019t seen \u201cgrid view\u201d \u2013 the #1 feature\u2026', provider: 'codex', pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  assert.deepEqual(pane.echoed, ['I haven\'t seen "grid view" - the #1 feature...'], 'it still goes in the characters Codex takes');
+  const sent = statuses.find((value) => value.phase === 'sent');
+  assert.ok(sent);
+  assert.equal(sent.detail || null, null);
+});
+
+test('codexChangeNote: look-alikes are told only where the exact characters count', () => {
+  const note = (text) => codexChangeNote(codexSafeText(text));
+  for (const quiet of ['it\u2019s \u201cfine\u201d \u2026 a \u2013 b \u2014 c', 'a\u00a0b', 'cafe\u0301', '\ud83d\udc69\u200d\ud83d\udcbb',
+    'here\u2019s the link https://gold.app/dashboard\u2026', 'it\u2019s in C:\\dev\\harbor, isn\u2019t it?', '\u201cC:\\dev\\a b\\notes.txt\u201d']) {
+    assert.equal(note(quiet), null, quiet);
+  }
+  assert.match(note('open C:\\My Files\\Pat\u2019s plan \u2013 v2.docx'), /\u2019 as ', \u2013 as -/);
+  assert.match(note('open plan\u20132.xlsx'), /\u2013 as -/);
+  assert.match(note('https://gold.app/a\u2013b'), /\u2013 as -/);
+  assert.match(note('run `npm \u2013v`'), /\u2013 as -/);
+  assert.match(note('it\u2019s \u20ac5'), /^Codex cannot show some characters, so this went with \u20ac as EUR$/);
+  assert.match(note('done \u2713'), /without \u2713/);
 });
 
 // Live-caught while proving round 3 (2026-11-01): a fresh Codex's first message
@@ -6715,9 +6747,9 @@ test('round 4: a later send owns the status; an older confirmation cannot overwr
   }
 });
 
-test('round 4: the change note names special spaces and joined accents', () => {
-  assert.match(codexChangeNote(codexSafeText('a\u00a0b')), /U\+00A0 \(a special space\) as a plain space/);
-  assert.match(codexChangeNote(codexSafeText('cafe\u0301')), /accents joined to their letters/);
+test('round 4: the change note names special spaces and joined accents in a path', () => {
+  assert.match(codexChangeNote(codexSafeText('C:\\dev\\a\u00a0b.txt')), /U\+00A0 \(a special space\) as a plain space/);
+  assert.match(codexChangeNote(codexSafeText('C:\\dev\\cafe\u0301.txt')), /accents joined to their letters/);
   assert.equal(codexChangeNote(codexSafeText('plain')), null);
 });
 

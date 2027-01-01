@@ -268,6 +268,7 @@ async function makeFixture(root) {
   const fallbackMenu = { fallback: true, screen: ['  Some dialog Harbor has not seen before', '  > 1. Keep going', '    2. Stop here'], options: [] };
   const sends = [];
   const transcriptEmitter = new EventEmitter();
+  const sendEmitter = new EventEmitter();
   const composed = await composeServer({
     userDataDir, configFile: process.env.HARBOR_CONFIG_FILE, env: process.env,
     skipDaemonStart: true, selfOriginHosts: [],
@@ -289,7 +290,7 @@ async function makeFixture(root) {
     },
     terminalBridge: { emitter: new EventEmitter(), async start() {}, close() {}, async sendInput() { return { ok: true }; } },
     sessionSend: {
-      emitter: new EventEmitter(), getQueueState: () => ({ count: 0, items: [] }), cancelQueued: () => ({ ok: true }),
+      emitter: sendEmitter, getQueueState: () => ({ count: 0, items: [] }), cancelQueued: () => ({ ok: true }),
       async getMenu({ pane } = {}) { return screenAsks.get(pane?.paneId) || { 'pane-ask': askMenu, 'pane-tall': tallMenu, 'pane-fallback': fallbackMenu }[pane?.paneId] || null; },
       async answerMenu({ pane, action } = {}) { if (screenAsks.delete(pane?.paneId)) answered.push(action); return { ok: true }; },
       async getWorkMeter() { return null; },
@@ -303,7 +304,7 @@ async function makeFixture(root) {
     accounts: { readEmails: async () => ({}) },
   });
   const address = await composed.listen({ host: '127.0.0.1', port: 0 });
-  return { composed, sends, transcriptEmitter, baseUrl: `http://127.0.0.1:${address.port}` };
+  return { composed, sends, sendEmitter, transcriptEmitter, baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
 // The insets an installed iOS web app gets on a notched phone. Chromium reports
@@ -776,6 +777,22 @@ const STATES = {
       assert.equal(fx.sends.at(-1).text, sent);
       await page.waitForTimeout(1400);
     }
+  },
+  // A line about a message that went through clears itself, and a failure stays (2027-01-01).
+  async sentLineClears(page, { fx }) {
+    await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+    const line = page.locator('.composer-status');
+    const push = (phase, detail) => fx.sendEmitter.emit('status', { sessionId: LIVE_ID, phase, detail, queue: { count: 0, items: [] } });
+    push('sent', 'Sent. Codex cannot show some characters, so this went with € as EUR');
+    await expect(line).toHaveText(/^Sent\. Codex cannot show/, { timeout: 4000 });
+    await shot(page, '22-sent-line');
+    await expect(line).toHaveCount(0, { timeout: 9000 });
+    await shot(page, '22b-sent-line-gone');
+    push('sent', 'an older line');
+    await expect(line).toHaveText('an older line');
+    push('error', 'Codex did not take it');
+    await page.waitForTimeout(7000);
+    await expect(line).toHaveText('Codex did not take it');
   },
   // Second review, P1: a late acknowledgment wiped text typed after the send.
   async draftInFlight(page, { fx }) {

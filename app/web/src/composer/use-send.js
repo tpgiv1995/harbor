@@ -5,6 +5,7 @@ import { frameReply } from '../../../src/renderer/stage/question-reply.cjs';
 import { deviceOf, markSentFrom } from '../../../src/shared/sent-from.cjs';
 
 const EMPTY_QUEUE = { count: 0, items: [] };
+const SENT_NOTE_MS = 6000; // long enough to read one line
 
 // A value of one conversation. Under another it is empty from the first draw, not only once an effect has run.
 function useOwn(id, empty) {
@@ -65,9 +66,15 @@ export function useSend({ sessionId, paneId, onSent }) {
     setQueue(EMPTY_QUEUE);
     setStatus(null);
     refreshQueue();
+    // A line about a message that went through is news for a moment, not a
+    // state: it clears itself, as on the desktop (index.jsx). It used to stand
+    // above the box until the next send and read as an error (2027-01-01).
+    let fade = null;
     const unsubscribe = client.onChannel('send:status', (next) => {
       if (next?.sessionId !== sessionId) return;
       setStatus(next);
+      clearTimeout(fade);
+      if (next.phase === 'sent' && next.detail) fade = setTimeout(() => setStatus((current) => (current === next ? null : current)), SENT_NOTE_MS);
       // The one that just went in, or failed, still stands in this list; the desktop leaves it out the same way (queue-model.cjs).
       const waiting = (next.queue?.items || []).filter((item) => item.status !== 'sending' || !['sent', 'error'].includes(next.phase));
       if (next.queue) setQueue({ count: waiting.length, items: waiting });
@@ -83,7 +90,7 @@ export function useSend({ sessionId, paneId, onSent }) {
     const reconnected = client.onConnection?.((state) => {
       if (state === 'connected') refreshQueue();
     });
-    return () => { unsubscribe(); reconnected?.(); };
+    return () => { clearTimeout(fade); unsubscribe(); reconnected?.(); };
   }, [client, refreshQueue, sessionId]);
 
   const send = useCallback(async (words, images = []) => {

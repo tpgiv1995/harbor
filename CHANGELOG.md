@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.2 (2027-01-01)
+
+- **A message to Codex no longer comes with a line that looks like an error.** Codex on Windows cannot take the curly apostrophes and quotes a phone types, so Harbor sends plain ones. It said so every time, and on the phone the line stayed above the message box until your next message. Harbor now does that quietly. It still tells you when a change could matter, such as in a file name, a link, or a € sign, and the line starts with "Sent" and goes away by itself.
+
 ## 0.13.1 (2027-01-01)
 
 - **Search recovers when another window is busy.** If the search index needs to be rebuilt, Harbor picks up as soon as the desktop or phone lets go of the old file. Your chat logs stay in place.

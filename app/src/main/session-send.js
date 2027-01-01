@@ -873,31 +873,56 @@ const CODEX_ASCII_TWINS = new Map(Object.entries({
   '≤': '<=', '≥': '>=', '≠': '!=', '™': '(TM)', '©': '(c)', '®': '(R)', '€': 'EUR',
   '÷': '/', '±': '+/-', '≈': '~', '¼': '1/4', '½': '1/2', '¾': '3/4', '¹': '^1', '²': '^2', '³': '^3',
 }));
-// Every change codexSafeText made, in words (an invisible space by name).
+// A phone types ’ “ ” … and – by itself, and their plain twins say the same
+// thing, so a swap of one of these is not news (2027-01-01: every one of the 13
+// notes in the send log was about these, and on the phone the line read as an
+// error). It is said only where the exact characters count: in a path, a file
+// name, a link or `code`. A special space and a joined accent follow the same rule.
+const CODEX_LOOKALIKES = new Set('‘’‚‛′ʹ“”„‟″«»…‐‑‒–—―−•·');
+const EXACT_TEXT_RE = /`[^`\r\n]+`|\b[a-z]:[\\/](?:[^\r\n"“”<>|]*?\.[a-z0-9]{1,5}(?![\w.])|[^\s"“”]+)|\bhttps?:\/\/[^\s"“”]+|[^\s"“”]+\.[a-z][a-z0-9]{1,4}(?![\w.])/giu;
+function exactSpans(text) {
+  return [...text.matchAll(EXACT_TEXT_RE)].map((m) => [m.index, m.index + m[0].replace(/[\p{P}\p{Zs}]+$/u, '').length]);
+}
+// What codexSafeText changed that the sender should know, in words (an
+// invisible space by name). Null when there is nothing to tell.
 function codexChangeNote(safe) {
   const name = (ch) => (/\s/u.test(ch) ? `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} (a special space)` : ch);
   const parts = [];
-  const swaps = (safe.mapped || []).map(([from, to]) => `${name(from)} as ${to === ' ' ? 'a plain space' : to}`).join(', ');
+  const swaps = (safe.telling || []).map(([from, to]) => `${name(from)} as ${to === ' ' ? 'a plain space' : to}`).join(', ');
   if (swaps) parts.push(`with ${swaps}`);
-  if (safe.composed) parts.push('with accents joined to their letters (one character each)');
-  const dropped = [...new Set(safe.dropped || [])].map(name).join(' ');
+  if (safe.composedExact) parts.push('with accents joined to their letters (one character each)');
+  // A character nobody sees (the joiner inside an emoji) is not worth a line.
+  const dropped = [...new Set(safe.dropped || [])].filter((ch) => !/\p{Cf}/u.test(ch)).map(name).join(' ');
   if (dropped) parts.push(`without ${dropped}`);
   return parts.length ? `Codex cannot show some characters, so this went ${parts.join('; ')}` : null;
 }
 function codexSafeText(text) {
   const dropped = [];
   const mapped = []; // [original, twin], each once, in order of first use
+  const telling = []; // the ones of those the sender is told about
+  const raw = String(text ?? '');
+  const source = raw.normalize('NFC');
+  const spans = exactSpans(source);
+  const add = (list, from, to) => { if (!list.some(([seen]) => seen === from)) list.push([from, to]); };
+  const swapped = (from, to, at, quiet) => {
+    add(mapped, from, to);
+    if (!quiet || spans.some(([start, end]) => at >= start && at < end)) add(telling, from, to);
+  };
   let out = '';
-  for (const ch of String(text ?? '').normalize('NFC')) {
+  let next = 0;
+  for (const ch of source) {
+    const at = next;
+    next += ch.length;
     const code = ch.codePointAt(0);
     if (code < 0x80 || code >= 0x3000) { out += ch; continue; }
     const twin = CODEX_ASCII_TWINS.get(ch);
-    if (twin !== undefined) { out += twin; if (!mapped.some(([from]) => from === ch)) mapped.push([ch, twin]); continue; }
+    if (twin !== undefined) { out += twin; swapped(ch, twin, at, CODEX_LOOKALIKES.has(ch)); continue; }
     if (/[\p{L}\p{Nd}]/u.test(ch)) { out += ch; continue; }
-    if (/\p{Zs}/u.test(ch)) { out += ' '; if (!mapped.some(([from]) => from === ch)) mapped.push([ch, ' ']); continue; }
+    if (/\p{Zs}/u.test(ch)) { out += ' '; swapped(ch, ' ', at, true); continue; }
     dropped.push(ch); // punctuation, symbols, joiners and marks: Codex drops them
   }
-  return { text: out, dropped, mapped, composed: String(text ?? '').normalize('NFC') !== String(text ?? '') };
+  const composedExact = source !== raw && exactSpans(raw).some(([start, end]) => raw.slice(start, end).normalize('NFC') !== raw.slice(start, end));
+  return { text: out, dropped, mapped, telling, composed: source !== raw, composedExact };
 }
 
 // What the box says about this message: `state` is 'noprompt' (no box: a
@@ -6243,9 +6268,10 @@ function createSessionSend(deps) {
           throw error;
         }
         logSend({ sessionId, phase: 'codex-text-normalized', dropped: shown || null, mapped: safe.mapped.map(([from, to]) => `${from}>${to}`).join(' ') || null });
-        // Every change is said, not only what was dropped: a twin can matter
-        // in a path or a quoted value (Astra's round 3).
-        normalizedNote = codexChangeNote(safe);
+        // A twin can matter in a path or a quoted value (Astra's round 3), so
+        // those are said; the words "Sent" come first, because this is no error.
+        const note = codexChangeNote(safe);
+        normalizedNote = note && `Sent. ${note}`;
         trimmed = wire;
       }
     }
