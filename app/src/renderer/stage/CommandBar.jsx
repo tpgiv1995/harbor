@@ -77,6 +77,19 @@ const IconWaves = (props) => (
   </PlusIcon>
 );
 
+// The two messages to several sessions: the signal struck through, and the signal back.
+const IconWifiOff = (props) => (
+  <PlusIcon {...props}>
+    <path d="M3 9a13.5 13.5 0 0 1 18 0M6.500 13a8.500 8.500 0 0 1 11 0M10 16.800a3.500 3.500 0 0 1 4 0M12 20v.1M4 4l16 16" />
+  </PlusIcon>
+);
+
+const IconWifi = (props) => (
+  <PlusIcon {...props}>
+    <path d="M3 9a13.5 13.5 0 0 1 18 0M6.500 13a8.500 8.500 0 0 1 11 0M10 16.800a3.500 3.500 0 0 1 4 0M12 20v.1" />
+  </PlusIcon>
+);
+
 const IconWorkflow = (props) => (
   <PlusIcon viewBox="0 -1 24 24" {...props}>
     <path d="M6 7h5l2 3h5" />
@@ -115,7 +128,7 @@ const IconHandoff = (props) => (
 // workflow, plugins, live slash commands) built fresh from the session's own
 // config home at open time.
 export function CommandBar({
-  onSchedule,
+  onSchedule, onSayAll,
   mentionSessions, tiles, stateFor, onSelect, firstTicket, consumeFirst,
   session,
   header,
@@ -653,7 +666,8 @@ export function CommandBar({
   };
 
   const togglePlusMenu = () => {
-    if (!canType && !liveVoice) return;
+    // "Losing wifi" and "I'm back" go to other sessions, so they are there whatever the selected one can take.
+    if (!canType && !liveVoice && !onSayAll) return;
     if (!plusMenuOpen && attachRef.current) {
       const rect = attachRef.current.getBoundingClientRect();
       setPlusMenuPos({ bottom: window.innerHeight - rect.top + 8, right: window.innerWidth - rect.right });
@@ -977,7 +991,7 @@ export function CommandBar({
               className={`attach${plusMenuOpen ? ' open' : ''}`}
               title="Voice, files, folders, slash commands…"
               onClick={togglePlusMenu}
-              disabled={!canType && !liveVoice}
+              disabled={!canType && !liveVoice && !onSayAll}
               aria-expanded={plusMenuOpen}
               aria-haspopup="menu"
             >
@@ -1172,6 +1186,20 @@ export function CommandBar({
                 onSchedule({ sessionId: session.id, provider: session.provider, home: session.home, title: session.title || session.project,
                   text, attachments: attachments.map(({ kind, path }) => ({ kind, path })) });
               }}>Send later</button>}
+            {onSayAll ? <div className="cap-sec">
+              <button type="button" className="plus-action" role="menuitem" data-act="say-wifi"
+                title="Tell the sessions you tick to get to a safe stopping point"
+                onClick={() => { setPlusMenuOpen(false); onSayAll('wifi'); }}>
+                <IconWifiOff />
+                <span>Losing wifi</span>
+              </button>
+              <button type="button" className="plus-action" role="menuitem" data-act="say-back"
+                title="Tell the sessions you tick to check what died and carry on"
+                onClick={() => { setPlusMenuOpen(false); onSayAll('back'); }}>
+                <IconWifi />
+                <span>I&apos;m back</span>
+              </button>
+            </div> : null}
             <div className="cap-sec">
               {/* Two different things: the first writes what is said into this draft, the second is a spoken
                   conversation with an agent that can read and drive the open sessions. */}

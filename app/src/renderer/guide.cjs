@@ -69,6 +69,7 @@ const topics = [
   ]],
   ['Messages and sharing', [
     'Use + to attach files or choose Send later. Choose a time or one minute after a plan reset. Harbor asks if it was closed, asleep or over ten minutes late.',
+    'Before you go offline, + and Losing wifi tell the sessions you tick to reach a safe stop. I’m back asks them to check what died and carry on. No session is woken for either.',
     'A waiting message stands at the end of its own conversation. Click the queued count in that window’s header to edit, move or remove it, send it now or take it back with its pictures.',
     'The green point marks unseen finishes. Hover to pause a notice. Undo restores closed or moved windows. The x beside a quote takes it out of your message.',
     'In Preferences, Leave Harbor out of screen shares also makes Harbor screenshots empty. Hide contents is a separate setting. F8 keeps the selected window and message box visible, then hides everything, then restores it.',

@@ -107,6 +107,7 @@ export function Stage({
   onOpenConfig,
   handoffChains,
   onHandoffChain,
+  onSayAll,
   orchSummaries,
   onOpenOrch,
   onOpenDelegations,
@@ -583,6 +584,7 @@ export function Stage({
         firstTicket={firstTicket} consumeFirst={consumeFirst}
         mentionSessions={concealed ? null : sessionsById} tiles={tiles} stateFor={stateFor} onSelect={onSelect}
         onSchedule={setSchedule}
+        onSayAll={onSayAll}
         session={selected}
         header={selectedHeader}
         pane={selectedPane}

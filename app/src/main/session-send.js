@@ -6091,7 +6091,7 @@ function createSessionSend(deps) {
     }
     return result;
   };
-  const sendOne = async ({ sessionId, text, images = [], pane, detectedHome, provider, resumeOnly = false, strictTarget = false, planStep = null, onlyPane = null }) => {
+  const sendOne = async ({ sessionId, text, images = [], pane, detectedHome, provider, resumeOnly = false, strictTarget = false, planStep = null, onlyPane = null, liveOnly = false }) => {
     // Before any pane lookup or resume (round seven: with the pane gone, the
     // no-pane branch resumed the cleared id, and the resume's own hook would
     // then have replaced the tombstone).
@@ -6285,6 +6285,14 @@ function createSessionSend(deps) {
       }
     }
 
+    // A MESSAGE TO EVERY OPEN SESSION NEVER WAKES ONE (renderer/stage/SayAll.jsx). What the window listed a moment ago
+    // may have closed, or hold a dead shell now; one button must not start a row of sessions again.
+    if (liveOnly) {
+      logSend({ sessionId, phase: 'live-only-no-pane' });
+      const error = new Error('Its window has closed, and this message never wakes a session, so nothing was sent');
+      error.code = 'NO_LIVE_PANE';
+      throw error;
+    }
     // AN AGENT'S MESSAGE NEVER REOPENS A SESSION (Sol's review, round ten).
     // A strict send needs a live pane; with none, it is refused and nothing
     // is launched. Every resume path had a last instant (the launcher's own

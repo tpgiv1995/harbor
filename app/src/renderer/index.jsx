@@ -23,6 +23,7 @@ import { ErrorBoundary } from './ErrorBoundary.jsx';
 import { TitleBar } from './TitleBar.jsx';
 import { ResizeGrips } from './ResizeGrips.jsx';
 import { OrchPanel } from './orchestration/OrchPanel.jsx';
+import { SayAll } from './stage/SayAll.jsx';
 import { OrchProjectPicker } from './orchestration/OrchProjectPicker.jsx';
 import { backgroundBusy, runStateCue } from '../shared/session-run-state.cjs';
 import { quietSince, railStatus } from './sidebar/rail-status.cjs';
@@ -1277,6 +1278,27 @@ function App() {
     return window.harbor.session.cancelSend({ sessionId: selectedId, sendId });
   }, [selectedId]);
 
+  // ---- "Losing wifi" and "I'm back" ---------------------------------------
+  // One message to several sessions (stage/SayAll.jsx, say-all.cjs). Each one
+  // is the command bar's own send to one session, with liveOnly so that a
+  // window that closed since the list was drawn is never resumed.
+  const [sayAll, setSayAll] = useState(null);
+  const sayTo = useCallback(async (row, text) => {
+    const session = sessionsWithSynthetic.get(row.id);
+    const pane = session ? resolvePane(session) : null;
+    if (!pane?.paneId) return { ok: false, reason: 'Its window has closed' };
+    window.dispatchEvent(new CustomEvent('harbor-conv-follow', { detail: { sessionId: session.id } }));
+    return window.harbor.session.send({
+      sessionId: session.id,
+      text,
+      images: [],
+      pane,
+      detectedHome: session.home,
+      provider: session.provider || 'claude',
+      liveOnly: true,
+    }).catch((error) => ({ ok: false, reason: String(error?.message || error) }));
+  }, [sessionsWithSynthetic, resolvePane]);
+
   // ---- live voice mode ----------------------------------------------------
   // Pat talks to a realtime OpenAI voice agent that can READ and DRIVE his open
   // Claude sessions (chosen 2026-07-27; Anthropic has no voice API to
@@ -2022,6 +2044,25 @@ function App() {
         commands={jumpCommands} recent={recentIds.filter((id) => id !== selectedId)} onOpen={onJumpOpen} onClose={closeJump} />}
       <ResizeGrips />
       <ContextMenu />
+      {sayAll && !concealed ? (
+        <SayAll
+          key={sayAll}
+          kind={sayAll}
+          input={{
+            sessions: sessionsWithSynthetic,
+            tiles,
+            paneOf: resolvePane,
+            headerOf: (session) => transcripts.get(session.id)?.header || null,
+            lightOf: lightFor,
+            blocked: (session) => waitingIds.has(session.id),
+            elsewhere: (pane) => Boolean(bridge.state.externalControl?.[pane.paneId]),
+            outside: isExternalLive,
+          }}
+          send={sayTo}
+          errorOf={(id) => (sendStates.get(id)?.phase === 'error' ? sendStates.get(id).detail : null)}
+          onClose={() => setSayAll(null)}
+        />
+      ) : null}
       {helpOpen ? <HelpOverlay onClose={() => setHelpOpen(false)} /> : null}
       {prefsOpen ? <PreferencesDialog save={saveSharing} onClose={() => setPrefsOpen(false)} /> : null}
       {configRequest ? (
@@ -2130,6 +2171,7 @@ function App() {
                 onOpenConfig={openSessionConfig}
                 handoffChains={handoffChains}
                 onHandoffChain={startHandoffChain}
+                onSayAll={concealed ? undefined : setSayAll}
                 onOpenDelegations={(id) => { if (!orchEnabled) return; setDelegationFocus(id); openOrch(null); }}
                 orchSummaries={orchSummaries}
                 onOpenOrch={(session) => openOrch({

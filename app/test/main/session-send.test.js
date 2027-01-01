@@ -1142,6 +1142,22 @@ test('a strict send with no live pane is refused and launches nothing; a plain s
   assert.equal(h.resumeCalls.length, 1, 'a typed send still resumes');
 });
 
+// A message to every open session (renderer/stage/SayAll.jsx) goes into a live window or nowhere. Unlike another
+// agent's send it is the person's own words, so nothing else about it differs from a typed one.
+test('a live-only send with no window, or a dead shell in it, wakes nothing', async () => {
+  for (const [panes, screen] of [[[], '  ready'], [['pane-1'], '  bye\nuser@host:~/dev$ ']]) {
+    const h = makeHarness({ panes, controlled: panes[0] ?? null, promptEchoes: false });
+    h.deps.readPane = async () => screen;
+    const send = createSessionSend(h.deps);
+    await assert.rejects(
+      send.send({ sessionId: 'sess-closed', text: 'get to a safe stop', pane: panes.length ? { paneId: 'pane-1' } : null, liveOnly: true }),
+      (error) => error.code === 'NO_LIVE_PANE' && /never wakes/.test(error.message),
+    );
+    assert.deepEqual(h.resumeCalls, [], 'nothing was resumed');
+    assert.deepEqual(h.sent, [], 'nothing was typed');
+  }
+});
+
 // Round nine: the image checks read the wide frame.
 test('a paste that makes the prompt box one line taller is still confirmed', async () => {
   const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.0 (2027-01-01)
+
+- Going offline, or back again, no longer means typing the same message into every session. The "+" menu beside the message box has "Losing wifi" and "I'm back": tick the sessions, change the words if you like (your edit is kept), and send. Working sessions start ticked, and "I'm back" ticks the ones that were told. A session with an open question or words already in its box is skipped and named with the reason. No session is woken for it.
+
 ## 0.8.1 (2027-01-01)
 
 - Approving a Gemini plan goes through when its card is drawn again meanwhile, and when you open another chat right after the click. On a busy computer the approval could get lost without a word.

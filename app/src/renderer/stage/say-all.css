@@ -1,0 +1,50 @@
+/* "Losing wifi" and "I'm back" (SayAll.jsx): one small panel in the raised material, a scrim behind it, no motion.
+   Only the list of sessions scrolls, so the message and the buttons are always in sight, however short the window.
+   Names are whole: they wrap and are never cut. */
+.say-all-layer { position: fixed; inset: 0; z-index: 14001; display: grid; place-items: center; padding: 12px; background: var(--scrim); -webkit-app-region: no-drag; }
+.say-all { box-sizing: border-box; display: flex; flex-direction: column; width: min(540px, 100%); max-height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--raised-rim); border-radius: 14px; background: var(--raised); color: var(--tx); font: 13px/1.4 var(--font-ui); outline: none; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5); }
+.say-all-head, .say-all-foot, .say-all-message { flex: 0 0 auto; }
+.say-all-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--hair-soft); }
+.say-all-head h2 { margin: 0; font-size: 15px; font-weight: 650; white-space: nowrap; }
+.say-all-head > span { flex: 1; min-width: 0; color: var(--sub); font-size: 12px; }
+.say-all-x { display: grid; place-items: center; flex: 0 0 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--sub); cursor: pointer; }
+.say-all-x:hover:not(:disabled) { background: var(--surface-2); color: var(--tx); }
+.say-all-x:disabled { opacity: 0.4; cursor: default; }
+
+.say-all-list { flex: 1 1 auto; min-height: 64px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; }
+.say-all-none { padding: 14px 8px; color: var(--sub); }
+.say-all-row { display: grid; grid-template-columns: 16px 18px minmax(0, 1fr) auto; column-gap: 9px; align-items: center; padding: 6px 8px; border-radius: 8px; }
+label.say-all-row { cursor: pointer; }
+label.say-all-row:hover { background: var(--surface-1); }
+label.say-all-row:has(input:disabled) { cursor: default; }
+.say-all-row input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid #ffffff59; border-radius: 5px; background: transparent; cursor: pointer; }
+.say-all-row input:checked { border-color: var(--ac); background: var(--ac) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f6f7ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.say-all-row input:disabled { opacity: 0.45; cursor: default; }
+.say-all-row input:focus-visible { outline: 2px solid var(--ac2); outline-offset: 2px; }
+.say-all-pj { display: grid; place-items: center; width: 18px; height: 18px; }
+.say-all-icon { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.say-all-swatch { width: 9px; height: 9px; border-radius: 3px; }
+.say-all-name { min-width: 0; overflow-wrap: anywhere; }
+.say-all-state { display: flex; align-items: center; gap: 6px; justify-self: end; color: var(--sub); font-size: 12px; white-space: nowrap; }
+.say-all-note { grid-column: 3 / -1; display: flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--sub); font-size: 12px; overflow-wrap: anywhere; }
+/* Harbor's drawn marks centre themselves in their row (styles.css .mark); beside a word they sit against it. */
+.say-all .say-all-note .mark, .say-all-closed .mark { margin: 0; }
+.say-all-note.sent { color: var(--live); }
+.say-all-note.skipped { color: var(--err-text); }
+.say-all-closed { margin-top: 4px; }
+.say-all-closed > button { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 7px; background: none; color: var(--sub); font: inherit; font-size: 12px; cursor: pointer; }
+.say-all-closed > button:hover { background: var(--surface-1); color: var(--tx); }
+.say-all-row.off { grid-template-columns: 18px minmax(0, 1fr) auto; padding-left: 33px; color: var(--sub); }
+
+.say-all-message { display: grid; gap: 5px; padding: 9px 16px 0; border-top: 1px solid var(--hair-soft); }
+.say-all-message > span { color: var(--sub); font-size: 12px; font-weight: 600; }
+.say-all-message textarea { box-sizing: border-box; width: 100%; field-sizing: content; min-height: 76px; max-height: 28vh; padding: 9px 11px; resize: vertical; border: 1px solid var(--ln); border-radius: 9px; background: var(--well); color: var(--tx); font: 13px/1.45 var(--font-ui); }
+.say-all-message textarea:focus-visible { outline: none; border-color: rgb(var(--sel-rgb) / 75%); }
+
+.say-all-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px 12px; }
+.say-all-summary { flex: 1 1 150px; color: var(--sub); font-size: 12px; }
+.say-all-foot button { height: 32px; padding: 0 14px; border: 1px solid var(--ln2); border-radius: 8px; background: transparent; color: var(--tx); font: 600 12.5px var(--font-ui); white-space: nowrap; cursor: pointer; }
+.say-all-foot button:hover:not(:disabled) { background: var(--surface-2); }
+.say-all-foot .say-all-go { border-color: var(--btn-rim); background: var(--btn); color: var(--on-ac); }
+.say-all-foot .say-all-go:hover:not(:disabled) { background: var(--btn-hover); }
+.say-all-foot button:disabled { opacity: 0.45; cursor: default; }
