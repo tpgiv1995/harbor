@@ -49,6 +49,7 @@
 .conn-job-ctl{display:flex;gap:12px;margin-left:auto}
 .conn-link{border:0;padding:0;background:transparent;color:var(--ac2);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .conn-link:hover{text-decoration:underline}
+.conn-note{ padding:10px 6px 2px; color:#8e98a8; font-size:12.5px}
 .conn-empty{ padding:28px 6px; text-align:center; color:#8e98a8; font-size:13px}
 .conn-error{ margin:12px 4px; padding:10px 12px; overflow-wrap:anywhere; border-radius:9px; background:rgba(217,138,138,.12); color:#f0b3b3; font-size:12.5px}
 .conn-foot{ display:flex; justify-content:space-between; align-items:baseline; gap:16px; color:#8e98a8; font-size:11.5px}

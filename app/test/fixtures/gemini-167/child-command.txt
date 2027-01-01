@@ -1,0 +1,28 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.7
+     ▀▀▀▀▀▀       person@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Start one helper with invoke_subagent (role painter) whose only job is to run the command: node -e "console.log(2)". Wait for
+  it.
+
+● Spawned 1 subagent (ctrl+o to expand)
+
+  Started the painter subagent (87eeafe3-cc30-416d-a0f2-aaa0b156e618) to run node -e "console.log(2)". Waiting for its
+  response.
+
+ ┃ self: painter needs approval for Bash
+ ┃ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ┃
+ ┃ node -e "console.log(2)"
+ ┃
+ ┃ ctrl+k approve · alt+j manage
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● Agent(self: painter) · Gemini Hydrogen  Blocked · Bash · 2s
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                        Gemini Hydrogen · low · 1 subagent · /agents · ⚑ 1 needs you · alt+[ agents

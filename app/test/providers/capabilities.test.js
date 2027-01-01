@@ -371,7 +371,8 @@ test('new session options carry the configured workflows, and nothing when there
     }).workflows,
     // A label falls back to the command, and an entry with no id is dropped
     // rather than rendered as a button that cannot be launched.
-    [{ id: 'mine', label: '/mine' }, { id: 'unlabelled', label: '/unlabelled' }],
+    [{ id: 'mine', label: '/mine', providers: ['claude'], slash: '/mine' },
+      { id: 'unlabelled', label: '/unlabelled', providers: ['claude'], slash: '/unlabelled' }],
   );
 });
 

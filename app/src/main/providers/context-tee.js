@@ -45,4 +45,4 @@ function transcriptCountsBetter(raw, { gemini = false } = {}) {
   return gemini ? total > 0 : Number.isFinite(windowSize(raw)) && !Number.isFinite(total);
 }
 
-module.exports = { contextPercent, transcriptCountsBetter };
+module.exports = { contextPercent, transcriptCountsBetter, hasGeminiDivider, requestTokens };

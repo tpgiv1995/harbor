@@ -13,6 +13,7 @@ function codexLabel(home) {
 function planRowFor(plans, provider, profile) {
   const rows = (plans || []).filter((row) => row?.provider === provider);
   if (provider === 'claude') return rows.find((row) => row.id === profile?.id) || null;
+  if (provider === 'gemini') return rows.find((row) => row.account && row.account === profile?.id) || null;
   if (provider === 'codex') return rows.find((row) => row.id === profile?.id || row.label === codexLabel(profile?.configHome)) || null;
   return rows[0] || null;
 }
@@ -38,4 +39,16 @@ function summary(facts, plans, provider, profile, now) {
     : facts.changed === 0 ? 'No changes' : facts.changed + (facts.changedMore ? '+' : '') + ' uncommitted';
   return [place, count, room].filter(Boolean).join(' · ');
 }
-module.exports = { summary, planRowFor };
+// Two windows on the same plan can spend different allowances.
+function sessionUsage(plan, id) {
+  if (plan?.provider !== 'gemini' || plan.signedOut) return plan;
+  if (!id) return { ...plan, cost: null };
+  const session = plan.sessions?.[id];
+  const sample = session?.pool && plan.pools?.[session.pool];
+  if (!sample) return {
+    ...plan, pool: session?.pool || null, cost: session?.cost ?? null, unavailable: true, updatedAt: null, windows: [],
+    fiveHourPct: null, weeklyPct: null, fiveHourResetsAt: null, weeklyResetsAt: null, fiveHourRolled: false, weeklyRolled: false,
+  };
+  return { ...plan, unavailable: false, reason: null, ...sample, ...session };
+}
+module.exports = { summary, planRowFor, sessionUsage };

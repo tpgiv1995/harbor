@@ -48,7 +48,7 @@ test('MOBILE-PARITY-3b: attachment refusal is honest and failed sends retain sta
 
   assert.match(attachmentHook, /reasonFrom\(error\)/);
   assert.match(composer, /role="alert"/);
-  assert.match(composer, /if \(result\.ok\)/);
+  assert.match(composer, /if \(result\.ok && mounted\.current\) \{\s*clearPaths\(images\)/);
   assert.doesNotMatch(composer, /clear\(\);\s*}\s*else/);
 });
 
@@ -58,7 +58,7 @@ test('MOBILE-OVERHAUL-4: queue, cancellation, interruption, and status pushes us
 
   assert.match(sendHook, /client\.call\('session:send-queue'/);
   assert.match(sendHook, /client\.call\('session:cancel-send'/);
-  assert.match(sendHook, /client\.call\('session:interrupt',\s*\{ paneId \}\)/);
+  assert.match(sendHook, /client\.call\('session:interrupt',\s*\{ paneId, sessionId \}\)/);
   assert.match(sendHook, /client\.onChannel\('send:status'/);
   assert.match(composer, /Cancel queued/);
   assert.match(composer, /Stop/);
@@ -73,7 +73,9 @@ test('MOBILE-OVERHAUL-4: refusal reasons are rendered verbatim while allowed sen
   assert.match(composer, /role=\{status\.phase === 'error' \? 'alert'/);
   // An allowed send clears the draft it SENT, never text typed while it was in
   // flight (2026-10-21, second review: a late acknowledgment wiped it).
-  assert.match(composer, /if \(result\.ok\) \{[\s\S]{0,400}?setText\(\(current\) => \(current === sentText \? '' : current\)\)/);
+  // Words typed while the send was going stay (draft-store watchSent).
+  assert.match(composer, /watchSent\(sessionId, text\)/);
+  assert.match(composer, /flushSync\(\(\) => cleared\(own\.watch\.left\)\)/);
 });
 
 test('MOBILE-PARITY-7: composer ships voice-to-draft, slash palette, formatting toolbar, and live voice controls', () => {

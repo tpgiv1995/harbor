@@ -311,7 +311,7 @@ test('a draft, a waiting question, an open panel, no prompt or another program: 
   await refusedFor({ screen: fs.readFileSync(path.join(__dirname, '../fixtures/provider-dialogs/claude-bash-permission-2.1.286.txt'), 'utf8') }, /question or approval is waiting/);
   await refusedFor({ screen: recording('default-short').frames.map((f) => [f, readPanel(f)]).find(([, p]) => p?.state === 'answered')[0] }, /already open/);
   await refusedFor({ screen: 'loading' }, /prompt box is not on screen/);
-  await refusedFor({ screen: capture('idle-empty'), agent: 'codex' }, /work in Claude sessions/);
+  await refusedFor({ screen: capture('idle-empty'), agent: 'codex' }, /work in Claude and Gemini sessions/);
 });
 
 test('an empty box, or one showing only a predicted prompt, is lent with the pane\'s width', async () => {

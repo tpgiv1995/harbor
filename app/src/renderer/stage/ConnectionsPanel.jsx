@@ -29,12 +29,14 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
   const [copied, setCopied] = useState(null);
   const panelRef = useRef(null);
   const live = Boolean(pane?.paneId);
+  const gemini = session?.provider === 'gemini';
   const payload = useMemo(() => ({
     sessionId: session?.id,
+    ...(gemini ? { provider: 'gemini' } : {}),
     cwd: session?.cwd || null,
     home: session?.home || null,
     pane: live ? { paneId: pane.paneId, workspaceId: pane.workspaceId || null } : null,
-  }), [session?.id, session?.cwd, session?.home, live, pane?.paneId, pane?.workspaceId]);
+  }), [session?.id, session?.cwd, session?.home, gemini, live, pane?.paneId, pane?.workspaceId]);
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
 
@@ -43,11 +45,13 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
     const res = await window.harbor.connections.list(payloadRef.current).catch((error) => ({ ok: false, reason: String(error?.message || error) }));
     setView((prev) => (res?.ok
       ? { loading: false, error: null, data: res }
-      : { loading: false, error: res?.reason || 'the Claude CLI did not answer', data: quiet ? prev.data : null }));
+      : { loading: false, error: res?.reason || `the ${gemini ? 'Gemini' : 'Claude'} CLI did not answer`, data: quiet ? prev.data : null }));
   };
 
   useEffect(() => {
     load();
+    // Those jobs are the Claude CLI's. Gemini's sign-in is a button on its own page, and answers at once.
+    if (gemini) { panelRef.current?.focus(); return undefined; }
     window.harbor.connections.jobs({}).then((res) => { if (res?.ok) setJobs(res.jobs || []); }).catch(() => {});
     const off = window.harbor.connections.onUpdate((job) => {
       setJobs((current) => mergeJob(current, job));
@@ -89,7 +93,7 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
       res = { ok: false, reason: String(error?.message || error) };
     }
     setBusy((current) => ({ ...current, [name]: null }));
-    if (action === 'sign-in') {
+    if (action === 'sign-in' && !gemini) {
       if (!res?.ok) setNotes((current) => ({ ...current, [name]: { action, result: { ok: false, message: res?.reason } } }));
       return;
     }
@@ -123,7 +127,7 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
             </div>
           </div>
           <div className="conn-head-ctl">
-            <button type="button" className="conn-btn" onClick={() => load()} disabled={view.loading} title="Ask the Claude CLI again">
+            <button type="button" className="conn-btn" onClick={() => load()} disabled={view.loading} title={gemini ? 'Ask Gemini again' : 'Ask the Claude CLI again'}>
               {view.loading ? 'Checking…' : 'Check again'}
             </button>
             <button type="button" className="new-session-close" onClick={onClose} aria-label="Close"><CloseMark /></button>
@@ -132,9 +136,10 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
 
         <div className="conn-scroll">
           {view.loading && !view.data ? (
-            <div className="conn-empty">Asking the Claude CLI. It checks every server, which takes a few seconds.</div>
+            <div className="conn-empty">{gemini ? 'Asking Gemini.' : 'Asking the Claude CLI. It checks every server, which takes a few seconds.'}</div>
           ) : null}
           {view.error ? <div className="conn-error">Could not read the connections: {view.error}</div> : null}
+          {view.data && !view.data.empty && view.data.note ? <div className="conn-note">{view.data.note}</div> : null}
           {view.data?.empty ? <div className="conn-empty">{view.data.note || 'No MCP servers are configured for this plan and folder.'}</div> : null}
           {groups.map((group) => (
             <section key={group.key} className="conn-group" aria-label={group.label}>
@@ -162,7 +167,7 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
                             className={`conn-btn${action === 'sign-in' ? ' primary' : ''}`}
                             disabled={Boolean(working)}
                             onClick={() => run(server, action)}
-                            title={action === 'reconnect' ? 'Runs /mcp reconnect in this session' : action === 'sign-in' ? 'Opens the sign-in page in your browser' : undefined}
+                            title={action === 'reconnect' ? (gemini ? 'Starts this server again in this session' : 'Runs /mcp reconnect in this session') : action === 'sign-in' ? 'Opens the sign-in page in your browser' : undefined}
                           >
                             {working === action ? `${ACTION_LABEL[action]}…` : ACTION_LABEL[action]}
                           </button>
@@ -198,8 +203,9 @@ export function ConnectionsPanel({ session, pane, planLabel, onClose }) {
           {view.data ? <span>{summary(groups)}</span> : <span />}
           <span className="conn-foot-note">
             {live
-              ? 'Sign in uses the Claude CLI for this plan; Reconnect, Enable and Disable apply to this running session.'
-              : 'This session is not running: sign-ins apply when it next starts.'}
+              ? gemini ? 'Reconnect is for this session. Enable and Disable are also kept for the next ones of this account.'
+                : 'Sign in uses the Claude CLI for this plan; Reconnect, Enable and Disable apply to this running session.'
+              : gemini ? 'Enable and Disable are for the next sessions of this account.' : 'This session is not running: sign-ins apply when it next starts.'}
           </span>
         </div>
       </div>

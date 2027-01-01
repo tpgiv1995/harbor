@@ -29,7 +29,7 @@ function useWorkMeter(client, session, pane, working, prompt) {
   const paneId = pane?.paneId || null;
   const provider = session?.provider || 'claude';
   const polls = Boolean(client && paneId && provider === 'claude');
-  const active = Boolean(working && (polls || provider === 'codex'));
+  const active = Boolean(working && (polls || provider === 'codex' || provider === 'gemini'));
   const [cli, setCli] = useState(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

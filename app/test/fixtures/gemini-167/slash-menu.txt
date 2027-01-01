@@ -1,0 +1,19 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.7
+     ▀▀▀▀▀▀       person@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+
+ ┃ Introducing Gemini Helium
+ ┃ The next evolution of Gemini models for efficient, fast tasks.
+ ┃ esc to dismiss
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> /pl
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> /plugin  Manage, discover, install, uninstall, enable, and disable plugins
+  /plan    Plan carefully before executing a task.
+
+  ↑/↓ navigate · enter select · tab complete
+esc to cancel                                                                                                Gemini Hydrogen · low

@@ -491,6 +491,20 @@ test('main\'s end keeps the order, hands out copies, and starts afresh with anot
   assert.deepEqual(await ids(), ['q', 'b']);
 });
 
+test('a helper\'s log of Gemini belongs to the conversation that began it, in its folder', async () => {
+  const row = (id, more) => ({ id, path: `${id}.jsonl`, provider: 'gemini', lastWriteMs: 7, ...more });
+  const rows = [row('chat', { cwd: 'C:\\work' }), row('helper', { nativeParent: 'chat' }), row('deep', { nativeParent: 'helper' }), row('lost', { nativeParent: 'deleted' }),
+    row('one', { nativeParent: 'two' }), row('two', { nativeParent: 'one' }), row('other', { provider: 'codex' })];
+  const client = createProviderHistoryClient({ providers: async () => ({ full: true, complete: true, changed: rows, sizes: rows.map(() => 5), ranks: rows.map(() => 0), gone: [], cursor: 1 }) });
+  assert.equal(client.geminiLogs(), null, 'nothing is dropped before every file was asked');
+  await client.listSessions();
+  const logs = Object.fromEntries(client.geminiLogs().map(({ file, sessionId, cwd, size, mtimeMs }) => [file, { sessionId, cwd, size, mtimeMs }]));
+  for (const id of ['chat', 'helper', 'deep']) assert.deepEqual(logs[`${id}.jsonl`], { sessionId: 'chat', cwd: 'C:\\work', size: 5, mtimeMs: 7 }, id);
+  assert.deepEqual(logs['lost.jsonl'], { sessionId: 'lost', cwd: null, size: 5, mtimeMs: 7 });
+  assert.equal(logs['other.jsonl'], undefined);
+  assert.ok(logs['one.jsonl'] && logs['two.jsonl'], 'two that name each other end the walk');
+});
+
 test('the file of the version before is taken over, each entry under its own provider', (t) => {
   const { dir } = stores(t);
   const file = path.join(dir, 'facts.json');

@@ -199,21 +199,21 @@ test('Gemini is found through the shared resolver, with the home it keeps its st
   await fsp.rm(dir, { recursive: true, force: true });
 });
 
-test('Gemini is found on PATH when the resolver knows nothing, and reported absent when neither does', async () => {
+test('Gemini detection uses the shared PATH search and reports an absent CLI', async () => {
   const dir = await scratch();
   const bin = path.join(dir, 'bin');
   await fsp.mkdir(bin);
   await fsp.writeFile(path.join(bin, 'agy.cmd'), '@echo off\r\n');
   const found = await detect.detectEnvironment({
-    env: { PATH: bin, PATHEXT: '.CMD' }, homedir: dir, platform: 'win32', geminiResolver: async () => null,
+    env: { PATH: bin, PATHEXT: '.CMD' }, homedir: dir, platform: 'win32',
   });
   assert.equal(found.providers.gemini.found, true);
   assert.equal(found.providers.gemini.path.toLowerCase(), path.join(bin, 'agy.cmd').toLowerCase());
-  assert.equal(found.providers.gemini.source, 'PATH');
+  assert.equal(found.providers.gemini.source, 'resolver');
   assert.equal(found.providers.gemini.home, null, 'no .gemini folder yet: reported as absent, not assumed');
 
   const absent = await detect.detectEnvironment({
-    env: { PATH: '' }, homedir: dir, platform: 'win32', geminiResolver: async () => null,
+    env: { PATH: '' }, homedir: dir, platform: 'win32',
   });
   assert.equal(absent.providers.gemini.found, false);
   assert.equal(absent.providers.gemini.path, null);

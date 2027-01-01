@@ -21,6 +21,8 @@ const STATUS_VIEW = {
   'pending-approval': { label: 'Waiting for approval', tone: 'pending' },
   rejected: { label: 'Rejected', tone: 'off' },
   unknown: { label: 'Unknown', tone: 'off' },
+  // A Gemini server of a session that is not running (gemini-mcp.js).
+  configured: { label: 'Starts with the session', tone: 'off' },
 };
 
 function statusView(server) {
@@ -85,4 +87,7 @@ function actionNote(action, result) {
   return { tone: result.ok ? 'ok' : 'warn', text: result.message || (result.ok ? `${ACTION_LABEL[action] || action}: done` : `${ACTION_LABEL[action] || action}: failed`) };
 }
 
-module.exports = { isBareMcpCommand, statusView, jobView, latestJobs, mergeJob, summary, actionNote, ACTION_LABEL };
+// Whose bare /mcp is Harbor's panel.
+const hasPanel = (provider) => ['claude', 'gemini'].includes(provider || 'claude');
+
+module.exports = { hasPanel, isBareMcpCommand, statusView, jobView, latestJobs, mergeJob, summary, actionNote, ACTION_LABEL };

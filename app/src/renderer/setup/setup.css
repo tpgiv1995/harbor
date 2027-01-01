@@ -105,7 +105,7 @@
   place-items: center;
   width: 20px;
   height: 20px;
-  margin-top: 1px;
+  margin-top: -1.5px; /* its middle on the title's */
   border: 1px solid var(--ln2);
   border-radius: 50%;
   font-size: 11px;
@@ -335,7 +335,7 @@
   position: relative;
   width: 38px;
   height: 22px;
-  margin-top: 1px;
+  margin-top: -1.5px; /* its middle on the label's */
   padding: 0;
   cursor: pointer;
   border: 1px solid var(--ln2);
@@ -385,6 +385,7 @@
   cursor: pointer;
 }
 .setup-default-pick { margin-left: auto; }
+.setup-card[data-provider="gemini"] .setup-default-pick input { margin: 0 3px 0 5px; }
 .setup-radio code { font-family: var(--font-mono); font-size: 12px; color: var(--tx); }
 .setup-radio-list { display: flex; flex-direction: column; gap: 7px; }
 

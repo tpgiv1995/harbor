@@ -3058,7 +3058,7 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
   flex: 0 0 auto;
   width: 20px;
   height: 20px;
-  margin-top: 1px;
+  margin-top: -0.5px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.32);
   color: var(--sub);
@@ -3099,6 +3099,7 @@ button.ustat-title:focus-visible, .first-command:focus-visible, .mswitch:focus-v
 .ask-text.hl,
 .ask-text:focus-within { border-color: rgb(var(--ac-rgb) / 50%); background: rgb(var(--ac-rgb) / 8%); }
 .ask-text.picked { border-color: rgb(var(--ac-rgb) / 62%); }
+.ask-text .ask-key { margin-top: 0; }
 .ask-text.picked .ask-key,
 .ask-text:focus-within .ask-key { background: var(--ac); color: #06121f; }
 .ask-input {
@@ -9329,7 +9330,7 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .assign-claude-folder input { flex: 1; }
 .assign-claude-folder button, .assign-claude-modal footer button { padding: 9px 13px; cursor: pointer; border: 1px solid rgba(255,255,255,.14); border-radius: 8px; background: rgba(255,255,255,.06); color: #d9dce2; }
 .assign-claude-folder button:hover, .assign-claude-modal footer button:hover:not(:disabled) { background: #ffffff14; }
-.assign-claude-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.assign-claude-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .assign-claude-modal footer { justify-content: flex-end; margin-top: 20px; }
 .assign-claude-modal footer .assign-claude-yolo { margin-right: auto; }
 .assign-claude-modal footer .assign-claude-primary { border-color: #d97757; background: #d97757; color: #17120f; font-weight: 700; }

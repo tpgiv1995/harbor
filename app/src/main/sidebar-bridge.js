@@ -5,6 +5,7 @@ const fsp = require('node:fs/promises');
 const { createControlClient } = require('./session-daemon/factory.js');
 const { createHistoryProvider } = require('./providers/history.js');
 const { buildProviderPreview } = require('./providers/provider-preview.js');
+const { geminiAgentStatus } = require('./providers/gemini-waits.js');
 const { keepPermissionOfPane } = require('./providers/gemini-launch.js');
 const { acquireStoreLock, saveUnderLock, withFreshDocument, textOf } = require('./store-lock.js');
 const { createProviderSessionLinker, codexTitleIndex } = require('./providers/provider-session-link.js');
@@ -323,7 +324,8 @@ function createSidebarBridge(options = {}) {
   };
   // What a session's own files say comes before what Harbor saw. Gemini writes it in its
   // database, Codex in the transcript.
-  const parentOf = (row) => row.lineage?.parentThreadId || row.nativeParent || delegationLinks?.[row.id] || null;
+  const parentOf = (row) => row.lineage?.parentThreadId || row.nativeParent
+    || (row.provider === 'gemini' && row.headless === false && !row.headlessPending ? null : delegationLinks?.[row.id]) || null;
   let seededHistory = null; let previousEvidenceIds = new Set(); let summaryIds = new Set();
   const sessionId = (p) => typeof p?.agent_session === 'string' ? p.agent_session : p?.agent_session?.value;
   const interactivePanes = new Map();
@@ -334,6 +336,8 @@ function createSidebarBridge(options = {}) {
     .map((profile) => [`${profile.provider} ${samePlace(profile.configHome)}`, profile.id]));
   const withPanePlan = (pane) => {
     const plan = pane.provider_home ? planByHome.get(`${paneProvider(pane)} ${samePlace(pane.provider_home)}`) : null;
+    const status = geminiStatusFor(pane);
+    if (status) pane = { ...pane, agent_status: geminiAgentStatus(status) };
     return plan ? { ...pane, profile_id: plan } : pane;
   };
   const resolvedPanes = () => (providerLinker ? providerLinker.apply(liveState.panes) : liveState.panes)
@@ -525,13 +529,24 @@ function createSidebarBridge(options = {}) {
     // Links by folder and time are drawn from ALL sessions. One drawn while some are still
     // missing can name the wrong parent, and it is saved for good (CATALOG.md, contract 1).
     if (!listComplete()) return;
-    const liveSince = Object.fromEntries(resolvedPanes().filter((pane) => pane.agent === 'gemini' && sessionId(pane)).map((pane) => [sessionId(pane), Date.parse(pane.created_at || '') || 0]));
+    const liveSince = Object.fromEntries(resolvedPanes().filter((pane) => pane.agent === 'gemini' && sessionId(pane)).map(pane => [
+      sessionId(pane), pane.gemini_launch_id ? { launchId: pane.gemini_launch_id, since: Date.parse(pane.created_at) || 0 } : Date.parse(pane.created_at) || 0,
+    ]));
     const result = await delegationIndex.scan(historySessions, liveIds, liveSince).catch((error) => { settled = true; listedOnce = true; throw error; });
     if (closed || refreshesHeld) return;
     lookAgain(result.nextMs);
     const built = result.built || buildDelegationGroups(result.parents, result.providers);
-    const updates = Object.fromEntries(Object.entries(built.delegatedBy).filter(([id, parent]) => delegationLinks[id] !== parent));
-    for (const dispatch of built.dispatches) if (dispatch.resumeId && delegationLinks[dispatch.resumeId] && !built.delegatedBy[dispatch.resumeId]) updates[dispatch.resumeId] = null;
+    // Partial evidence cannot overturn a saved parent. An unsuccessful print resume
+    // or a chat still in its classification grace period says nothing about ownership.
+    const updates = Object.fromEntries(Object.entries(built.delegatedBy).filter(([id, parent]) =>
+      delegationLinks[id] !== parent && !(result.provisional && delegationLinks[id])));
+    if (!result.provisional) for (const dispatch of built.dispatches) {
+      const id = dispatch.resumeId;
+      if (!id || !delegationLinks[id] || built.delegatedBy[id]) continue;
+      if (dispatch.provider === 'gemini' && (!historyById.has(id) || historyById.get(id).headlessPending
+        || (!dispatch.conversationId && dispatch.status !== 'completed'))) continue;
+      updates[id] = null;
+    }
     if (Object.keys(updates).length) {
       try {
         if (options.delegationLinksFile) delegationLinks = await mergeDelegationLinks(options.delegationLinksFile, updates);
@@ -606,6 +621,7 @@ function createSidebarBridge(options = {}) {
   const providerLinker = options.providerSessionLinker === null ? null : (
     options.providerSessionLinker || createProviderSessionLinker({
       profiles: options.profiles,
+      contextDir: options.ownerOptions?.contextCacheDir,
       listPanes: () => liveState.panes,
       paneAgentProcess: async (paneId) => {
         if (!daemonClient) return null;
@@ -637,11 +653,14 @@ function createSidebarBridge(options = {}) {
       annotateSessionIdentity: async (paneId, identity) => {
         if (!daemonClient) throw new Error('provider identity annotation unavailable while daemon is disconnected');
         const contextDir = options.ownerOptions?.contextCacheDir;
-        if (identity.agent === 'gemini' && contextDir) {
-          try { keepPermissionOfPane(identity.agentSession, liveState.panes.find((pane) => pane.pane_id === paneId)?.argv, { contextDir }); }
+        const result = await daemonClient.annotateSessionIdentity(paneId, identity);
+        if (identity.agent === 'gemini' && contextDir && identity.agentSession) {
+          const pane = liveState.panes.find(item => item.pane_id === paneId);
+          try { keepPermissionOfPane(identity.agentSession, pane?.argv, { contextDir,
+            launchMs: pane?.gemini_launch_ms || Date.parse(pane?.created_at) || 0, launchId: pane?.gemini_launch_id }); }
           catch (error) { emitter.emit('error', error); }
         }
-        return daemonClient.annotateSessionIdentity(paneId, identity);
+        return result;
       },
       rememberLink: (fact) => providerHistory?.rememberLink(fact),
       lookupSessionMeta: id => providerHistory?.metaFor?.(id) || null,
@@ -694,12 +713,14 @@ function createSidebarBridge(options = {}) {
   };
   // A Gemini window's request, by the record of its status line (gemini-waits.js). One an earlier launch left says nothing.
   const geminiPane = (id) => resolvedPanes().find((pane) => pane.agent === 'gemini' && !pane.exited && sessionId(pane) === id) || null;
-  const geminiWaitsHere = (id) => {
-    const asked = options.geminiWaits?.get(id);
-    if (!asked?.waits) return false;
-    const pane = geminiPane(id);
-    return Boolean(pane) && !(asked.atMs < Date.parse(pane.created_at || ''));
+  const geminiStatusFor = pane => {
+    if (!pane || pane.agent !== 'gemini' || pane.exited) return null;
+    const status = options.geminiWaits?.get(sessionId(pane));
+    if (!status || (pane.gemini_launch_id ? status.launchId !== pane.gemini_launch_id : status.atMs < Date.parse(pane.created_at || ''))) return null;
+    return status;
   };
+  const geminiPaneStatus = id => options.geminiWaits?.get(id) ? geminiStatusFor(geminiPane(id)) : null;
+  const geminiWaitsHere = id => Boolean(geminiPaneStatus(id)?.waits);
   const waitsHere = (id) => {
     if (geminiWaitsHere(id)) return true;
     const entry = options.liveSessions?.get(id);
@@ -708,7 +729,13 @@ function createSidebarBridge(options = {}) {
   const outsideChanged = (ids) => {
     if (closed || refreshesHeld || releasing) return;
     const live = new Set(liveSessionIds());
-    const delta = publisher.patchRows(new Map(ids.filter((id) => historyById.has(id)).map((id) => [id, live.has(id) ? { waits: waitsHere(id) } : { outside: outsideStatus(id) }])));
+    const patches = new Map();
+    for (const id of ids) {
+      const status = live.has(id) && geminiPaneStatus(id);
+      if (status) patches.set(id, { waits: status.waits, agentStatus: geminiAgentStatus(status) });
+      else if (historyById.has(id)) patches.set(id, live.has(id) ? { waits: waitsHere(id) } : { outside: outsideStatus(id) });
+    }
+    const delta = publisher.patchRows(patches);
     if (delta) emitter.emit('update', { ...publisher.getState(), delta });
   };
   const publish = () => {
@@ -1038,6 +1065,7 @@ function createSidebarBridge(options = {}) {
       providerLinker.emitter.on('changed', publish);
       providerLinker.emitter.on('error', (error) => emitter.emit('error', error));
       providerLinker.emitter.on('restore', link => emitter.emit('provider-session-restored', link));
+      options.geminiWaits?.onLaunch?.(() => providerLinker.resolveNow());
       providerLinker.start();
     }
     // Two independent halves, each degrading on its own. A history failure at
@@ -1197,7 +1225,8 @@ function createSidebarBridge(options = {}) {
       const id = typeof pane.agent_session === 'string' ? pane.agent_session : pane.agent_session?.value;
       const row = historyById.get(id);
       const readOnly = subSessionReadOnly({ ...row, isLive: true, isLiveInteractive: pane.isLiveInteractive });
-      return { alive: true, sessionId: id || null, title: row?.title || null, delegatedBy: readOnly ? (row?.delegatedBy || 'sub-session') : null, working: pane.agent_status === 'working' || freshWorking(row?.background),
+      const status = geminiStatusFor(pane);
+      return { alive: true, sessionId: id || null, title: row?.title || null, delegatedBy: readOnly ? (row?.delegatedBy || 'sub-session') : null, working: status ? Boolean(status.working) : pane.agent_status === 'working' || freshWorking(row?.background),
         background: awaitsWork(row?.background) };
     },
     // Called by the launch flow with the profile it actually passed to the CLI
@@ -1243,8 +1272,11 @@ function createSidebarBridge(options = {}) {
       const gemini = geminiPane(id);
       // Nothing else tells the notifier what a Gemini pane does, and it speaks up only for one it has seen at work.
       if (gemini) {
-        const said = { pane_id: gemini.pane_id, workspace_id: gemini.workspace_id };
-        return [{ ...said, agent_status: 'working', waiting_for: null }, ...(geminiWaitsHere(id) ? [{ ...said, agent_status: 'blocked', waiting_for: 'permission prompt' }] : [])];
+        const status = geminiStatusFor(gemini);
+        if (!status) return [];
+        const said = { pane_id: gemini.pane_id, workspace_id: gemini.workspace_id, sessionId: id };
+        if (status.idle && !status.waits) return [{ ...said, agent_status: 'idle', waiting_for: null }];
+        return [{ ...said, agent_status: 'working', waiting_for: null }, ...(status.waits ? [{ ...said, agent_status: 'blocked', waiting_for: 'permission prompt' }] : [])];
       }
       const entry = options.liveSessions?.get(id);
       const pane = entry?.entrypoint === 'cli' ? paneOfLive(entry) : null;
@@ -1257,6 +1289,13 @@ function createSidebarBridge(options = {}) {
       return Number.isFinite(since) ? since : null;
     },
     codexLogs: () => providerHistory?.codexLogs?.() ?? null,
+    geminiLogs: () => providerHistory?.geminiLogs?.() ?? null,
+    // Since when agy's own status line has called this open window idle, or null.
+    geminiPaneStatus,
+    geminiIdleSince: (id) => {
+      const seen = geminiPaneStatus(id);
+      return seen?.idle ? seen.atMs : null;
+    },
     // The Claude index never holds another provider's id and answered "not in
     // index yet" for every Codex worker; those are read from their own log.
     getSessionPreview: (id) => {

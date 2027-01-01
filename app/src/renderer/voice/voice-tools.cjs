@@ -23,7 +23,7 @@ const TOOL_DEFS = Object.freeze([
     type: 'function',
     name: 'harbor_list_sessions',
     description: 'List the session windows currently open in Harbor, with their project, '
-      + 'title, whether they are working or idle, their model and how much context they have used. '
+      + 'title, whether they are working or idle, their provider, plan, model, and how much context they have used. '
       + 'Call this before acting on a session so you are using its real id.',
     parameters: {
       type: 'object', properties: {}, required: [], additionalProperties: false,
@@ -47,7 +47,7 @@ const TOOL_DEFS = Object.freeze([
   {
     type: 'function',
     name: 'harbor_send_to_session',
-    description: 'Type a message into an open Claude session and send it, exactly as if the '
+    description: 'Type a message into an open session and send it, exactly as if the '
       + 'user had typed it. Use their own words; do not embellish the instruction.',
     parameters: {
       type: 'object',
@@ -114,7 +114,7 @@ function resolveSessionRef(ref, sessions) {
   if (scored.length === 0) {
     return {
       error: `no open session matches "${ref}"`,
-      open: list.map((session) => ({ id: session.id, project: session.project, title: session.title })),
+      open: list.map(voiceTarget),
     };
   }
   const best = Math.max(...scored.map((s) => s.points));
@@ -122,7 +122,7 @@ function resolveSessionRef(ref, sessions) {
   if (winners.length > 1) {
     return {
       error: `"${ref}" matches ${winners.length} open sessions; ask which one`,
-      candidates: winners.map((s) => ({ id: s.session.id, project: s.session.project, title: s.session.title })),
+      candidates: winners.map(({ session }) => voiceTarget(session)),
     };
   }
   return { session: winners[0].session };
@@ -156,7 +156,7 @@ async function dispatchVoiceTool(name, args, deps = {}) {
   if (name === 'harbor_read_session') {
     const messages = (await deps.readSession?.(target.id, clampLimit(input.limit))) || [];
     return {
-      session: { id: target.id, project: target.project, title: target.title, state: target.state },
+      session: { ...voiceTarget(target), state: target.state },
       messages,
     };
   }
@@ -193,7 +193,7 @@ async function dispatchVoiceTool(name, args, deps = {}) {
 // What the agent is told it is. Kept here so the spoken persona and the tool
 // list cannot drift apart.
 const VOICE_INSTRUCTIONS = [
-  'You are Harbor\'s voice. Harbor is a desktop app for running several Claude Code',
+  'You are Harbor\'s voice. Harbor is a desktop app for running Claude Code, Codex, Cursor, and Gemini',
   'sessions at once, and you are how the user talks to it while their hands are busy.',
   '',
   'Be brief. He is usually mid-task and wants an answer, not a paragraph. One or two',
@@ -212,7 +212,21 @@ const VOICE_INSTRUCTIONS = [
   'When a session finishes something, relay the outcome in one sentence.',
 ].join('\n');
 
+function voiceIdentity(session) {
+  return { provider: session.provider || 'claude', plan: session.home || session.profileId || session.plan || null };
+}
+
+function voiceTarget(session) {
+  return { id: session.id, project: session.project, title: session.title, ...voiceIdentity(session) };
+}
+
+function voiceMessages(blocks, limit) {
+  return blocks.filter(block => ['user', 'assistant'].includes(block.kind) && block.text)
+    .slice(-limit).map(block => ({ who: block.kind, text: String(block.text).slice(0, 1200) }));
+}
+
 module.exports = {
+  voiceIdentity, voiceMessages,
   TOOL_DEFS,
   TOOL_NAMES,
   VOICE_INSTRUCTIONS,

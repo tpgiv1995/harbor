@@ -12,6 +12,7 @@ import { ProjectIcon } from './ProjectIcon.jsx';
 import { providerIdentity, providerModel, ProfileBadge, useProfiles, resolveProfile } from '../providers.js';
 import modelNames from '../../shared/model-name.cjs';
 import { AskCard } from './AskCard.jsx';
+import queueModel from './queue-model.cjs';
 import turnMetaHelpers from './turn-meta.cjs';
 import { AskForm } from './AskForm.jsx';
 import { PromptForm } from './PromptForm.jsx';
@@ -27,6 +28,8 @@ import { runStateCue } from '../../shared/session-run-state.cjs';
 import { QUIET_MS, quietSince, railStatus } from '../sidebar/rail-status.cjs';
 import { pulse } from '../pulse.js';
 import { createPortal } from 'react-dom';
+import { PlanCard } from './PlanCard.jsx';
+import planReview from './plan-review.cjs';
 
 const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', max: 'max', ultra: 'ultra', persistent: 'persistent' };
 
@@ -166,7 +169,7 @@ function useWorkMeter(session, pane, working, prompt) {
   const paneId = pane?.paneId || null;
   const provider = session.provider || 'claude';
   const polls = Boolean(paneId && provider === 'claude');
-  const active = Boolean(working && (polls || provider === 'codex'));
+  const active = Boolean(working && (polls || provider === 'codex' || provider === 'gemini'));
   const promptKey = prompt?.key || null;
   const [cli, setCli] = useState(null);
   const [now, setNow] = useState(() => Date.now());
@@ -242,10 +245,16 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   const owned = Boolean(pane);
   const header = useMemo(() => headerForOwnedPane({ agentStatus: status }, owned, data?.header || null),
     [status, owned, data?.header]);
-  const blocks = useMemo(() => data?.blocks || [], [data?.blocks]);
+  const waits = data?.header?.queue?.items;
+  const blocks = useMemo(() => queueModel.withWaiting(data?.blocks || [], waits), [data?.blocks, waits]);
   const color = projectColor(session.project);
   const terminalDialogs = useTerminalDialogs();
   const awaitingAnswer = pendingAsk && !pendingAsk.answered || terminalDialogs.has(session.id);
+  const openPlan = session.provider === 'gemini' && !readOnly && !awaitingAnswer ? planReview.waitingPlan(blocks, header) : null;
+  const planTail = openPlan ? <PlanCard key={openPlan} sessionId={session.id} stepId={openPlan}
+    load={(stepId) => window.harbor.transcript.plan({ sessionId: session.id, stepId })}
+    send={(text, more) => window.harbor.session.send({ ...more, sessionId: session.id, text, images: [], pane, detectedHome: session.home, provider: session.provider })}
+    cycle={pane?.paneId ? () => window.harbor.capabilities.cyclePermissionMode({ paneId: pane.paneId, workspaceId: pane.workspaceId, sessionId: session.id }) : null} /> : null;
   const runState = runStateCue(session, pane, awaitingAnswer ? { ...header, blocked: true } : header);
   // Green turns to the grey ring an hour after the last word, when nothing else redraws the window.
   const sinceMs = quietSince(session);
@@ -277,7 +286,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
   const showTip = (event) => setTaskTip(event.currentTarget.getBoundingClientRect());
   const hideTip = () => setTaskTip(null);
   const tipHandlers = runState?.tooltip ? { onMouseEnter: showTip, onMouseLeave: hideTip, onFocus: showTip, onBlur: hideTip } : {};
-  const queueInfo = queueChip(header?.queue, { held, later });
+  const queueInfo = queueChip(header?.queue, { provider: session.provider, held, later });
   const title = session.isChildTask && session.childTitle ? session.childTitle : session.title;
   const projectLabel = !session.project || session.project === '~' ? 'home' : session.project;
   const leafAt = projectLabel.lastIndexOf('/');
@@ -545,6 +554,7 @@ export const SessionTile = memo(forwardRef(function SessionTile({
           sessionId={session.id}
           blocks={blocks}
           header={header}
+          tail={planTail}
           // A question on screen before the first message (Gemini's one-time setup, a folder-trust
           // question) is answered in the card below; "type below" would send into a refusal (2026-11-24).
           empty={awaitingAnswer && !(data && !data.missing)

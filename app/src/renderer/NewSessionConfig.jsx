@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessMark, CloseMark } from './Marks.jsx';
 import { createPortal } from 'react-dom';
 import { providerIdentity, useProfiles, profileStyle, ProfileBadge } from './providers.js';
-import { sessionModelOptions, sessionEffortOptions, optionsForPlan, effortLabel } from './session-model-options.cjs';
+import { geminiSwitchCommand, sessionModelOptions, sessionEffortOptions, optionsForPlan, effortLabel } from './session-model-options.cjs';
 import { accessNote, isPlanOnlyModel, showPlanChoice } from '../shared/plan-options.cjs';
 import { watchProviderOptions, SESSION_PROVIDER_KEYS } from './provider-options.cjs';
 import first from './stage/first-command.cjs';
@@ -159,7 +159,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
   // keeps the mode it last ran in.
   const [pickedPermission, setPickedPermission] = useState({});
   const [codexSearch, setCodexSearch] = useState(false);
-  const [addDirs, setAddDirs] = useState([]);
+  const [editedDirs, setEditedDirs] = useState(null);
   const [showVersions, setShowVersions] = useState(false);
   const [cmdSearch, setCmdSearch] = useState('');
   const [starting, setStarting] = useState(false);
@@ -177,7 +177,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
 
   useEffect(() => {
     if (request.pane?.paneId) {
-      window.harbor.capabilities.permissionMode({ paneId: request.pane.paneId })
+      window.harbor.capabilities.permissionMode({ paneId: request.pane.paneId, sessionId: request.session?.id })
         .then((res) => setPermMode(res?.mode ?? null)).catch(() => setPermMode(null));
     } else setPermMode(null);
   }, [request.session?.id, request.pane?.paneId]);
@@ -234,13 +234,15 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
   const known = PERMISSION_MODES[provider] || null;
   const { offered: modesOffered, modes } = permissionChoices(options, provider, known?.modes);
   const permission = pickedPermission[provider] || null;
-  const mode = permission || (reconfiguring || !known ? null : options?.providers?.[provider]?.defaultPermission || known.first);
-  const modeInfo = (known && modes.find((item) => item.id === mode)) || null;
   const reopening = Boolean(known) && reconfiguring && !request.pane?.paneId;
-  // A launch falls back to codex's own default when this plan does not list the
+  const saved = reopening && provider === 'gemini' && caps?.sessionId === request.session.id ? caps.reopen : null;
+  const addDirs = editedDirs ?? saved?.addDirs ?? [];
+  const mode = permission || saved?.permission || (reconfiguring || !known ? null : options?.providers?.[provider]?.defaultPermission || known.first);
+  const modeInfo = (known && modes.find((item) => item.id === mode)) || null;
+  // A launch falls back to the provider's own default when this plan does not list the
   // model. A session that exists keeps showing the one it runs.
   useEffect(() => {
-    if (reconfiguring || (request.session && request.pane) || provider !== 'codex' || !providerOptions || providerOptions.models.some(row => row.value === model)) return;
+    if (reconfiguring || (request.session && request.pane) || !['codex', 'gemini'].includes(provider) || !providerOptions || providerOptions.models.some(row => row.value === model)) return;
     setModel('default');
   }, [reconfiguring, request.session, request.pane, provider, providerOptions, model]);
   // Another plan was picked, and it does not have Mythos.
@@ -333,10 +335,12 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
           effort: selectedEffort,
           effortPicked,
         });
+        if (provider === 'gemini' && !reopening) next.command = geminiSwitchCommand({ providerOptions, ...next, current: currentEffort(request.header, request.session?.effort) });
         if (reopening && permission) next.permission = permission;
+        if (reopening && provider === 'gemini' && modeInfo?.writesFolder && editedDirs) next.addDirs = editedDirs;
         // Chosen for a closed session: another client can open it meanwhile.
         if (reopening) next.closedSessionId = request.session.id;
-        if ((next.model || next.effort || next.permission) && await onReconfigure(next) === false) throw Error('The session did not accept the change.');
+        if ((next.model || next.effort || next.permission || next.addDirs) && await onReconfigure(next) === false) throw Error('The session did not accept the change.');
       } else {
         await onStart({
           ...(catchUp && !reconfiguring && firstCommand ? {
@@ -367,14 +371,16 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
     const res = await window.harbor.capabilities.cyclePermissionMode({
       paneId: request.pane.paneId,
       workspaceId: request.pane.workspaceId,
+      sessionId: request.session?.id,
     });
     if (res?.ok) setPermMode(res.mode ?? null);
+    else setLaunchError(res?.reason || 'The mode did not change.');
   };
 
   const addFolder = async () => {
     try {
       const dir = await window.harbor.session.pickFolder();
-      if (dir && dir !== folder) setAddDirs((dirs) => (dirs.includes(dir) ? dirs : [...dirs, dir]));
+      if (dir && dir !== folder) setEditedDirs([...new Set([...addDirs, dir])]);
     } catch (error) {
       setLaunchError(`Could not add a folder: ${error?.message || error}`);
     }
@@ -393,7 +399,7 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
           <button type="button" className="new-session-close" onClick={onClose} aria-label="Close"><CloseMark /></button>
         </div>
         <fieldset className="new-session-field"><legend>Provider</legend><div className="new-session-providers">
-          {SESSION_PROVIDER_KEYS.map((key) => { const ident = providerIdentity(key); return <button type="button" key={key} className={provider === key ? 'active' : ''} style={{ '--provider-color': ident.color }} onClick={() => setProvider(key)}><img src={ident.logo} alt="" />{ident.label}</button>; })}
+          {SESSION_PROVIDER_KEYS.map((key) => { const ident = providerIdentity(key); return <button type="button" key={key} className={provider === key ? 'active' : ''} style={{ '--provider-color': ident.color }} onClick={() => { if (key !== provider) setEditedDirs(null); setProvider(key); }}><img src={ident.logo} alt="" />{ident.label}</button>; })}
         </div></fieldset>
 
         <div className="config-modal-scroll">
@@ -440,16 +446,14 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
             {reopening && provider === 'codex' ? <div className="cap-note">Folders it was given when it started stay open to it, except in Read-only.</div> : null}
           </section> : null}
 
-          {/* For a launch only. Codex itself gives a reopened session the folders it
-              had (measured on 0.177.3 and 0.180.0), which the note above says. */}
-          {known && modesOffered && !reconfiguring && (provider === 'codex' || modeInfo?.writesFolder) ? <section className="cap-sec">
+          {known && modesOffered && (!reconfiguring || (reopening && provider === 'gemini')) && (provider === 'codex' || modeInfo?.writesFolder) ? <section className="cap-sec">
             <div className="cap-sec-h">Also allow</div>
             {provider === 'codex' ? <label className="config-default"><input type="checkbox" checked={codexSearch} onChange={(event) => setCodexSearch(event.target.checked)} /> Live web search</label> : null}
             {modeInfo?.writesFolder ? <>
               {addDirs.map((dir) => (
                 <div key={dir} className="config-dir">
                   <span title={dir}>{dir}</span>
-                  <button type="button" aria-label={`Remove ${dir}`} onClick={() => setAddDirs((dirs) => dirs.filter((item) => item !== dir))}><CloseMark /></button>
+                  <button type="button" aria-label={`Remove ${dir}`} onClick={() => setEditedDirs(addDirs.filter((item) => item !== dir))}><CloseMark /></button>
                 </div>
               ))}
               <button type="button" className="cap-more" onClick={addFolder}>Add a folder it can change…</button>
@@ -466,6 +470,11 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
               four controls that cannot act, on the one form whose entire job is
               a decision. Launch keeps provider, account, model and effort, which
               are the four things a launch actually sets. */}
+          {provider === 'gemini' && reconfiguring && request.pane?.paneId ? (
+            <section className="cap-sec"><div className="cap-sec-h">Permission mode</div><div className="cap-status"><span className="cap-status-lbl">current</span><span className="cap-status-val">{permModeStatus(permMode, driving)}</span></div>
+              {permMode === 'Full access' ? <div className="config-note">Full access is set when a session starts. Close this one to reopen it in another mode.</div>
+                : <button type="button" className="cap-action" onClick={cycleMode} disabled={!canCyclePermission}>Cycle mode (Shift Tab)</button>}</section>
+          ) : null}
           {provider === 'claude' && reconfiguring ? <>
             {/* The null-mode split ("unreadable" vs "not controlled") lives in
                 shared/perm-mode.cjs — see there for the 2026-08-16 story. What
@@ -489,14 +498,15 @@ export function NewSessionConfig({ request, onClose, onStart, onReconfigure, fir
             try { localStorage.setItem(first.folderKey(folder), checked ? '1' : '0'); } catch { /* this launch only */ }
           }} /> Catch up first ({command})</label>}
         <label className="config-default"><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} /> Set as default for new sessions</label>
-        {/* A running codex/cursor session cannot be re-modelled from here (their
-            model switch is an interactive picker inside their own TUI), so this
+        {/* A running cursor session cannot be re-modelled from here (its
+            model switch is an interactive picker inside its own TUI), so this
             button starts a NEW session. Say that outright: the same button
             silently launching a second session was a footgun. */}
         {summary && <div className="config-folder config-summary" title={summary}>{summary}</div>}
         <div className="config-folder" title={folder || undefined}>{reconfiguring
-          ? reopening ? 'This session is closed. Apply reopens it with your changes.' : 'Changes apply to this session'
-          : request.session?.id && provider === runningProvider && ['cursor', 'gemini'].includes(provider)
+          ? request.outsideGemini ? 'Close Gemini in its other terminal before applying changes.'
+            : reopening ? 'This session is closed. Apply reopens it with your changes.' : 'Changes apply to this session'
+          : request.session?.id && provider === runningProvider && provider === 'cursor'
             ? `${providerIdentity(provider).label} switches model inside its own TUI; this starts a NEW session in ${folderLabel}`
             : `Start in ${folderLabel}`}</div>
         {launchError ? <div className="config-launch-error" role="alert">{launchError}</div> : null}

@@ -113,6 +113,21 @@ function applyBackgroundLine(state, row) {
     else if (tool.name === 'Workflow' && /^Workflow launched in background/i.test(text) && (id = text.match(/Task ID:\s*([\w-]+)/i)?.[1])) kind = 'workflow';
     else if (tool.name === 'Monitor' && (id = text.match(/^Monitor started \(task\s+([\w-]+)/i)?.[1])) kind = 'monitor';
     else if (tool.name === 'CronCreate' && (id = text.match(/^Scheduled recurring job\s+([\w-]+)/i)?.[1])) kind = 'cron';
+    // A foreground print run leaves no task notification. Keep only the
+    // launcher and the identity from its output, never the command output.
+    let conversationId = null;
+    if (!id && /^(Bash|PowerShell)$/.test(tool.name) && /\bagy\b/i.test(input.command || '')) {
+      const { dispatchFor, geminiRunId } = require('./delegations.js');
+      const command = String(input.command);
+      const run = dispatchFor({ command }, tool.cwd);
+      if (run?.provider === 'gemini') {
+        conversationId = geminiRunId(command, text);
+        if (conversationId || run.resumeId) {
+          id = 'cmd:' + part.tool_use_id;
+          kind = 'command';
+        }
+      }
+    }
     if (!id) continue;
     const seconds = Number(text.match(/\(in\s+([\d.]+)s\)/)?.[1]);
     state.tasks[id] = {
@@ -122,6 +137,10 @@ function applyBackgroundLine(state, row) {
       cwd: tool.cwd, startedMs: tool.startedMs, lastSignalMs: ms, endedMs: null,
       dueMs: kind === 'wakeup' && seconds > 0 ? ms + seconds * 1000 : null,
     };
+    if (id === 'cmd:' + part.tool_use_id) {
+      Object.assign(state.tasks[id], { conversationId, blocking: false });
+      finish(state.tasks[id], 'completed', ms);
+    }
     const early = state.pendingNotices[id];
     if (early && early.ms >= tool.startedMs) finish(state.tasks[id], early.status, early.ms);
     delete state.pendingNotices[id];

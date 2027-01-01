@@ -53,12 +53,13 @@ test('the field asks only when there is something to ask and nothing waiting', (
 });
 
 test('another program gets the sentence and no field', () => {
-  for (const provider of ['codex', 'gemini', 'cursor']) {
+  for (const provider of ['codex', 'cursor']) {
     const support = model.supportFor(provider);
     const v = view({}, support);
-    assert.deepEqual([v.blocked, v.field, v.empty], ['Side questions work in Claude sessions', null, ''], provider);
+    assert.deepEqual([v.blocked, v.field, v.empty], ['Side questions work in Claude and Gemini sessions', null, ''], provider);
   }
   assert.equal(model.supportFor('claude').supported, true);
+  assert.equal(model.supportFor('gemini').supported, true);
   assert.equal(model.supportFor(undefined).supported, true);
 });
 

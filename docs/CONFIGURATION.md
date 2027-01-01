@@ -90,8 +90,8 @@ provider from every menu.
 Gemini is the one provider that ships **off**: Harbor turns it on only when it
 finds the CLI and the config has not already said either way, so a machine
 without `agy` never shows a Gemini tab. Its `bin` is `null` until resolved. The
-lookup, in order: `HARBOR_AGY_BIN`, a real path in `providers.gemini.bin`, the
-`bin` in `~/.harbor/gemini.json`, then the installer's own default location
+lookup starts with `HARBOR_AGY_BIN` or `HARBOR_GEMINI_BIN`, then the
+`bin` in `~/.harbor/gemini.json`, a path in `providers.gemini.bin`, and the installer's own default location
 (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows, `~/.local/bin/agy` elsewhere). The
 setup wizard's Gemini card shows what it found and lets you point at another
 copy.
@@ -99,22 +99,24 @@ copy.
 - **Sign-in.** `agy` signs in through Google in its own flow. Harbor never
   handles that credential and no key or token appears in the config.
 - **First run.** The first time `agy` runs on a machine it shows Google's own
-  colour-scheme and terms screens. Answer them in the session's terminal (the
-  `>_` button on its window): Harbor never answers or pre-fills them, and a
-  message sent before they are answered is refused with a note saying so.
-- **Where its state lives.** By default `agy` keeps everything under your own
-  profile folder, in `.gemini/antigravity-cli`, and one Google sign-in serves
-  every folder. A `gemini` profile whose `configHome` is a different folder
-  moves that state there for its sessions (`HARBOR_AGY_HOME` or the `home` in
-  `~/.harbor/gemini.json` does the same for everything); with your own profile
-  folder, or no named folder at all, nothing moves.
+  colour-scheme and terms screens. Answer them on the setup card in the
+  session or use the terminal button.
+- **Where its state lives.** By default, the CLI uses the Google sign-in under
+  your own profile. Set a Gemini profile's `configHome` to a different folder
+  to use a separate sign-in and conversation history there.
+- **Reopening a conversation.** Harbor checks whether the conversation is
+  open elsewhere before resuming it. The copied command runs `bin/ai --here`
+  from the project folder with Node. Use PowerShell on Windows. It reads
+  the saved mode and folders when you run it. Auto, Ask, and Accept edits
+  support extra folders. Full access and Plan drop those grants.
+- **Archive.** Hiding the rail row leaves the original conversation in Gemini.
 - **Models and effort.** The model list is `agy`'s own, read from `agy models`
   and kept as a cache beside the others: each model family appears once, with
   the effort levels that family has. A launch passes the family and the effort
   together; `default` omits the model and lets `agy` choose.
-- **Updates.** Gemini is not part of the CLI update notices. Harbor never updates
-  `agy` itself, and it sets `AGY_CLI_DISABLE_AUTO_UPDATE` for every Gemini session
-  it starts.
+- **Updates.** Harbor lists Gemini updates. Choosing Install puts the new
+  version in a separate folder. Existing windows keep their version.
+  Harbor sets `AGY_CLI_DISABLE_AUTO_UPDATE` on every launch.
 
 ## `paths`
 
@@ -155,6 +157,10 @@ commands and lets you pick which appear as quick commands.
 
 Pin `model` on anything that fans work out to sub-agents. `"current"` means the
 session's own model, which for a bulk job is usually the expensive one.
+
+A quick command follows the selected provider when `provider` is `current`.
+For Gemini, Harbor checks for the command in the chosen plan and project
+before starting a session. Handoff and pickup require Claude.
 
 ## `orchestration`
 
@@ -238,7 +244,7 @@ Harbor's own session daemon, `sessiond`.
 | `HARBOR_SESSION_BACKEND` | Unset or `sessiond`. Any other value is rejected. |
 | `HARBOR_CONFIG_FILE` | Use this config file instead of the platform default. |
 | `HARBOR_CLAUDE_BIN` / `HARBOR_CODEX_BIN` / `HARBOR_CURSOR_BIN` / `HARBOR_AGY_BIN` | Pin a provider binary, outranking `providers.<id>.bin`. |
-| `HARBOR_AGY_HOME` | Run Gemini sessions with this folder as their profile root (where `agy` keeps `.gemini/antigravity-cli`) instead of your own. |
+| `HARBOR_AGY_HOME` | Override the first account folder for reads. To launch on a separate account, set the profile’s `configHome`. |
 | `HARBOR_NO_TRUST_PREACCEPT` | Set to `1` to stop Harbor pre-accepting Claude Code's per-folder trust dialog, and answer it by hand instead. |
 | `HARBOR_PROJECT_ICONS_DIR`, `HARBOR_TASKS_FILE`, `HARBOR_NOTES_FILE`, `HARBOR_BOARDS_DIR` | Relocate the corresponding store, outranking `paths.*`. |
 | `HARBOR_SESSIOND_DORMANT_AFTER_MS` | Idle threshold in milliseconds, outranking `sessiond.dormantAfterMinutes`; `0` turns dormancy off. |

@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { folderKey } = require('./gemini-config.js');
 const { jwtClaims } = require('./plan-usage.js');
 
 function profilesToHomes(profiles = []) {
@@ -65,6 +66,20 @@ function createAccountsProvider({
     const home = meta?.configHome || (account && resolvedHomes[account]) || env.CODEX_HOME || path.join(homedir(), '.codex');
     return { provider: 'codex', account, home, meta: meta || { id, home: null } };
   };
+  // A Gemini home is the folder of one Google account (gemini-config.js); without a plan it is the user's own.
+  const resolveGemini = (id, meta, hint) => {
+    const gemini = profiles.filter((profile) => profile?.provider === 'gemini');
+    // A profile can be removed or pointed at another store after a chat was indexed.
+    let account = knownFor('gemini', meta?.profileId);
+    if (meta?.configHome) {
+      const key = folderKey(meta.configHome);
+      account = gemini.find(p => p.configHome && folderKey(p.configHome) === key)?.id || null;
+    } else if (!meta) {
+      account = knownFor('gemini', hint) || launched(id, 'gemini') || (gemini.find(p => p.isDefault) || gemini[0])?.id || null;
+    }
+    const home = meta?.configHome || (account && resolvedHomes[account]) || homedir();
+    return { provider: 'gemini', account, home, meta: meta || { id, home: null } };
+  };
   return {
     // Where a session of unknown plan would run; its menus name models from here.
     defaultHome: fallbackDefault ? resolvedHomes[fallbackDefault] : null,
@@ -76,6 +91,7 @@ function createAccountsProvider({
       }
       const provider = meta?.provider || hints?.provider || 'claude';
       if (provider === 'codex') return resolveCodex(id, meta, hints?.profileId);
+      if (provider === 'gemini') return resolveGemini(id, meta, hints?.profileId);
       if (provider !== 'claude') return { provider, account: null, home: null, meta: meta || { id, home: null } };
       const account = indexed
         ? knownFor('claude', meta?.home) || launched(id)

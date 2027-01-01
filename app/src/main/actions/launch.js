@@ -100,7 +100,9 @@ function buildProviderResumeArgv({ provider, id, detectedHome = null, profiles =
   if ((provider === 'codex' || provider === 'gemini') && overrides) {
     if (overrides.model) argv.push('--model', String(overrides.model));
     if (overrides.effort) argv.push('--effort', String(overrides.effort));
-    argv.push(...choiceArgs(provider, { permission: overrides.permission }));
+    const addDirs = provider === 'gemini' ? overrides.addDirs : undefined;
+    argv.push(...choiceArgs(provider, { permission: overrides.permission, addDirs }));
+    if (Array.isArray(addDirs) && !addDirs.length) argv.push('--clear-dirs');
   }
   return argv;
 }

@@ -1,0 +1,16 @@
+/* A plan that waits for a go-ahead, at the end of its conversation (PlanCard.jsx). Both clients: .plan-card is a row of the phone's Plans sheet. */
+.plan-review { margin: 10px 0 4px; padding: 12px 14px; border: 1px solid var(--ln2); border-radius: 12px; background: rgba(255, 255, 255, 0.03); user-select: text; overflow-wrap: anywhere; }
+.plan-review-head { color: var(--tx); font-weight: 600; }
+.plan-review-part { margin-top: 10px; }
+.plan-review-step { display: flex; align-items: baseline; gap: 7px; }
+.plan-review-step > span { flex: none; min-width: 1.1em; color: var(--sub); }
+.plan-review-step > div { min-width: 0; }
+.plan-review textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 7px 9px; resize: vertical; border: 1px solid var(--ln2); border-radius: 8px; background: rgba(0, 0, 0, 0.2); color: var(--tx); font: inherit; }
+.plan-review button { border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--sub); font: inherit; cursor: pointer; }
+.plan-review .plan-review-note { margin-top: 4px; padding: 2px 0; color: var(--ac); }
+.plan-review-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.plan-review .plan-review-go { padding: 6px 14px; background: linear-gradient(135deg, var(--ac), #2563ff); color: #fff; font-weight: 600; }
+.plan-review .plan-review-also { padding: 6px 12px; border-color: var(--ln2); color: var(--tx); }
+.plan-review button:disabled { cursor: default; opacity: 0.55; }
+.plan-review-error { margin-top: 10px; color: #ff9b9b; }
+.plan-review-cut { color: var(--sub); }

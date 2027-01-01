@@ -88,6 +88,8 @@ const FACTS_FORMAT = (() => {
   const digest = hash.digest('hex').slice(0, 16);
   return require('./provider-fact-formats.js')[digest] || digest;
 })();
+// Earlier Gemini heads lack the start time used by the lane join. Other providers keep their format.
+const factsFormat = provider => provider === 'gemini' ? FACTS_FORMAT + ':started' : FACTS_FORMAT;
 // A first prompt can be a whole pasted document, and every reader of it goes
 // through oneLine with a max of at most 400, so the stored copy is collapsed
 // and clipped well past that: oneLine(stored, max) === oneLine(original, max)
@@ -112,7 +114,7 @@ async function extractRowFacts(file, provider) {
   // module's bounded conversation head.
   const meta = provider === 'codex' ? await readCodexRolloutMeta(file, { strict: true }) : null;
   let cwd = meta?.cwd || null;
-  const lineage = meta?.lineage || null;
+  let lineage = meta?.lineage || null;
   const stream = provider === 'codex' ? codexTitleStream(file, HEAD_BYTES) : fs.createReadStream(file, { end: HEAD_BYTES - 1 });
   const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
   const parser = new TranscriptParser(provider);
@@ -125,6 +127,8 @@ async function extractRowFacts(file, provider) {
       if (!line.trim()) continue;
       let obj;
       try { obj = JSON.parse(line); } catch { continue; }
+      // Reused worktrees need a run start, never the last write of a later turn.
+      if (provider === 'gemini' && !lineage && Date.parse(obj.created_at)) lineage = { startedMs: Date.parse(obj.created_at) };
       if (provider === 'codex' && obj.type === 'session_meta') {
         cwd = obj.payload?.cwd || cwd;
         isInternalSession = isInternalSession || obj.payload?.source?.subagent?.other === 'guardian';
@@ -187,7 +191,7 @@ function createProviderHistory(options = {}) {
   const silent = new Set(); // files that did not answer when they were last asked
   let migrationTimer = null; let migrationClosed = false; let heldTries = 0;
   const learn = (file, entry, stat, facts) => {
-    if (saved) learned.push({ provider: entry.provider, id: entry.id, path: file, size: stat.size, mtimeMs: stat.mtimeMs, facts: storableFacts(facts), format: FACTS_FORMAT });
+    if (saved) learned.push({ provider: entry.provider, id: entry.id, path: file, size: stat.size, mtimeMs: stat.mtimeMs, facts: storableFacts(facts), format: factsFormat(entry.provider) });
   };
   const saveLearned = () => {
     if (!saved) return;
@@ -366,6 +370,10 @@ function createProviderHistory(options = {}) {
     if (filename == null) { fullScanNeeded = true; return; }
     const parts = relParts(filename);
     if (parts[0] !== 'brain' || !UUID_RE.test(parts[1] || '')) return;
+    if (parts.length === 5 && parts[2] === '.system_generated' && parts[3] === 'subagents' && parts[4].endsWith('.json')) {
+      geminiMetas[storeIndex].invalidateRole(parts[1], parts[4].slice(0, -5));
+      return;
+    }
     if (parts.length === 5 && parts[2] === '.system_generated' && parts[3] === 'logs' && parts[4] === 'transcript_full.jsonl') {
       reportFile(path.join(store.root, ...parts));
     } else if (parts.length <= 4 && !/\.[^\\/]+$/.test(parts[parts.length - 1])) {
@@ -491,13 +499,14 @@ function createProviderHistory(options = {}) {
   // a cursor log never says its folder, which another session or a pane tells sooner or later.
   const placed = (row, entry, unmunge) => {
     const metadata = durableMetadata?.[entry.id] || {};
+    const store = entry.provider === 'gemini' && entry.configHome ? entry : null;
     const cwd = row.cwd || (entry.provider === 'cursor' && unmunge.get(entry.projectHint)) || metadata.cwd || null;
     return {
       ...row,
       cwd,
       project: cwd === row.cwd ? row.project : projectLabelForCwd(cwd) || row.project,
-      profileId: row.profileId || metadata.profileId || null,
-      configHome: row.configHome || metadata.configHome || null,
+      profileId: store ? store.profileId : row.profileId || metadata.profileId || null,
+      configHome: store?.configHome || row.configHome || metadata.configHome || null,
       ...(entry.archived ? { archived: true } : null),
       ...(entry.provider === 'cursor' && trustedFolders.get(entry.projectHint)?.gone && cwd === trustedFolders.get(entry.projectHint).cwd ? { folderGone: true } : null),
       ...(silent.has(row.path) || (!row.lineage && (pendingMigration.has(row.path) || heldBack.has(row.path))) ? { unread: true } : null),
@@ -821,6 +830,7 @@ function createProviderHistory(options = {}) {
     let due = null;
     if (!geminiMetas.length || !rows.some((row) => row.provider === 'gemini')) return null;
     const fresh = new Set();
+    const roles = [];
     for (let i = 0; i < rows.length; i += 1) {
       if (rows[i].provider !== 'gemini') continue;
       const row = { ...rows[i] };
@@ -842,9 +852,25 @@ function createProviderHistory(options = {}) {
       const remembered = Boolean(durableMetadata?.[row.id]);
       const recent = now() - (row.lastWriteMs || 0) < GEMINI_GRACE_MS;
       row.headless = !(facts.interactive || remembered || recent);
-      if (recent && !facts.interactive && !remembered) due = Math.min(due ?? Infinity, row.lastWriteMs + GEMINI_GRACE_MS);
-      if (facts.parentId) { row.delegatedBy = facts.parentId; row.nativeParent = facts.parentId; }
+      if (recent && !facts.interactive && !remembered) {
+        row.headlessPending = true;
+        due = Math.min(due ?? Infinity, row.lastWriteMs + GEMINI_GRACE_MS);
+      }
+      if (facts.parentId) {
+        row.delegatedBy = facts.parentId;
+        row.nativeParent = facts.parentId;
+        // agy gives a helper no title, and its record opens with no person's words: it goes by the role it was given.
+        if (!facts.title) roles.push({ row, index });
+      }
     }
+    const loadRoles = async () => {
+      while (roles.length) {
+        const { row, index } = roles.pop();
+        const role = await geminiMetas[index].roleOf(row.nativeParent, row.id, true);
+        if (role) row.title = oneLine(role);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, roles.length) }, loadRoles));
     return due;
   };
 
@@ -865,7 +891,7 @@ function createProviderHistory(options = {}) {
       kept.add(file);
       known.set(file, entry);
       cache.set(file, { size, mtimeMs, row: rowOf(file, entry, { size, mtimeMs }, facts) });
-      if (format !== FACTS_FORMAT) pendingMigration.set(file, entry);
+      if (format !== factsFormat(entry.provider)) pendingMigration.set(file, entry);
     }
   };
   const listSaved = ({ knownCwds } = {}) => list(knownCwds, async () => new Map());
@@ -1161,7 +1187,7 @@ function createProviderHistory(options = {}) {
         if (!entryForPath(row.path)) continue;
         kept.add(row.path);
         const held = cache.get(row.path);
-        if (held && held.size === row.size && held.mtimeMs === row.mtimeMs && row.format === FACTS_FORMAT) same.add(row.path);
+        if (held && held.size === row.size && held.mtimeMs === row.mtimeMs && row.format === factsFormat(row.provider)) same.add(row.path);
       }
       for (const [file, entry] of known) if (cache.has(file) && !same.has(file)) unsavedFacts.set(file, entry);
       if (unsavedFacts.size) startBackgroundMigration();

@@ -861,8 +861,8 @@ test('a message that takes a while to draw is waited for, not typed again', asyn
   assert.deepEqual(pane.echoed, ['drawn late']);
 });
 
-test('/model, /effort and /logout are never typed into a Gemini window (agy persists them into the profile)', async () => {
-  for (const command of ['/model gemini-4-neon', '/effort high', '/logout', '/MODEL']) {
+test('a bare /model or /effort, /logout and /statusline are never typed into a Gemini window (a switch is: gemini-switch.test.js)', async () => {
+  for (const command of ['/model', '/effort', '/logout', '/MODEL', '/statusline']) {
     const h = makeHarness();
     geminiPane(h);
     await refused(createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: command, pane: target }), 'GEMINI_COMMAND_REFUSED');
@@ -871,7 +871,8 @@ test('/model, /effort and /logout are never typed into a Gemini window (agy pers
   // Another command is typed raw with one Enter and no spare (its menu would take it).
   const h = makeHarness();
   geminiPane(h, { swallowEnters: 99 });
-  await createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: '/context', pane: target });
+  // Still in the box after every look, it was not run, and is never reported as sent.
+  await refused(createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: '/context', pane: target }), 'GEMINI_NOT_SUBMITTED');
   assert.deepEqual(typedKeys(h), ['/context', '\r']);
   // A Claude or Codex pane still gets /effort, as before.
   const claude = makeHarness();
@@ -1035,4 +1036,64 @@ test('a Gemini pane at a dead shell prompt is a dead session, not a place to typ
   const s = createSessionSend(h.deps);
   await assert.rejects(s.send({ sessionId: ID_A, provider: 'gemini', text: 'hello', pane: target }), /resume attempted/);
   assert.deepEqual(typedKeys(h), [], 'the shell never saw the text');
+});
+
+test('a stale Gemini pane cannot take a queued message after a conversation switch', async () => {
+  const dir = tempDir('switch');
+  const sessionId = '11111111-2222-4333-8444-555555555555';
+  const launchId = '22222222-2222-4333-8444-555555555555';
+  const old = { pane_id: 'p', agent: 'gemini', gemini_launch_id: launchId, provider_home: dir, agent_session: { kind: 'id', value: sessionId } };
+  const writes = [];
+  const s = sendFor({ contextDir: dir, snapshot: async () => ({ panes: [old] }),
+    terminalBridge: { getState: () => ({}), sendInput: data => writes.push(data) } });
+  for (const conversation_id of ['', '33333333-2222-4333-8444-555555555555']) {
+    fs.writeFileSync(path.join(dir, 'gemini-launch-' + launchId + '.json'), JSON.stringify({ launchId, conversation_id, home: dir }));
+    await assert.rejects(s.send({ sessionId, provider: 'gemini', text: 'keep this', pane: { paneId: 'p' } }), { code: 'GEMINI_CONVERSATION_CHANGED' });
+  }
+  assert.deepEqual(writes, []);
+});
+
+test('the first message after a reopen says queued when it waits, and is confirmed by agy\'s own history like any other', async (t) => {
+  process.env.HARBOR_CONFIRM_TIMEOUT_MS = '250';
+  t.after(() => { delete process.env.HARBOR_CONFIRM_TIMEOUT_MS; });
+  for (const [working, records] of [[true, ID_A], [false, ID_A], [true, null], [true, ID_A.replaceAll('1', '9').replace(/^./, 'f')]]) {
+    const home = geminiHome(`reopen-${working}-${String(records).slice(0, 4)}`);
+    const h = makeHarness();
+    // agy writes its history the moment Enter takes a message, queued or not.
+    geminiPane(h, { working, queueing: working, swallowEnters: 0 });
+    const take = h.deps.terminalBridge.sendInput;
+    h.deps.terminalBridge.sendInput = (paneId, text) => { const result = take(paneId, text); if (text === '\r' && records) fs.appendFileSync(home.history, home.historyLine('go on', { id: records })); return result; };
+    const fresh = { pane_id: 'pane-1', workspace_id: 'ws-1', agent: 'gemini', cwd: 'C:\\work', agent_session: { kind: 'id', value: ID_A } };
+    let started = false;
+    h.deps.snapshot = async () => ({ panes: started ? [fresh] : [], workspaces: [] });
+    h.deps.getSessionMeta = async () => ({ path: home.transcript, provider: 'gemini', cwd: 'C:\\work' });
+    h.deps.launchActions = { resumeProviderSession: async () => { started = true; return { paneId: 'pane-1' }; } };
+    const s = createSessionSend(h.deps);
+    const said = [];
+    s.emitter.on('status', (event) => said.push([event.phase, event.detail]));
+    const sent = await s.send({ sessionId: ID_A, provider: 'gemini', text: 'go on', pane: null });
+    assert.deepEqual([sent.resumed, sent.delivery], [true, 'confirming']);
+    const [phase, detail] = said.at(-1);
+    assert.equal(phase, 'sent');
+    assert.equal(/queue/i.test(detail || ''), working);
+    // A send its history does not confirm ends as "could not confirm"; one that is confirmed says nothing more.
+    for (let i = 0; i < 60 && said.at(-1)[0] !== 'error'; i += 1) await new Promise((done) => { setTimeout(done, 10); });
+    assert.equal(said.at(-1)[0] === 'error', records !== ID_A, `${working} ${records}: ${said.at(-1)}`);
+  }
+});
+
+test('a message sent in Plan mode is confirmed though agy writes "/plan" in front of it', { skip: !NEW_CODE }, async () => {
+  for (const [label, write] of [['history', (home, text) => fs.appendFileSync(home.history, home.historyLine(text))], ['record', (home, text) => fs.appendFileSync(home.transcript, home.userStep(text))]]) {
+    const home = geminiHome(`plan-word-${label}`);
+    const s = sendFor({ getSessionMeta: async () => ({ path: home.transcript, provider: 'gemini' }) });
+    const confirms = async (recorded, sent) => {
+      const prepared = await s.prepareDeliveryConfirmation(ID_A);
+      write(home, recorded);
+      return s.confirmDelivery(ID_A, sent, { timeoutMs: 150, prepared }).catch(() => false);
+    };
+    assert.equal(await confirms('/plan add a notes file', 'add a notes file'), true, label);
+    assert.equal(await confirms('/plan add a notes file', '/plan add a notes file'), true, label);
+    assert.equal(await confirms('add a notes file', '/plan add a notes file'), false, `${label}: the command itself did not go in`);
+    assert.equal(await confirms('/plan add another file', 'add a notes file'), false, label);
+  }
 });

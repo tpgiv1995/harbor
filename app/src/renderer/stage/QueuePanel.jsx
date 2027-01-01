@@ -6,7 +6,7 @@ import sendNow from './send-now.cjs';
 import { providerIdentity } from '../providers.js';
 
 // What waits to be sent to one session, opened from the count in its window's header.
-// It lies over the windows and moves nothing (2026-12-26). It holds the messages Harbor still has and the ones already in Claude's own queue (queue-model.cjs).
+// It lies over the windows and moves nothing (2026-12-26). It holds the messages Harbor still has and the ones already in Claude's or Gemini's own queue (queue-model.cjs).
 // Words that come back out of Claude's queue go into the draft, also when the last
 // step of taking them back fails: they are in no other place by then.
 export function WaitingPanel({
@@ -40,9 +40,10 @@ export function WaitingPanel({
     try { result = await call(); } catch (error) { result = { ok: false, reason: String(error?.message || error) }; }
     setBusy(false);
     if (result?.ok === false) setProblem(result.reason || 'That did not work. Try again.');
+    else if (result?.reason) setProblem(result.reason);
     return result;
   };
-  const claude = (session.provider || 'claude') === 'claude';
+  const handsBack = ['claude', 'gemini'].includes(session.provider || 'claude');
   const queued = sendState?.queue?.items?.find((item) => item.status === 'queued') || null;
   const sending = sendState?.queue?.items?.some((item) => item.status === 'sending');
   const now = onSendNow && sendNow.sendNowCount({ header, provider: session.provider, drivable, pending: sending, queuedItem: queued }) > 0;
@@ -63,7 +64,7 @@ export function WaitingPanel({
       }}
       onMove={(sendId, by) => run(() => api.moveSend({ sessionId: session.id, sendId, by }))}
       onRemove={(sendId) => run(() => onRemove(sendId))}
-      onTakeBack={claude && drivable ? () => run(async () => {
+      onTakeBack={handsBack && drivable ? () => run(async () => {
         const result = await api.takeBack({ sessionId: session.id, paneId: pane.paneId, workspaceId: pane.workspaceId });
         const words = (result?.texts || []).filter(Boolean).join('\n\n');
         if (words) appendSessionDraft(session.id, words);

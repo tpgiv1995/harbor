@@ -35,18 +35,19 @@ const { sessionChanges } = require('./session-changes.js');
 const { readStepDetail, failureOf, testTotals, partsText } = require('./step-detail.js');
 const own = require('./own-messages.cjs');
 const { imageStore, imageIdFor, IMAGE_ID_RE } = require('./image-store.js');
-const { localImageRef } = require('./local-images.js');
+const { localImageRef, localImagePath, renewLocalImage } = require('./local-images.js');
 const { codexCommandText } = require('./codex-command.js');
 const { rolloutName, openRollout, openRolloutTail, rolloutStat, rolloutStream } = require('./rollout-reader.js');
 const { readCodexInheritedHistory } = require('./codex-inherited-history.js');
 const { UUID_RE: GEMINI_ID_RE, geminiStoreRoot, geminiTranscriptPath, unwrapUserRequest } = require('./gemini-store.js');
-const { readGeminiRows, geminiChosenModel } = require('./gemini-model-catalog.js');
+const { readGeminiCatalog, readGeminiRows, geminiChosenModel } = require('./gemini-model-catalog.js');
+const { waitingMessages } = require('./gemini-queue.js');
+const { wantsReview, canceledStep, readGeminiStop, stopFile, answerIndex, rolesOf, geminiFile, geminiEdits, geminiWrite, geminiResult, geminiTurn, geminiMessage, helpersStarted, isStopNotice } = require('./gemini-turns.js');
 const { isApiRequestRecordLine, isApiRequestRecordBytes } = require('./claude-request-records.js');
-const { contextPercent, transcriptCountsBetter } = require('./context-tee.js');
+const { contextPercent, transcriptCountsBetter, hasGeminiDivider, requestTokens } = require('./context-tee.js');
 const { accessHint } = require('./plan-models.js');
 const { cursorProjectDir } = require('../../shared/cursor-project-dir.cjs');
 const { dropSentFrom } = require('../../shared/sent-from.cjs');
-const { isGeminiReply } = require('../../shared/ask-protocol.cjs');
 
 
 // Cap what one tile renders; a 2-day session transcript can be tens of MB.
@@ -159,8 +160,9 @@ function modelDisplay(modelId) {
 // effort badge reads "low" the way a Claude window's do. The NAME is derived
 // from the slug, never from a table, so a new model needs no code change.
 const GEMINI_EFFORT_SUFFIX = /-(low|medium|high|xhigh|max)$/;
+// A step also says "gemini-4-hydrogen-tiered-xhigh" of the model the menu calls Hydrogen: how Google serves it, not a model.
 function geminiModelParts(slug) {
-  const id = String(slug || '').trim();
+  const id = String(slug || '').trim().replace(/-tiered(?=-|$)/, '');
   if (!id) return null;
   const match = GEMINI_EFFORT_SUFFIX.exec(id);
   return { id, family: match ? id.slice(0, match.index) : id, effort: match ? match[1] : null };
@@ -249,8 +251,12 @@ function settleClaudeRow(row, part, meta) {
   if (failed && row.said) row.said = clip(unfinished(DESCRIBED.get(row), failure.refused) || row.said, 200);
   const tests = failure?.refused ? null : testTotals(command, text);
   if (command && !failure?.refused) facts.result(row, text, meta, tests);
+  settlePill(row, failure, tests, failed);
+}
+
+function settlePill(row, failure, tests, failed) {
   if (failure?.refused) row.pill = { text: 'not run', tone: 'quiet' };
-  else if (tests && (!failed || tests.failed)) row.pill = tests.failed ? { text: `${tests.failed} failed`, tone: 'err' } : { text: `${tests.passed} passed`, tone: 'ok' };
+  else if (tests && (!failed || tests.failed)) row.pill = tests.failed ? { text: `${counted(tests.failed)} failed`, tone: 'err' } : { text: `${counted(tests.passed)} passed`, tone: 'ok' };
   else if (failed && !row.pill) row.pill = { text: failure.exit === null ? 'error' : `exit ${failure.exit}`, tone: 'err' };
 }
 
@@ -523,12 +529,13 @@ function latestTurnReply(parser) {
   }
   return null;
 }
-async function readTranscriptTailSignal(transcriptPath, provider = 'claude') {
+async function readTranscriptTailSignal(transcriptPath, provider = 'claude', contextDir, stop) {
   const lines = await readTailLines(transcriptPath, { minLines: TAIL_SIGNAL_MIN_LINES, maxBytes: TAIL_SIGNAL_MAX_BYTES });
   const parser = new TranscriptParser(provider);
   for (const line of lines) {
     try { parser.applyLine(JSON.parse(line)); } catch { /* skip partial records */ }
   }
+  if (provider === 'gemini') parser.applyGeminiStop(stop === undefined ? await readGeminiStop(transcriptPath, contextDir) : stop, []);
   const { lastSignal } = parser.header;
   const reply = lastSignal === 'idle' ? latestTurnReply(parser) : null;
   return {
@@ -650,6 +657,8 @@ function drawAction(block) {
     case 'send_message':
       // codex encrypts its agent messages, so only the recipient is shown.
       return mk('Messaged', input.to || input.recipient || input.target || null, input.summary ? { chipTitle: clip(input.summary, 400) } : {});
+    case 'StopAgents':
+      return mk('Stopped', input.target);
     case 'ListAgents':
     case 'list_agents':
       return mk('Listed agents', null);
@@ -728,7 +737,7 @@ function geminiToolUse(call) {
   const name = String(call?.name || 'Tool');
   const args = call?.args && typeof call.args === 'object' ? call.args : {};
   const text = (value) => (typeof value === 'string' ? value.replace(/^"+|"+$/g, '') : null);
-  const file = text(args.Path ?? args.AbsolutePath ?? args.TargetFile ?? args.FilePath ?? args.file_path ?? args.path);
+  const file = geminiFile(args);
   switch (name) {
     case 'read_file':
     case 'view_file': {
@@ -737,18 +746,13 @@ function geminiToolUse(call) {
     }
     case 'write_file':
     case 'write_to_file':
-      return { name: 'Write', input: { file_path: file, content: args.Content ?? args.CodeContent } };
+      return { name: 'Write', input: { file_path: file, content: args.Content ?? args.CodeContent, created: false } };
     // Target and Replacement since agy renamed them (every one of 915 edits in 39 real conversations, 2026-12-31; the
     // rows had read "+0 −0" with an empty preview), or a list of them under Edits. The names before stay for old files.
     case 'edit_file':
     case 'replace_file_content':
     case 'multi_replace_file_content': {
-      const list = [args.Edits, args.ReplacementChunks].find((edits) => Array.isArray(edits) && edits.length) || [args];
-      const one = (edit, ...keys) => keys.map((key) => edit?.[key]).find((value) => typeof value === 'string') ?? '';
-      return { name: 'Edit', input: { file_path: file, edits: list.map((edit) => ({
-        old_string: one(edit, 'Target', 'TargetContent', 'OldString', 'old_string'),
-        new_string: one(edit, 'Replacement', 'ReplacementContent', 'NewString', 'new_string'),
-      })) } };
+      return { name: 'Edit', input: { file_path: file, edits: geminiEdits(args) } };
     }
     case 'run_command':
       return { name: 'Bash', input: { command: args.CommandLine ?? args.command, description: args.toolSummary } };
@@ -769,13 +773,16 @@ function geminiToolUse(call) {
         : { name: 'TaskOutput', input: { task_id: args.TaskId } };
     }
     case 'invoke_subagent': {
-      const first = Array.isArray(args.Subagents) ? args.Subagents[0] : args;
-      return { name: 'Agent', input: { description: first?.Role || first?.TypeName || 'subagent' } };
+      return { name: 'Agent', input: { description: rolesOf(args).join(', ') } };
     }
     case 'send_message':
       return { name: 'send_message', input: { recipient: args.Recipient } };
-    case 'manage_subagents':
+    case 'manage_subagents': {
+      const action = String(args.Action || '').toLowerCase();
+      if (action === 'kill_all') return { name: 'StopAgents', input: { target: 'all agents' } };
+      if (action === 'kill') return { name: 'StopAgents', input: { target: args.ConversationIds?.join?.(', ') || 'agent' } };
       return { name: 'list_agents', input: {} };
+    }
     case 'schedule':
       return args.CronExpression
         ? { name: 'CronCreate', input: { cron: args.CronExpression } }
@@ -1208,6 +1215,16 @@ function isPeerMessage(raw) {
 // with one plain line, "[from: <sender>]", which the receiving agent reads too;
 // that line is the sender and the rest is the message.
 const TYPED_SENDER_RE = /^\[from: ([^\]\r\n]{1,120})\][ \t]*(?:\r?\n[ \t]*)?/;
+// The header's queue for messages known by their words alone: the count, who sent them, and what the window draws.
+function queueOfMessages(messages) {
+  const items = messages.map((message, i) => {
+    const peer = typedSenderParts(message.text);
+    return { key: `waiting:${message.ts}:${i}`, text: dropSentFrom(peer ? peer.body : message.text), ts: message.ts ? new Date(message.ts).toISOString() : null, ...(peer ? { peer: true, peerFrom: peer.from } : {}) };
+  });
+  const peers = items.filter((item) => item.peer).length;
+  return { waiting: items.length, from: { you: items.length - peers, peer: peers }, oldestTs: items[0].ts, items };
+}
+
 function typedSenderParts(raw) {
   const text = String(raw ?? '').trim();
   const match = text.match(TYPED_SENDER_RE);
@@ -1426,6 +1443,15 @@ class TranscriptParser {
     this.places = new Map(); // row number -> where its record starts in the file
     this.missing = null; // { seq, offset } of the newest row this window lost
     this.pendingTools = new Map(); // tool_use id -> action block
+    // Gemini: the step that will answer each call -> { toolId, role }; answers that stood ahead of their call; background
+    // commands by that step; and what each helper agent was called.
+    this.geminiCalls = new Map();
+    this.geminiEarly = new Map();
+    this.geminiBackground = new Map();
+    this.geminiHelpers = new Map();
+    this.geminiOutput = 0;
+    this.geminiPrompts = [];
+    this.geminiOmitted = [];
     this.turnCards = null; // the opt-in per-turn cards (turn-cards.js), set by the provider
     this.delegations = new Map(); // Agent/Task tool_use id -> its action block (subagent progress)
     // Codex code mode: command text -> the action rows that name it and have
@@ -1833,6 +1859,18 @@ class TranscriptParser {
     }
     return this.push({ kind: 'user', text: user.text, command: user.command, ts,
       ...(isPeerMessage(raw) ? { peer: true, peerFrom: user.peerFrom || null } : {}) });
+  }
+
+  // Only the generator's result names the output. ImagePaths on the call are inputs.
+  geminiPictures(row, text, changed, media) {
+    if (!row) return;
+    const files = new Set(Array.isArray(media) ? media.map(item => item?.uri) : []);
+    for (const match of String(text || '').matchAll(/^Generated image is saved at:?\s*["\x60]?(.+?\.(?:png|jpe?g|webp|gif))["\x60]?\.?\s*$/gim)) files.add(match[1]);
+    const images = [...files].map(localImageRef).filter(image => image && !row.images?.some(old => image.id === old.id));
+    if (!images.length) return;
+    this.attachedImages = true;
+    attachImages(row, images);
+    changed.push(row.key);
   }
 
   // A tool call's own row.
@@ -2583,32 +2621,30 @@ class TranscriptParser {
   //    action rows; each carries { name, args }. `model` is the slug the step
   //    ran on (header chip + effort), the token counts are the prompt size.
   //    A thinking field belongs to the progress row, separate from content.
-  //  - GENERIC: a tool's RESULT. It names no tool, and results arrive one per
-  //    call in the order the calls were made, so they settle the oldest pending
-  //    row first (the same order pendingTools holds them). status ERROR, or a
-  //    "Command exited with code N" with N not 0, is a failed row, and so is
-  //    INVALID (agy could not read the call). RUNNING: it went to the background.
+  //  - GENERIC: a result by step number, occasionally ahead of the call.
   //  - CHECKPOINT: the conversation was compacted.
-  //  - SYSTEM_MESSAGE: bookkeeping. "...stopped due to server restart" after a
-  //    resume means the calls still pending will never finish.
-  // The step schema has no id to pair on and no context window: the percentage
-  // comes only from the status tee (DESIGN D5), never from a guess (C21).
-  applyGeminiLine(obj) {
+  //  - SYSTEM_MESSAGE: agents, background results, or a server restart.
+  applyGeminiLine(obj, record = this.record) {
     const changed = [];
     const ts = obj.created_at || null;
-    if (ts) this.header.lastEventTs = ts;
+    if (ts && (!this.header.lastEventTs || Date.parse(ts) >= Date.parse(this.header.lastEventTs))) this.header.lastEventTs = ts;
     if (obj.type === 'USER_INPUT') {
+      this.geminiPrompt(obj.step_index, ts);
+      this.header.turnEnd = this.header.turnError = null;
       // agy 1.6 can submit just the attachment. Keep references lazy like Codex's local pictures.
       const media = Array.isArray(obj.media) ? obj.media : [];
       const images = media.map(item => localImageRef(item?.uri)).filter(Boolean);
       const text = unwrapUserRequest(obj.content) || (media.length > images.length ? '(attached media)' : '');
       if (!text && !images.length) return changed;
       const peer = typedSenderParts(text);
-      this.push({ kind: 'user', text: clipProse(peer ? peer.body : text), ts, ...(images.length ? { images } : {}),
+      const prompt = this.push({ kind: 'user', text: clipProse(peer ? peer.body : text), ts, ...(images.length ? { images } : {}),
         ...(peer ? { peer: true, peerFrom: peer.from } : {}) });
+      this.startTurn(prompt, ts);
       this.header.lastSignal = 'user-turn';
     } else if (obj.type === 'PLANNER_RESPONSE') {
+      this.noteGeminiUsage(obj, changed);
       const parts = geminiModelParts(obj.model);
+      if (parts && this.geminiStepModel && this.geminiStepModel.model.id !== parts.id) this.resetGeminiContext();
       if (parts) {
         this.geminiStepModel = { model: { id: parts.id, name: geminiModelName(parts.family), tone: 'other' }, effort: parts.effort };
         if (ts && Number.isFinite(Date.parse(ts))) this.geminiLastStepMs = Date.parse(ts);
@@ -2622,10 +2658,17 @@ class TranscriptParser {
       if (tokens > 0) {
         this.header.contextTokens = tokens;
         this.contextCounted = true;
-        this.header.contextPct = this.learnedWindow
-          ? Math.max(1, Math.min(99, Math.round((tokens / this.learnedWindow) * 100)))
-          : null;
+        this.geminiAwaitUsage = this.geminiCheckpoint = false;
       }
+      if (geminiTurn(obj) === 'failed') {
+        const aborted = canceledStep(obj);
+        const partial = obj.error ? String(obj.content || '').trim() : '';
+        if (partial) this.push({ kind: 'assistant', text: clipProse(partial), ts });
+        this.endGeminiTurn(aborted ? 'aborted' : 'error', obj.error?.message || obj.error || obj.content, ts, changed);
+        return changed;
+      }
+      // A step after a failed one: agy tried again, and the turn goes on.
+      this.header.turnEnd = this.header.turnError = null;
       const thought = typeof obj.thinking === 'string' ? obj.thinking.trim() : '';
       if (thought) this.push({ kind: 'progress', text: clipProse(thought), ts });
       const text = typeof obj.content === 'string' ? obj.content.trim() : '';
@@ -2633,43 +2676,212 @@ class TranscriptParser {
       const calls = Array.isArray(obj.tool_calls) ? obj.tool_calls : [];
       calls.forEach((call, index) => {
         const toolId = `gemini-${obj.step_index ?? this.seq}-${index}`;
-        const action = this.push({ kind: 'action', toolId, status: 'run', ts, ...actionForToolUse(geminiToolUse(call)) });
+        const tool = geminiToolUse(call);
+        const action = this.pushToolRow({ ...tool, id: toolId }, ts);
+        if (wantsReview(call?.args)) action.forReview = true;
         this.pendingTools.set(toolId, action);
+        const answer = answerIndex(obj, index);
+        if (answer === null) return;
+        // Keep the byte range, not the output. Both records are checked again on a click.
+        if (record) action.stepId = [toolId, record.at, record.end].join(':');
+        const roles = call?.name === 'invoke_subagent' ? rolesOf(call.args || {}) : [];
+        const append = call?.args?.Append === true;
+        const overwrite = call?.args?.Overwrite === true;
+        if (tool.name === 'Write') {
+          action.diff = buildDiffPreview([], linesOf(tool.input.content));
+        }
+        this.turnCards?.noteToolUse(tool.name === 'Edit' ? 'MultiEdit' : tool.name, tool.input, toolId);
+        this.geminiCalls.set(answer, { toolId, name: call?.name, roles, append, overwrite, file: tool.input.file_path });
+        const early = this.geminiEarly.get(answer);
+        if (early) { this.geminiEarly.delete(answer); changed.push(...this.applyGeminiLine(early.obj, early.record)); }
       });
-      if (calls.length) this.header.lastSignal = 'tool-pending';
-      else if (text) this.header.lastSignal = 'idle';
+      if (this.pendingTools.size) this.header.lastSignal = 'tool-pending';
+      else if (!calls.length && text) this.endGeminiTurn('complete', null, ts, changed);
     } else if (obj.type === 'GENERIC') {
-      const first = this.pendingTools.keys().next();
-      if (!first.done) {
-        const action = this.pendingTools.get(first.value);
-        // A question answered on Harbor's card is a refused call in agy's log (ask-protocol.cjs), and no failure.
-        const answered = action.verb === 'Asked' && isGeminiReply(obj.error || obj.content);
-        const failed = !answered && (obj.status === 'ERROR' || obj.status === 'INVALID' || Boolean(obj.error) || /Command exited with code [1-9]/.test(String(obj.content || '')));
-        action.status = failed ? 'err' : 'ok';
-        if (obj.status === 'RUNNING') {
-          // The command went to the background: the model goes on, and nothing here says how it ended.
+      const call = this.geminiCalls.get(obj.step_index);
+      const numbered = Number.isInteger(obj.step_index);
+      if (!call && numbered) {
+        this.geminiEarly.set(obj.step_index, { obj, record });
+        if (this.geminiEarly.size > 50) this.geminiEarly.delete(this.geminiEarly.keys().next().value);
+      }
+      const toolId = call ? call.toolId : numbered ? null : this.pendingTools.keys().next().value;
+      this.geminiCalls.delete(obj.step_index);
+      const action = this.pendingTools.get(toolId);
+      if (action) {
+        if (this.geminiReviewPending?.delete(toolId)) this.header.reviewRevision = record?.end ?? this.seq;
+        if (record && action.stepId) action.stepId += ':' + record.at + ':' + record.end;
+        const outcome = geminiResult(obj, call?.name);
+        if (obj.status === 'RUNNING' && !outcome.failed) {
+          action.status = 'ok';
           if (action.saying) action.said = action.saying;
           action.pill = { text: 'in the background', tone: 'ok' };
+          if (call) this.geminiBackground.set(obj.step_index, action);
         } else {
-          if (ts) action.endTs = ts;
-          facts.result(action, obj.content);
+          this.settleGeminiRow(action, outcome, ts);
+          const confirmed = obj.status === 'DONE' && !outcome.failed;
+          if (action.verb === 'Wrote' && confirmed && call?.file) {
+            const kind = geminiWrite({ Append: call.append }, outcome.text);
+            action.changes = [{ path: call.file, created: kind === 'create' }];
+            action.said = { append: 'Appended to', whole: call.overwrite ? 'Overwrote' : 'Wrote', create: 'Created' }[kind];
+          }
+          if (action.plan && confirmed) {
+            const todos = action.plan.map(item => ({ ...item, content: item.subject }));
+            this.turnCards?.applyTaskTool('TodoWrite', { todos }, null, ts, changed);
+          }
+          this.turnCards?.noteToolResult(toolId, { failed: !confirmed, diff: action.diff }, ts, changed);
+          if (confirmed && (call?.name === 'generate_image' || call?.roles.length)) this.geminiPictures(action, obj.content, changed, obj.media);
         }
-        this.pendingTools.delete(first.value);
+        if (call?.roles.length) helpersStarted(obj.content).forEach((id, i) => {
+          this.geminiHelpers.set(id, { role: call.roles[i], key: action.key });
+        });
+        this.pendingTools.delete(toolId);
         changed.push(action.key);
-        // More results owed: still running tools. None owed: the model reads them next.
         this.header.lastSignal = this.pendingTools.size ? 'tool-pending' : 'user-turn';
       }
+      // Escape on 1.6.7 wrote only a canceled GENERIC. No Stop fired.
+      if (canceledStep(obj)) this.endGeminiTurn('aborted', null, ts, changed);
     } else if (obj.type === 'CHECKPOINT') {
-      // agy compacted the conversation. The text is its summary for the model, never a message.
+      this.noteGeminiUsage(obj, changed);
+      this.resetGeminiContext();
+      this.geminiCheckpoint = true;
       this.noteCompaction(ts);
-    } else if (obj.type === 'SYSTEM_MESSAGE' && /stopped due to server restart/i.test(String(obj.content || ''))) {
+    } else if (isStopNotice(obj)) {
+      for (const action of this.geminiBackground.values()) {
+        action.status = 'err';
+        action.pill = { text: 'stopped', tone: 'dim' };
+        changed.push(action.key);
+      }
+      this.geminiBackground.clear();
+      if (this.header.lastSignal !== 'idle') this.endGeminiTurn('aborted', null, ts, changed);
+    } else if (obj.type === 'SYSTEM_MESSAGE') {
+      const message = geminiMessage(obj);
+      if (message?.agent) {
+        if (obj.step_index === 0) this.geminiHelpers.set(message.agent, { role: 'The agent that started it' });
+        const helper = this.geminiHelpers.get(message.agent);
+        const row = this.push({ kind: 'user', text: clipProse(message.text), ts, peer: true, peerFrom: helper?.role || 'Another agent' });
+        if (helper?.key) this.geminiPictures(this.blocks.find(b => b.key === helper.key), message.text, changed);
+        if (!this.turn || this.header.turnEnd) this.startTurn(row, ts);
+      }
+      const action = message?.ended ? this.geminiBackground.get(message.task) : null;
+      if (action) {
+        this.geminiBackground.delete(message.task);
+        if (record && action.stepId) action.stepId = [...action.stepId.split(':').slice(0, 3), record.at, record.end].join(':');
+        this.settleGeminiRow(action, message.outcome, ts);
+        changed.push(action.key);
+      }
+      if (message && !this.pendingTools.size) {
+        this.header.turnEnd = this.header.turnError = null;
+        this.header.lastSignal = 'user-turn';
+      }
+    }
+    return changed;
+  }
+
+  noteGeminiUsage(obj, changed) {
+    const id = Number.isInteger(obj.step_index) ? String(obj.step_index) : null;
+    const previous = id && this.turn?.outputs.get(id) || 0;
+    if (Number.isFinite(obj.output_tokens)) this.geminiOutput += Math.max(0, obj.output_tokens - previous);
+    this.noteTurnUsage({ id, usage: obj }, obj.created_at, changed);
+  }
+
+  resetGeminiContext() {
+    this.header.contextPct = this.header.contextTokens = this.learnedWindow = null;
+    this.contextCounted = false;
+    this.geminiAwaitUsage = true;
+  }
+
+  settleGeminiRow(action, outcome, ts) {
+    const { text, failed, refused, canceled, unknown } = outcome;
+    action.status = failed ? 'err' : unknown ? 'unknown' : 'ok';
+    if (ts) action.endTs = ts;
+    if (refused) action.refused = true;
+    if (failed && action.said) action.said = clip(unfinished(DESCRIBED.get(action), refused) || action.said, 200);
+    if (action.verb === 'Ran') delete action.pill;
+    if (!refused && !unknown) facts.result(action, text);
+    settlePill(action, outcome, action.tests, failed);
+    if (canceled || unknown) action.pill = { text: canceled ? 'stopped' : 'outcome unknown', tone: 'dim' };
+  }
+
+  applyGeminiStop(stop, changed) {
+    if (!stop || stop.at <= this.geminiStopAt || stop.at < Date.parse(this.header.lastEventTs)) return;
+    this.geminiStopAt = stop.at;
+    const { terminationReason: reason, error } = stop;
+    const limit = {
+      MAX_INVOCATIONS: 'Gemini reached its request limit.',
+      MAX_FORCED_INVOCATIONS: 'Gemini reached its retry limit.',
+      MAX_TOKEN_BUDGET_EXCEEDED: 'Gemini reached its token limit.',
+    }[reason];
+    const how = reason === 'USER_CANCELED' ? 'aborted' : error || limit || reason === 'ERROR' ? 'error' : 'complete';
+    if (stop.fullyIdle) {
+      // Idle alone says nothing of how an unreported command ended.
+      for (const action of this.geminiBackground.values()) {
+        action.status = 'unknown';
+        action.pill = { text: 'outcome unknown', tone: 'dim' };
+        changed.push(action.key);
+      }
+      this.geminiBackground.clear();
+    }
+    // A successful Stop can leave background commands running.
+    if (how !== 'complete' || !this.pendingTools.size) this.endGeminiTurn(how, error || limit, new Date(stop.at).toISOString(), changed);
+  }
+
+  endGeminiTurn(how, reason, ts, changed) {
+    if (this.header.turnEnd === 'error' || this.header.turnEnd === 'aborted') return;
+    if (how !== 'complete') {
       for (const action of this.pendingTools.values()) {
         action.status = 'err';
+        action.pill = { text: 'stopped', tone: 'dim' };
         changed.push(action.key);
       }
       this.pendingTools.clear();
+      this.geminiCalls.clear();
+      this.geminiEarly.clear();
+      const message = clip(String(reason || (how === 'aborted' ? 'Interrupted' : 'The task failed.')).trim(), 400);
+      if (how === 'error') this.header.turnError = { message, ts };
+      this.push({ kind: 'note', tone: 'warn', text: message, ts });
     }
-    return changed;
+    this.header.turnEnd = how;
+    this.header.lastSignal = 'idle';
+  }
+
+  // agy 1.6.7 keeps the abandoned bytes. Only a new USER_INPUT at an old position proves a rewind.
+  geminiPrompt(index, ts) {
+    if (!Number.isInteger(index)) return;
+    const prompts = this.geminiPrompts;
+    if (prompts.length && prompts.at(-1).index >= index) {
+      let first;
+      while (prompts.length && prompts.at(-1).index >= index) first = prompts.pop();
+      if (this.record && first.at != null) this.geminiOmitted.push([first.at, this.record.at]);
+      this.blocks = this.blocks.filter(row => {
+        const seq = seqOf(row);
+        if (seq < first.seq) return true;
+        this.counts[pool(row)]--;
+        this.places.delete(seq);
+        this.runFor.delete(seq);
+        this.runs.delete(seq);
+        this.releaseBlock(row);
+        return false;
+      });
+      this.geminiOutput = first.output;
+      this.geminiReviewPending = null;
+      this.header.reviewRevision = this.record?.at ?? this.seq;
+      this.currentRun = null;
+      this.geminiCalls.clear();
+      this.geminiEarly.clear();
+      this.geminiBackground.clear();
+      this.geminiHelpers.clear();
+      if (this.turnCards) {
+        const cards = new TurnCards(this, { edits: this.turnCards.drawEdits, whole: true });
+        cards.turnNo = this.blocks.at(-1)?.turnNo || 0;
+        cards.seedTasks(this.blocks.findLast(row => row.kind === 'tasks'));
+        this.turnCards = cards;
+      }
+      this.resetGeminiContext();
+      this.life = ++parserLives;
+      if (this.header.completeFrom) this.header.completeFrom.life = this.life;
+      if (first.index !== index) this.push({ kind: 'note', tone: 'warn', text: 'Gemini rewound this chat. The exact point is missing.', ts });
+    }
+    prompts.push({ index, seq: this.seq, at: this.record?.at, output: this.geminiOutput });
   }
 
   // Working state, computed at read time: a turn is in flight when the model
@@ -2941,7 +3153,7 @@ async function advancePrefixScan(state, filePath, from, to) {
 function snapshotPrefixScan(state, maxUserBlocks) {
   // Each opening owns its parser. Any shared snapshot is already packed.
   const parser = state.conversation;
-  const stale = parser.blocks.some((row) => row.images?.some((image) => !imageStore.has(image.id)));
+  const stale = parser.blocks.some((row) => row.images?.some((image) => !renewLocalImage(image.id, parser.localFiles?.get(image.id)) && !imageStore.has(image.id)));
   if (maxUserBlocks === null) return { parser, stale };
   const users = parser.blocks.filter((row) => row.kind === 'user' && !row.peer);
   const keep = new Set(users.slice(-maxUserBlocks));
@@ -2961,6 +3173,15 @@ function snapshotPrefixScan(state, maxUserBlocks) {
 // Preserve Map keys and shared row references, including a queued prompt
 // or a pending tool. Keep no second graph of strings and parser objects.
 async function packPrefix(state) {
+  const parser = state.conversation;
+  if (parser.provider === 'gemini' || parser.provider === 'codex') {
+    const files = new Map();
+    for (const row of parser.blocks) for (const { id } of row.images || []) {
+      const file = localImagePath(id) || parser.localFiles?.get(id);
+      if (file) files.set(id, file);
+    }
+    parser.localFiles = files;
+  }
   const compressed = await deflate(serialize(state.conversation), { level: 1 });
   // zlib can return a slice of a much larger allocation.
   const buffer = Buffer.allocUnsafeSlow(compressed.length);
@@ -3178,7 +3399,8 @@ async function readChunkEndingAt(filePath, provider, endOffset, chunkSize, share
     // Up to 64 MB of lines pass through here and only the newest few blocks
     // are returned: store the pictures of the returned blocks only (see
     // readArchiveBlocksBeforeOffset), never those of the many that are dropped.
-    applyLineDeferred(parser, obj);
+    if (provider === 'gemini') parser.applyAt(obj, start + lineStart, start + lineEnd + 1, true);
+    else applyLineDeferred(parser, obj);
     const newSeq = parser.seq;
     if (newSeq > prevSeq) {
       const offset = start + lineStart;
@@ -3208,9 +3430,19 @@ async function settleSteps(parser, filePath, endOffset) {
   } finally {
     await handle.close();
   }
+  let at = endOffset;
   for (const line of text.split('\n')) {
+    const start = at;
+    at += Buffer.byteLength(line) + 1;
     if (!parser.pendingTools.size) return;
     const waiting = [...parser.pendingTools.keys()];
+    if (parser.provider === 'gemini') {
+      let obj;
+      try { obj = JSON.parse(line); } catch { continue; }
+      if (obj.type === 'USER_INPUT') return;
+      if (obj.type === 'GENERIC' && parser.geminiCalls.has(obj.step_index)) parser.applyAt(obj, start, at, true);
+      continue;
+    }
     if (!waiting.some((id) => line.includes(id)) || isApiRequestRecordLine(line)) continue;
     let obj;
     try { obj = JSON.parse(line); } catch { continue; }
@@ -3222,7 +3454,10 @@ async function settleSteps(parser, filePath, endOffset) {
 // blocks are found or the start of the file is reached. Doubling keeps a
 // short session's page cheap (one small chunk) while a page deep into a
 // 100+MB file still terminates in a bounded number of reads.
-async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minCount) {
+async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minCount, omitted = []) {
+  for (const [start, end] of omitted.slice().reverse()) {
+    if (start < endOffset && endOffset <= end) endOffset = start;
+  }
   if (!(endOffset > 0)) return { blocks: [], hasMore: false };
   let chunkSize = PAGE_CHUNK_START_BYTES;
   let result = { blocks: [], reachedStart: false };
@@ -3231,6 +3466,7 @@ async function readArchiveBlocksBeforeOffset(filePath, provider, endOffset, minC
   try {
     for (;;) {
       result = await readChunkEndingAt(filePath, provider, endOffset, chunkSize, shared);
+      if (omitted.length) result.blocks = result.parser.blocks = result.blocks.filter(b => !omitted.some(([a, z]) => b._pageOffset >= a && b._pageOffset < z));
       if (messagesIn(result.blocks) >= minCount || result.reachedStart || chunkSize >= PAGE_CHUNK_MAX_BYTES) break;
       chunkSize *= 2;
     }
@@ -3397,20 +3633,19 @@ function createTranscriptProvider(options = {}) {
   // agy's model list (`agy models`, cached by gemini-model-catalog.js), which turns the label agy's status line names a
   // session's model by back into its id. Reread only when the file changes; a missing file maps nothing.
   const geminiModelsFile = options.geminiModelsFile ?? path.join(os.homedir(), '.cache', 'harbor', 'gemini-models.json');
-  let geminiRowsCache = { mtimeMs: -1, rows: [] };
-  const geminiModelRows = () => {
+  let geminiRowsCache = { mtimeMs: -1 };
+  const geminiModelRows = (home) => {
     let mtimeMs = 0;
     try { mtimeMs = fs.statSync(geminiModelsFile).mtimeMs; } catch { return []; }
-    if (mtimeMs !== geminiRowsCache.mtimeMs) geminiRowsCache = { mtimeMs, rows: readGeminiRows(geminiModelsFile) };
-    return geminiRowsCache.rows;
+    if (mtimeMs !== geminiRowsCache.mtimeMs) geminiRowsCache = { mtimeMs, catalog: readGeminiCatalog(geminiModelsFile) };
+    return readGeminiRows(geminiModelsFile, home, geminiRowsCache.catalog);
   };
-  // The opt-in per-turn cards (turn-cards.js). Asked per open, so a window opened
-  // after the preference changes follows it. Claude transcripts only.
+  // The opt-in per-turn cards (turn-cards.js). Asked per open.
   const turnCardsWanted = () => { try { return Boolean(options.turnCards?.()); } catch { return false; } };
   const addTurnCards = async (entry) => {
     if (!entry.turnCards) return;
     entry.parser.turnCards = new TurnCards(entry.parser, { edits: options.editsCard !== false, whole: entry.offset === 0 });
-    if (entry.offset > 0) entry.parser.turnCards.seedTasks(await readTaskDirSeed(options.taskHomes?.() || beaconHomes(), entry.sessionId).catch(() => null));
+    if (entry.provider === 'claude' && entry.offset > 0) entry.parser.turnCards.seedTasks(await readTaskDirSeed(options.taskHomes?.() || beaconHomes(), entry.sessionId).catch(() => null));
   };
   const watchFactory = options.watchFactory || ((target, listener) => watchPath(target, listener));
   // Where the Claude and Codex stores live; tests point it at a scratch home.
@@ -3568,6 +3803,34 @@ function createTranscriptProvider(options = {}) {
     && !payload.append?.length && !payload.changed?.length
     && !payload.patched?.length && !payload.removed?.length;
 
+  // On Windows 1.6.7 the divider used 512,000 while context_window_size
+  // was 1,048,576. At /compact the tee repeated the PREVIOUS request. Never
+  // price new tokens against that old request or against the larger window.
+  function geminiGauge(entry, header) {
+    const { parser, teedContextPct } = entry;
+    const raw = entry.teeCache?.raw;
+    const window = raw?.context_window;
+    const written = raw?.writtenAtMs || Date.parse(raw?.writtenAt) || entry.teeCache?.mtimeMs;
+    const model = geminiModelParts(raw?.model?.id);
+    const current = parser.geminiStepModel?.model.id;
+    const orchestrated = /orchestrator/i.test(model?.id || '');
+    const request = requestTokens(raw);
+    const newer = written >= (parser.geminiLastStepMs || 0);
+    // Rewind lowers the cumulative output before agy appends anything. That
+    // signals a possible rewind, never which bytes to remove.
+    if (newer && Number.isFinite(window?.total_output_tokens) && window.total_output_tokens < parser.geminiOutput
+      && raw.agent_state !== 'working' && written >= Date.parse(header.lastEventTs) && (window.total_output_tokens > 0 || raw.agent_state === 'idle')) {
+      header.rewindWarning = 'Gemini may have rewound this chat. Until the next prompt, earlier messages and edits may still appear.';
+    }
+    if (!newer || header.rewindWarning || parser.geminiCheckpoint || (parser.geminiAwaitUsage && !orchestrated)
+      || (model && current && model.id !== current && !orchestrated)
+      || (request && header.contextTokens && request !== header.contextTokens)) return null;
+    if (entry.transcriptCounts && header.contextTokens && window?.context_window_size && !hasGeminiDivider(raw)) {
+      return Math.max(1, Math.min(99, Math.round(100 * header.contextTokens / window.context_window_size)));
+    }
+    return teedContextPct;
+  }
+
   // `onlyIfChanged` is for reads nobody asked for (the 5-second poll, the file
   // watcher): such a read that found no new, changed or removed block and a
   // header identical to the last one sent says nothing new, so it sends
@@ -3603,17 +3866,25 @@ function createTranscriptProvider(options = {}) {
     // process that was killed is over, whatever pane the session is resumed in.
     const paneSinceMs = entry.parser.provider === 'codex' ? options.codexPaneSince?.(entry.sessionId) : null;
     const heldByPane = Number.isFinite(paneSinceMs) && entry.parser.codexTaskSinceMs >= paneSinceMs;
-    const working = entry.parser.workingState(stat, Date.now(), heldByPane || processAlive);
+    const live = entry.parser.provider === 'gemini' && options.geminiPaneStatus?.(entry.sessionId);
+    // A later final answer wins. A tool step during a quiet command is still the same work.
+    const current = live && (live.atMs >= (stat || 0) || (live.working && entry.parser.header.lastSignal === 'tool-pending'));
+    const working = entry.parser.workingState(stat, Date.now(), current && live.idle ? false : heldByPane || (current && live.working) || processAlive);
+    if (current && live.working && !working.working) Object.assign(working, { working: true, text: 'Working\u2026' });
     const header = {
       ...entry.parser.header,
       ...working,
       lastWriteMs: stat || null,
       processAlive,
     };
+    if (entry.waiting?.length) header.queue = queueOfMessages(entry.waiting);
     // L1 ground truth: prefer the tee-file percentage over the ratchet estimate.
     // Except where the transcript's own count of the latest request says more
     // (context-tee.js), while that count still holds.
-    if (entry.teedContextPct !== null && !(entry.transcriptCounts && entry.parser.contextCounted && header.contextPct != null)) header.contextPct = entry.teedContextPct;
+    if (entry.provider === 'gemini') {
+      header.contextPct = geminiGauge(entry, header);
+      entry.rewindWarning = header.rewindWarning;
+    } else if (entry.teedContextPct !== null && !(entry.transcriptCounts && entry.parser.contextCounted && header.contextPct != null)) header.contextPct = entry.teedContextPct;
     const outgoing = payloadIsEmpty(payload) && entry.wasWorking === header.working ? payload : project(entry, payload, header.working);
     entry.wasWorking = header.working;
     if (entry.windowFrom >= 0 && !(entry.parser.missing?.seq >= entry.windowFrom)) header.completeFrom = { life: entry.parser.life, seq: entry.windowFrom };
@@ -3628,6 +3899,18 @@ function createTranscriptProvider(options = {}) {
     });
   };
 
+  // What waits in agy's own queue, read again only when the count or the history file changed. A pane that is gone holds nothing.
+  const geminiQueueOf = async (entry, raw) => {
+    const live = options.geminiPaneStatus ? options.geminiPaneStatus(entry.sessionId) : raw;
+    const count = live && raw.agent_state !== 'idle' ? raw.pending_input_count : 0;
+    if (!count) return [];
+    const file = path.resolve(path.dirname(entry.path), '../../../../history.jsonl');
+    const stat = await fsp.stat(file).catch(() => null);
+    const key = `${count}|${stat?.size}|${stat?.mtimeMs}`;
+    if (entry.waitingKey !== key) { entry.waitingKey = key; entry.waitingRead = await waitingMessages({ count, file, conversationId: entry.sessionId }); }
+    return entry.waitingRead;
+  };
+
   // Plain appends preserve byte offsets. A replacement (even the same
   // length) invalidates both the live parser and every archive cursor.
   const rewritten = (was, stat) => was && (was.dev !== stat.dev || was.ino !== stat.ino ||
@@ -3637,7 +3920,14 @@ function createTranscriptProvider(options = {}) {
     return open.get(entry.sessionId) === entry && entry.parser.life === life && !rewritten(entry.source, stat);
   };
 
-  const readNew = async (entry) => {
+  // One reading of a window's record after the other: two at once took the same new bytes twice, and every later offset was
+  // wrong (a plan that could not be opened, 2026-12-31). The watcher, a request for the newest state, and an open share it.
+  const readNew = (entry) => {
+    const turn = (entry.readTurn || Promise.resolve()).then(() => readOnce(entry));
+    entry.readTurn = turn.catch(() => {});
+    return turn;
+  };
+  const readOnce = async (entry) => {
     let handle;
     try {
       // Resume materializes the archive as its plain sibling; keep the same logical offset.
@@ -3723,12 +4013,13 @@ function createTranscriptProvider(options = {}) {
           // describes. pct >= 5 keeps rounding noise from implying nonsense.
           // Not taught from Gemini's: its percentage counts what agy counts, and the
           // transcript's token fields are not guaranteed to add up to the same
-          // figure, so the implied window would be a guess. It brings its own size.
+          // figure, so the implied window would be a guess.
           // A tee that names its window needs no lesson, and since the CLI measures
           // its percentage against the auto-compact window it would teach a wrong one.
           entry.teeWindowTeacherPct = (!gemini && !Number.isFinite(raw?.context_window_size) && typeof pct === 'number' && pct >= 5 && pct <= 99) ? pct : null;
         } else {
           entry.teedContextPct = null;
+          entry.transcriptCounts = false;
           entry.teeWindowTeacherPct = null;
         }
         // The CLI now hands over its own denominator outright
@@ -3737,14 +4028,12 @@ function createTranscriptProvider(options = {}) {
         // first statusline repaint, before any percentage exists. Still
         // Claude's own number — never a Harbor guess — so the no-invented-
         // denominator rule holds. Same clamp and drift rule as the learner.
-        const teeWindow = gemini ? raw?.context_window?.context_window_size : raw?.context_window_size;
+        const teeWindow = gemini ? null : raw?.context_window_size;
         if (Number.isFinite(teeWindow) && teeWindow >= 50_000 && teeWindow <= 5_000_000) {
           const current = entry.parser.learnedWindow;
           if (!current || Math.abs(teeWindow - current) / current > 0.1) {
             entry.parser.setLearnedWindow(teeWindow);
-            // agy's window is held in memory only: Claude's learned.json is the
-            // Claude window store, and a Gemini id has none.
-            if (!gemini) fsp.writeFile(path.join(contextCacheDir, `${entry.sessionId}.learned.json`), JSON.stringify({
+            fsp.writeFile(path.join(contextCacheDir, `${entry.sessionId}.learned.json`), JSON.stringify({
               window_tokens: teeWindow,
               source: 'context_window_size',
               learned_at: new Date().toISOString(),
@@ -3759,7 +4048,8 @@ function createTranscriptProvider(options = {}) {
         // transcript's recency, like codex and cursor.
         entry.ownerPid = !gemini && Number.isInteger(raw?.pid) && raw.pid > 1 ? raw.pid : null;
         // The model the session was given, whatever its newest step ran on (2026-11-26; geminiChosenModel).
-        if (gemini) entry.parser.setGeminiChosenModel(geminiChosenModel(raw, geminiModelRows(), { lastStepMs: entry.parser.geminiLastStepMs ?? null }));
+        if (gemini) entry.waiting = await geminiQueueOf(entry, raw);
+        if (gemini) entry.parser.setGeminiChosenModel(geminiChosenModel(raw, geminiModelRows(raw.home), { lastStepMs: entry.parser.geminiLastStepMs ?? null }));
       } catch { entry.teedContextPct = null; entry.ownerPid = null; entry.teeCache = null; }
       // Liveness beacon: Claude Code re-renders the statusline every ~3 min
       // while a session's composer is OPEN, stamping statusline-state/<id>.json
@@ -3780,8 +4070,19 @@ function createTranscriptProvider(options = {}) {
         entry.beaconMs = await readSessionBeacon(entry.sessionId);
         entry.beaconAt = Date.now();
       }
+      const stop = entry.provider === 'gemini' ? await readGeminiStop(entry.path, contextCacheDir, entry.teeCache?.raw) : null;
       if (stat.size === entry.offset) {
         await handle.close();
+        if (stop) {
+          const changed = [];
+          const before = entry.parser.seq;
+          entry.parser.applyGeminiStop(stop, changed);
+          if (!entry.needsReplace && (entry.parser.seq !== before || changed.length)) {
+            emitUpdate(entry, { append: entry.parser.blocks.filter(row => seqOf(row) >= before),
+              changed: entry.parser.blocks.filter(row => changed.includes(row.key)) });
+            return;
+          }
+        }
         // mtime moved with no new bytes still refreshes the working clock,
         // and a running sub-agent writes its own file, not this one.
         if (entry.needsReplace) {
@@ -3799,6 +4100,7 @@ function createTranscriptProvider(options = {}) {
       const before = entry.parser.blocks.length;
       const keysBefore = new Set(entry.parser.blocks.map((block) => block.key));
       const seqBefore = entry.parser.seq;
+      const omittedBefore = entry.parser.geminiOmitted.length;
       const changedKeys = new Set();
       let linesSinceYield = 0;
       // Yield every 256 lines OR every 16 ms, whichever comes first: a count alone let
@@ -3828,6 +4130,11 @@ function createTranscriptProvider(options = {}) {
       }
       entry.offset = position;
       await handle.close();
+      if (stop) {
+        const changed = [];
+        entry.parser.applyGeminiStop(stop, changed);
+        for (const key of changed) changedKeys.add(key);
+      }
       if (entry.provider === 'claude') {
         for (const key of await readSubagentProgress(entry).catch(() => [])) changedKeys.add(key);
       }
@@ -3856,6 +4163,7 @@ function createTranscriptProvider(options = {}) {
         }
       }
       const blocks = entry.parser.blocks;
+      if (entry.parser.geminiOmitted.length !== omittedBefore) entry.needsReplace = true;
       const currentKeys = new Set(blocks.map((block) => block.key));
       if (entry.needsReplace) {
         entry.needsReplace = false;
@@ -4089,7 +4397,8 @@ function createTranscriptProvider(options = {}) {
       // blocks exist only in the file (MOBILE-3).
       tailStartOffset: 0,
       parser: new TranscriptParser(provider, hints.model),
-      turnCards: provider === 'claude' && turnCardsWanted(),
+      root: meta?.cwd || hints.cwd || null,
+      turnCards: ['claude', 'gemini'].includes(provider) && turnCardsWanted(),
       lineBuffer: new LineBuffer(),
       lastMtimeMs: null,
       needsReplace: true,
@@ -4115,11 +4424,13 @@ function createTranscriptProvider(options = {}) {
     open.set(sessionId, entry);
     // The learned window survives restarts: load it before the first read so
     // a cold open with an outgrown tee still prices tokens honestly.
-    try {
-      const learned = JSON.parse(await fsp.readFile(path.join(contextCacheDir, `${sessionId}.learned.json`), 'utf8'));
-      const w = learned?.window_tokens;
-      if (Number.isFinite(w) && w >= 50_000 && w <= 5_000_000) entry.parser.setLearnedWindow(w);
-    } catch { /* nothing learned yet */ }
+    if (provider !== 'gemini') {
+      try {
+        const learned = JSON.parse(await fsp.readFile(path.join(contextCacheDir, `${sessionId}.learned.json`), 'utf8'));
+        const w = learned?.window_tokens;
+        if (Number.isFinite(w) && w >= 50_000 && w <= 5_000_000) entry.parser.setLearnedWindow(w);
+      } catch { /* nothing learned yet */ }
+    }
     // Before the size is read, so a moved rollout still opens on its tail only.
     if (provider === 'codex') entry.path = await locateCodexRollout(entry.path);
     try {
@@ -4133,6 +4444,13 @@ function createTranscriptProvider(options = {}) {
       return { ok: false, reason: 'closed' };
     }
     armWatch(entry);
+    if (provider === 'gemini') {
+      const name = path.basename(stopFile(contextCacheDir, sessionId));
+      try {
+        entry.stopWatcher = watchFactory(contextCacheDir, (_event, file) => { if (file === name) scheduleRead(entry); });
+        entry.stopWatcher.on('error', () => {});
+      } catch { /* the first tee may still be creating the directory */ }
+    }
     // Belt over the watch: fs.watch misses events on some filesystems and the
     // working shimmer needs an mtime clock anyway.
     entry.pollTimer = setInterval(() => scheduleRead(entry), 5000);
@@ -4161,6 +4479,7 @@ function createTranscriptProvider(options = {}) {
     if (entry.refs > 0) return { ok: true };
     open.delete(sessionId);
     entry.controller.abort();
+    entry.stopWatcher?.close();
     clearTimeout(entry.readTimer);
     clearInterval(entry.pollTimer);
     entry.watcher?.close();
@@ -4172,14 +4491,33 @@ function createTranscriptProvider(options = {}) {
   const step = async ({ sessionId, stepId } = {}) => {
     const entry = open.get(sessionId);
     if (!entry) return { ok: false, reason: 'not open' };
-    return readStepDetail({ file: entry.path, provider: entry.provider, stepId });
+    return readStepDetail({ file: entry.path, provider: entry.provider, stepId, omitted: entry.parser.geminiOmitted });
   };
+
+  // A plan that waits for a go-ahead, and nothing else of a step: the one the phone may read.
+  async function plan(payload = {}) {
+    const entry = open.get(payload.sessionId);
+    if (entry) await readNew(entry);
+    const found = await step(payload);
+    if (!found?.ok || found.asked?.label !== 'Plan') return { ok: false, reason: 'not a plan' };
+    // Whether it still waits, read this moment: another window may have answered it, and agy may have written a newer one.
+    const rows = entry.parser.blocks;
+    const at = rows.findLastIndex((row) => row.stepId === payload.stepId);
+    return { ok: true, asked: found.asked, answer: null, waits: at >= 0 && !rows.slice(at + 1).some((row) => row.kind === 'user' || row.forReview) };
+  }
 
   // The files an open window's session changed, whole or since one prompt.
   const changes = async ({ sessionId, sinceKey } = {}) => {
     const entry = open.get(sessionId);
     if (!entry) return { ok: false, reason: 'not open' };
-    return sessionChanges({ file: entry.path, provider: entry.provider, sinceKey });
+    // Only an edit Review actually saw without a result needs another read.
+    if (entry.provider === 'gemini') {
+      entry.parser.geminiReviewPending = new Set([...entry.parser.pendingTools.values()]
+        .filter(row => row.verb === 'Wrote' || row.verb === 'Edited').map(row => row.toolId));
+    }
+    const review = await sessionChanges({ file: entry.path, provider: entry.provider, sinceKey, root: entry.provider === 'gemini' ? entry.root : null });
+    if (entry.rewindWarning) review.missing.push(entry.rewindWarning);
+    return review;
   };
 
   // Read only at a history gesture. Do not extend the live parser, its
@@ -4195,7 +4533,7 @@ function createTranscriptProvider(options = {}) {
         const index = own.indexer(parser, releaseImageRef);
         await scanRecords(parser, entry.path, 0, end, false, (obj, at, next) => {
           if (open.get(sessionId) !== entry || entry.parser.life !== lifetime) return false;
-          index.accept(obj, at, next);
+          if (!entry.parser.geminiOmitted.some(([a, z]) => at >= a && at < z)) index.accept(obj, at, next);
         });
         if (!await stillCurrent(entry, lifetime)) return { ok: false };
         const keys = new Map();
@@ -4223,9 +4561,14 @@ function createTranscriptProvider(options = {}) {
       commitBlockImages(message);
       if (!await stillCurrent(entry, lifetime)) return { ok: false };
       if (!context) return { ok: true, message };
-      const before = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, row.start, 5);
+      const before = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, row.start, 5, entry.parser.geminiOmitted);
       const after = new TranscriptParser(entry.provider);
-      await scanRecords(after, entry.path, row.end, Math.min(end, row.end + MAX_INITIAL_BYTES), false, (obj, at, next) => {
+      // What a rewind left behind stands between this message and the one that followed it: it is stepped over, as the list
+      // of messages and the page above do.
+      const gone = entry.parser.geminiOmitted;
+      const to = Math.min(end, row.end + MAX_INITIAL_BYTES + gone.reduce((sum, [a, z]) => sum + (z > row.end ? z - a : 0), 0));
+      await scanRecords(after, entry.path, row.end, to, false, (obj, at, next) => {
+        if (gone.some(([a, z]) => at >= a && at < z)) return true;
         after.applyAt(obj, at, next, true);
         return after.counts.messages < 6;
       });
@@ -4255,7 +4598,7 @@ function createTranscriptProvider(options = {}) {
         edge = next ? seqOf(next) - 1 : parser.seq - 1;
       }
       const wanted = Math.max(1, Math.min(RECENT_BLOCKS, Math.floor(count) || 80));
-      const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, end, wanted);
+      const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, end, wanted, entry.parser.geminiOmitted);
       if (!await stillCurrent(entry, life)) return { ok: false, reason: 'changed' };
       const first = blocks.length ? Number(/^a(\d+)/.exec(blocks[0].key)?.[1]) : 0;
       return { ok: true, blocks, before: first, hasMore: hasMore && first > 0, edge, life: parser.life };
@@ -4335,6 +4678,14 @@ function createTranscriptProvider(options = {}) {
       if (ignored > 0) { ignored--; return; }
       if (blocks.length <= last - first) blocks.push(block);
     };
+    if (entry.provider === 'gemini') {
+      await scanRecords(parser, entry.path, start, end, false, (obj, at, next) => {
+        if (open.get(sessionId) !== entry) return false;
+        parser.applyAt(obj, at, next);
+      });
+      if (blocks.length !== last - first + 1 || !await stillCurrent(entry, life)) return { ok: false };
+      return { ok: true, blocks: blocks.map((block, i) => ({ ...block, key: 'b' + (first + i) })) };
+    }
     const input = rolloutStream(entry.path, { start, end: end - 1, encoding: 'utf8' });
     const lines = readline.createInterface({ input, crlfDelay: Infinity });
     let pause = performance.now();
@@ -4357,6 +4708,7 @@ function createTranscriptProvider(options = {}) {
   async function restoreImage(sessionId, id) {
     const entry = open.get(sessionId);
     if (!entry || !IMAGE_ID_RE.test(id)) return { ok: false };
+    if (['gemini', 'codex'].includes(entry.provider)) return { ok: renewLocalImage(id, entry.parser.localFiles?.get(id)) };
     const input = rolloutStream(entry.path, { encoding: 'utf8' });
     const lines = readline.createInterface({ input, crlfDelay: Infinity });
     try {
@@ -4403,7 +4755,7 @@ function createTranscriptProvider(options = {}) {
     const archiveMatch = /^a(\d+)$/.exec(beforeBlockId);
     if (archiveMatch) {
       const endOffset = Number(archiveMatch[1]);
-      const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, endOffset, count);
+      const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, endOffset, count, entry.parser.geminiOmitted);
       return { ok: true, sessionId, blocks, hasMore };
     }
 
@@ -4414,7 +4766,7 @@ function createTranscriptProvider(options = {}) {
     const idx = entry.parser.blocks.findIndex((block) => block.key === beforeBlockId);
     if (idx < 0) {
       if (entry.tailStartOffset > 0) {
-        const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, entry.skipped || entry.tailStartOffset, count);
+        const { blocks, hasMore } = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, entry.skipped || entry.tailStartOffset, count, entry.parser.geminiOmitted);
         return { ok: true, sessionId, blocks, hasMore };
       }
       return { ok: true, sessionId, blocks: [], hasMore: false };
@@ -4425,7 +4777,7 @@ function createTranscriptProvider(options = {}) {
     if (remaining <= 0 || !entry.skipped) {
       return { ok: true, sessionId, blocks: inMemory, hasMore: inMemory.length < idx || Boolean(entry.skipped) };
     }
-    const archive = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, entry.skipped, remaining);
+    const archive = await readArchiveBlocksBeforeOffset(entry.path, entry.provider, entry.skipped, remaining, entry.parser.geminiOmitted);
     return { ok: true, sessionId, blocks: [...archive.blocks, ...inMemory], hasMore: archive.hasMore };
   };
 
@@ -4450,6 +4802,7 @@ function createTranscriptProvider(options = {}) {
     changes,
     earlier, messages,
     step,
+    plan,
     close: closeTranscript,
     closeAll: close,
     dropAll,

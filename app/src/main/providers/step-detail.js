@@ -11,12 +11,16 @@
 // file that can be 50 MB. A compressed Codex chat can only be read forward.
 
 const fs = require('node:fs');
+const path = require('node:path');
+const { answerIndex, geminiFile, geminiMessage, geminiResult, wantsReview } = require('./gemini-turns.js');
 const { rolloutStream } = require('./rollout-reader.js');
 
 const CHUNK_BYTES = 1024 * 1024;
 const NEWLINE = 10;
 const MAX_TEXT = 200_000;
 const MAX_ASKED = 60_000;
+// A plan is approved as a whole, so it is shown as a whole.
+const MAX_PLAN = 240_000;
 
 const clipText = (value, max) => {
   const text = String(value ?? '');
@@ -196,23 +200,104 @@ function codexRecord(record, id, found) {
   return true;
 }
 
+// A generated id isn't in the log. Read exactly its two records, even when a
+// result landed before its planner. Never take a filename from either record.
+async function atRecord(handle, start, end) {
+  const size = end - start;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || size < 2 || size > 16 * CHUNK_BYTES) return null;
+  const bytes = Buffer.allocUnsafe(size);
+  if ((await handle.read(bytes, 0, size, start)).bytesRead !== size || bytes[size - 1] !== NEWLINE) return null;
+  return JSON.parse(bytes.toString());
+}
+
+async function fullGeminiOutput(file, index, text) {
+  // agy 1.6.7, Windows: even transcript_full keeps only the two ends.
+  if (!text.startsWith("The tool's output was truncated") || !text.includes('/steps/' + index + '/output.txt')) return text;
+  const preview = /output truncated:\r?\n([\s\S]*?)\r?\n<truncated \d+ of (\d+) bytes from the middle of the output>\r?\n([\s\S]*)/.exec(text);
+  if (!preview) return text;
+  let handle;
+  try {
+    handle = await fs.promises.open(path.resolve(path.dirname(file), '../steps', String(index), 'output.txt'), 'r');
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size !== Number(preview[2])) return text;
+    const bytes = Buffer.allocUnsafe(Math.min(stat.size, MAX_TEXT * 4));
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    const full = bytes.toString('utf8', 0, bytesRead);
+    if (!full.startsWith(preview[1])) return text;
+    const tail = Buffer.allocUnsafe(Math.min(stat.size, Buffer.byteLength(preview[3]) + 16));
+    const last = await handle.read(tail, 0, tail.length, stat.size - tail.length);
+    if (!tail.toString('utf8', 0, last.bytesRead).trimEnd().endsWith(preview[3].trimEnd())) return text;
+    return full;
+  } catch { return text; }
+  finally { await handle?.close(); }
+}
+
+function geminiAsked({ name, args = {} }) {
+  if (name === 'run_command') return askedFor(name, { command: args.CommandLine ?? args.command });
+  if (name === 'ask_question' && Array.isArray(args.questions)) {
+    const text = args.questions.map(q => [q.question || q.title, ...(Array.isArray(q.options) ? q.options : [])
+      .map(option => typeof option === 'string' ? option : [option.label, option.description].filter(Boolean).join(' - '))].join('\n')).join('\n\n');
+    return { label: args.questions.length === 1 ? 'Question' : 'Questions', text };
+  }
+  return { label: 'Input', text: JSON.stringify(args, null, 2) };
+}
+
+// A plan as it reads now: agy changes its file when it takes a remark. The file lies in the conversation's own folder
+// (brain/<id>/, three above its record); any other is not opened, and the step's own words stand for it.
+async function geminiPlan(file, args) {
+  const text = typeof args.Content === 'string' ? args.Content : '';
+  const folder = path.resolve(path.dirname(file), '..', '..');
+  const plan = geminiFile(args);
+  const inside = plan ? path.relative(folder, path.resolve(plan)) : '';
+  if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return text;
+  try {
+    if ((await fs.promises.stat(plan)).size > MAX_PLAN * 16) return '';
+    return (await fs.promises.readFile(plan, 'utf8')).replace(/^\uFEFF/, '') || text;
+  } catch { return text; }
+}
+
+async function geminiDetail(file, id, found, omitted) {
+  const match = /^gemini-(\d+)-(\d+):(\d+):(\d+)(?::(\d+):(\d+))?$/.exec(id);
+  if (!match) return;
+  const [step, index, start, end, resultStart, resultEnd] = match.slice(1).map(Number);
+  if (omitted.some(([a, z]) => (start >= a && start < z) || (resultStart >= a && resultStart < z))) return;
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const planner = await atRecord(handle, start, end);
+    const call = planner?.tool_calls?.[index];
+    if (planner?.type !== 'PLANNER_RESPONSE' || planner.step_index !== step || !call) return;
+    found.asked = wantsReview(call.args) ? { label: 'Plan', text: await geminiPlan(file, call.args) } : geminiAsked(call);
+    if (!Number.isFinite(resultStart)) return;
+    const row = await atRecord(handle, resultStart, resultEnd);
+    const expected = answerIndex(planner, index);
+    const message = geminiMessage(row);
+    const result = row?.type === 'GENERIC' && row.step_index === expected ? geminiResult(row, call.name)
+      : message?.task === expected ? message.outcome : null;
+    if (!result) return;
+    const { failed, refused, exit, answered } = result;
+    const text = await fullGeminiOutput(file, expected, result.text);
+    found.answer = { text, failed, refused, exit, pictures: 0, ...(answered ? { label: 'Reply' } : {}) };
+  } finally { await handle.close(); }
+}
+
 const READERS = { claude: claudeRecord, codex: codexRecord };
 
-async function readStepDetail({ file, provider = 'claude', stepId }) {
+async function readStepDetail({ file, provider = 'claude', stepId, omitted = [] }) {
   const read = Object.hasOwn(READERS, provider) ? READERS[provider] : null;
-  if (!read) return { ok: false, reason: 'not kept' };
+  if (!read && provider !== 'gemini') return { ok: false, reason: 'not kept' };
   if (!file || typeof stepId !== 'string' || !/^[\w.:-]{6,200}$/.test(stepId)) return { ok: false, reason: 'not found' };
   const found = { asked: null, answer: null };
   try {
     const scan = file.endsWith('.zst') ? scanForward : scanBackward;
-    await scan(file, stepId, (record) => read(record, stepId, found));
+    if (provider === 'gemini') await geminiDetail(file, stepId, found, omitted);
+    else await scan(file, stepId, (record) => read(record, stepId, found));
   } catch (error) {
     return { ok: false, reason: error?.code === 'ENOENT' ? 'gone' : 'not read' };
   }
   if (!found.asked && !found.answer) return { ok: false, reason: 'not found' };
   return {
     ok: true,
-    asked: found.asked ? { ...found.asked, ...clipText(found.asked.text, MAX_ASKED) } : null,
+    asked: found.asked ? { ...found.asked, ...clipText(found.asked.text, found.asked.label === 'Plan' ? MAX_PLAN : MAX_ASKED) } : null,
     answer: found.answer ? { ...found.answer, ...clipText(found.answer.text.replace(/\s+$/, ''), MAX_TEXT) } : null,
   };
 }

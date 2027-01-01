@@ -1,0 +1,13 @@
+Accessing workspace:
+
+C:\work\demo
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ navigate · enter confirm
+                                                                                                      auto · Gemini Hydrogen · low

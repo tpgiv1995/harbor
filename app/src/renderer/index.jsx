@@ -15,6 +15,7 @@ import panelRules from './panel/panel-model.cjs';
 import { moveQuestions } from './side/Side.jsx';
 import { usePanel } from './panel/use-panel.js';
 import { useCallback } from './use-callback.js';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Sidebar } from './sidebar/Sidebar.jsx';
 import { Stage } from './stage/Stage.jsx';
@@ -40,6 +41,7 @@ import { ContextMenu } from './ContextMenu.jsx';
 import firstCommandModel from './stage/first-command.cjs';
 import { NewSessionConfig } from './NewSessionConfig.jsx';
 import { watchProviderOptions } from './provider-options.cjs';
+import { GeminiProjectNotice } from './needs/IslandCards.jsx';
 import { resolveNewSessionDefaults } from './new-session-defaults.cjs';
 import { recentProjects } from '../shared/recent-projects.cjs';
 import { useTerminalBridge } from './terminal/useTerminalBridge.js';
@@ -59,7 +61,7 @@ import { externalLiveFromHeader } from '../shared/session-liveness.js';
 import { ProfilesProvider, useProfiles, normalizeProfileHome } from './providers.js';
 import { SetupGate } from './setup/SetupWizard.jsx';
 
-const { emptyDraft, resolveDraftAlias } = draftStore;
+const { emptyDraft, isEmptyDraft, resolveDraftAlias, textAfterSend } = draftStore;
 import gridNav from './stage/grid-nav.cjs';
 import unseenCompletions from './stage/unseen-completions.cjs';
 import taskbarBadge from './stage/taskbar-badge.cjs';
@@ -312,12 +314,16 @@ function App() {
   }, [newSessionOptions]);
   const bridge = useTerminalBridge();
   const { getDraft, patchDraft, clearDraft, renameDraft } = useDraftStore();
+  const getDraftRef = useRef(getDraft);
+  getDraftRef.current = getDraft;
   // provisional session id -> the real UUID it upgraded to. A dictation started
   // in a brand-new session captures its provisional id; by the time Whisper
   // returns, the draft may have been renamed to the real id, so appendSessionDraft
   // resolves through this before writing, or the transcript lands on a dead id
   // (2026-09-03 round-2 fix).
   const draftAliasRef = useRef(new Map());
+  // The last draft that went along with a window into another Gemini conversation: { from, to, at }.
+  const movedDraftRef = useRef(null);
   // Tasks live at the app root rather than inside their view, because the tab
   // itself carries the "something is due" badge and has to know without the
   // view being open.
@@ -934,7 +940,16 @@ function App() {
       // and the composer, reading the new id, blanked itself mid-sentence
       // (2026-07-27). This runs before the id swap so the text is already under
       // the new key when the composer re-reads it.
-      renameSession(info.replacesKey, info.sessionId);
+      // A Gemini switch (/clear, /resume in the window) leaves the old conversation a row of its own, so no alias leads away
+      // from it. What stands in the box goes along with the box, as everywhere else: words typed while the switch was on its
+      // way were gone from it (2026-12-31). A draft the other conversation already has stays, and then this one waits where
+      // it was written.
+      if (info.provider === 'gemini' && /^(pane|live):/.test(info.sessionId)) draftAliasRef.current.delete(info.sessionId);
+      if (info.provider !== 'gemini' || /^(pane|live):/.test(info.replacesKey)) renameSession(info.replacesKey, info.sessionId);
+      else if (isEmptyDraft(getDraftRef.current(info.sessionId))) {
+        renameDraft(info.replacesKey, info.sessionId);
+        movedDraftRef.current = { from: info.replacesKey, to: info.sessionId, at: Date.now() };
+      }
       setStage((prev) => {
         // Pat closed the provisional window: do not resurrect it.
         if (!prev.tiles.some((t) => t.sessionId === info.replacesKey)) return prev;
@@ -962,7 +977,7 @@ function App() {
       return;
     }
     openSession({ id: info.sessionId, provider: info.provider }, info.stageSlot, { background: Boolean(info.background) });
-  }), [openSession, renameSession]);
+  }), [openSession, renameSession, renameDraft]);
 
   // openSession needs real session facts once the model catches up; a launched
   // id may not be in the model yet. Synthesize a minimal session row until the
@@ -1235,7 +1250,7 @@ function App() {
     const session = sessionsWithSynthetic.get(selectedId);
     const pane = session ? resolvePane(session) : null;
     if (!pane?.paneId) return { ok: false, reason: 'no live pane to interrupt' };
-    return window.harbor.session.interrupt({ paneId: pane.paneId });
+    return window.harbor.session.interrupt({ paneId: pane.paneId, sessionId: session.id });
   }, [selectedId, sessionsWithSynthetic, resolvePane]);
 
   // A refusal (nothing queued any more, Harbor still typing, a draft in the
@@ -1278,6 +1293,7 @@ function App() {
         : session.isLive || resolvePane(session) ? 'ready' : 'not running';
     return {
       id: session.id,
+      ...voiceToolsModule.voiceIdentity(session),
       project: !session.project || session.project === '~' ? 'home' : session.project,
       title: session.isChildTask && session.childTitle ? session.childTitle : session.title,
       state,
@@ -1289,10 +1305,7 @@ function App() {
 
   const voiceRead = useCallback(async (sessionId, limit) => {
     const blocks = transcripts.get(sessionId)?.blocks || [];
-    return blocks
-      .filter((block) => (block.kind === 'user' || block.kind === 'assistant') && block.text)
-      .slice(-limit)
-      .map((block) => ({ who: block.kind === 'user' ? 'pat' : 'claude', text: String(block.text).slice(0, 1200) }));
+    return voiceToolsModule.voiceMessages(blocks, limit);
   }, [transcripts]);
 
   const voiceSend = useCallback(async (sessionId, text) => {
@@ -1312,7 +1325,7 @@ function App() {
     const session = sessionsWithSynthetic.get(sessionId);
     const pane = session ? resolvePane(session) : null;
     if (!pane?.paneId) return { ok: false, reason: 'that session has no live pane to interrupt' };
-    return window.harbor.session.interrupt({ paneId: pane.paneId });
+    return window.harbor.session.interrupt({ paneId: pane.paneId, sessionId: session.id });
   }, [sessionsWithSynthetic, resolvePane]);
 
   const voiceSelect = useCallback(async (sessionId) => {
@@ -1499,6 +1512,7 @@ function App() {
   const takeoverSelected = useCallback(async (draft = '', images = []) => {
     const session = sessionsWithSynthetic.get(selectedId);
     if (!session) return false;
+    if (session.provider === 'gemini') return false;
     const result = await window.harbor.session.takeover({ sessionId: session.id })
       .then(() => ({ ok: true }))
       .catch((error) => ({ ok: false, reason: ipcErrorMessage(error) }));
@@ -1522,7 +1536,7 @@ function App() {
   // change never tries to adopt twice. Without this, changing an outside
   // session's model launched a brand-new session instead (live-caught
   // 2026-07-20).
-  const reconfigureSelected = useCallback(async ({ model, effort, permission, closedSessionId = null } = {}) => {
+  const reconfigureSelected = useCallback(async ({ model, effort, permission, addDirs, command = null, closedSessionId = null } = {}) => {
     const session = sessionsWithSynthetic.get(selectedId);
     if (!session) return false;
     // A permission mode is set when codex starts, so one chosen for a closed
@@ -1531,7 +1545,7 @@ function App() {
     if (closedSessionId && (session.id !== closedSessionId || resolvePane(session))) {
       throw new Error('This session was opened in the meantime, so nothing was changed. Close these settings and open them again.');
     }
-    if (isExternalLive(session)) {
+    if (session.provider !== 'gemini' && isExternalLive(session)) {
       const adopted = await takeoverSelected('');
       if (!adopted) return false;
     }
@@ -1539,7 +1553,9 @@ function App() {
     if (['codex', 'gemini'].includes(session.provider) && !resolvePane(session)) {
       // Closed: codex or agy takes the changes on the resume itself. A refusal throws,
       // and the popover shows it.
-      await window.harbor.session.resume({ id: session.id, detectedHome: session.home, overrides: { model, effort, permission } });
+      await window.harbor.session.resume({ id: session.id, detectedHome: session.home, overrides: { model, effort, permission, addDirs } });
+    } else if (command) {
+      ok = Boolean(await dispatchToSelected(command));
     } else if (session.provider === 'codex') {
       const args = [model, effort && '--reasoning=' + effort].filter(Boolean);
       if (args.length) ok = Boolean(await dispatchToSelected('/model ' + args.join(' ')));
@@ -1657,8 +1673,8 @@ function App() {
   // the window whose chip was clicked, not whatever was selected before.
   const openSessionConfig = useCallback((request) => {
     if (request.session?.id) selectTile(request.session.id);
-    setConfigRequest(request);
-  }, [selectTile]);
+    setConfigRequest({ ...request, outsideGemini: request.session?.provider === 'gemini' && isExternalLive(request.session) });
+  }, [selectTile, isExternalLive]);
 
   // Windows OWN grid cells. Dropping onto another window slides the windows
   // between into the cell left behind (never a swap); dropping into an empty
@@ -1827,9 +1843,18 @@ function App() {
     if (!id || (expected !== undefined && getDraft(id)?.text !== expected)) return;
     patchDraft(id, patch);
   }, [getDraft, patchDraft, selectedId]);
-  const onDraftClear = useCallback((sessionId) => {
+  // `sent` is what a send took out of the box; what was typed meanwhile stays.
+  const onDraftClear = useCallback((sessionId, sent, watch = null) => {
+    const left = watch?.left || ((now) => textAfterSend(now, sent));
     if (sessionId) {
-      clearDraft(resolveDraftAlias(draftAliasRef.current, sessionId));
+      let id = resolveDraftAlias(draftAliasRef.current, sessionId);
+      // The send that made the switch ends after its words went along.
+      const moved = movedDraftRef.current;
+      if (sent && watch && moved?.from === id && moved.at >= watch.since && !getDraft(id).text.startsWith(sent)) id = moved.to;
+      if (sent === undefined) clearDraft(id);
+      // At once: a key pressed while this waited for its turn read the box with the sent words still in it and put them back,
+      // and the next Enter sent both messages as one (2026-12-31).
+      else flushSync(() => patchDraft(id, (draft) => ({ text: left(draft.text) })));
       return;
     }
     if (!selectedId) return;
@@ -1841,7 +1866,7 @@ function App() {
     // (2026-09-16). Resolving through the same alias map the dictation path uses
     // lands the clear on the moved draft in either ordering.
     clearDraft(resolveDraftAlias(draftAliasRef.current, selectedId));
-  }, [clearDraft, selectedId]);
+  }, [clearDraft, getDraft, patchDraft, selectedId]);
   // Append dictated text to a SPECIFIC session's draft, reading that session's
   // latest text at call time. A recording bound to session A must land in A even
   // after the rail switches to B, so this is keyed by id rather than by the
@@ -2132,6 +2157,8 @@ function App() {
           </div>
         </div>
       ) : null}
+      {selectedSession?.provider === 'gemini' && selectedSession.cwd && !drop.report &&
+        <GeminiProjectNotice key={selectedSession.cwd} dir={selectedSession.cwd} />}
       {drop.report ? (
         <div className="drop-toast" role="status">{drop.report}</div>
       ) : null}

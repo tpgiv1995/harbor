@@ -1,5 +1,6 @@
 'use strict';
 const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
+const { geminiFamily } = require('./session-model-options.cjs');
 
 // Does the config popover CHANGE this session, or START a new one?
 //
@@ -25,9 +26,8 @@ const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 // A CODEX session is typed into while it is open (/model takes a model and an
 // effort), and one with no pane is REOPENED with the changes: `codex resume` takes
 // a model, an effort and a permission mode. Only an id codex itself gave can be
-// resumed, so a provisional window with no pane still launches. A closed GEMINI
-// session is reopened the same way; an open one is not typed into (agy writes a
-// /model into the account's own settings).
+// resumed, so a provisional window with no pane still launches. GEMINI is the same
+// on both counts (/model gemini-4-neon-high; main/providers/gemini-switch.js).
 //
 // Kept out of the component and pure so the rule has a test rather than a
 // screenshot.
@@ -48,8 +48,7 @@ function isReconfigure({ provider, runningProvider, sessionId, paneId, drivable 
   // A provider change is a different tool: that IS a new session.
   if (provider !== runningProvider) return false;
   const resumable = !/^(pane|live):/.test(String(sessionId));
-  if (provider === 'codex') return paneId ? drivable : resumable;
-  if (provider === 'gemini') return !paneId && resumable;
+  if (provider === 'codex' || provider === 'gemini') return paneId ? drivable : resumable;
   if (provider !== 'claude') return false;
   return !String(sessionId).startsWith('pane:') || Boolean(paneId);
 }
@@ -64,7 +63,7 @@ function currentModel(header, launched, fallback = 'opus') {
   // Mythos wears Fable's color, but it is no Fable.
   if (isPlanOnlyModel(header?.model?.id)) return header.model.id;
   const tone = header?.model?.tone;
-  return (tone !== 'other' && tone) || header?.model?.id || launched || fallback;
+  return (tone !== 'other' && tone) || geminiFamily(header?.model?.id || launched) || fallback;
 }
 
 function currentEffort(header, launched) {

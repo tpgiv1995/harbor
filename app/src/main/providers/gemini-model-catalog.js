@@ -13,8 +13,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { cliCommand } = require('./cli-command.js');
-const { resolveGeminiConfigSync, geminiChildEnv } = require('./gemini-config.js');
+const { nativeAgy, resolveGeminiConfigSync, geminiChildEnv, geminiLoginStatus, geminiAccountRoot, geminiAccountArgs, folderKey } = require('./gemini-config.js');
 
 // Ascending, so a family's levels list in the order a person reads them.
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -69,19 +68,19 @@ function splitGeminiModel(model) {
   return match ? { family: match[1], effort: match[2] } : null;
 }
 
-function readGeminiRows(cacheFile) {
-  try {
-    const rows = JSON.parse(fs.readFileSync(cacheFile, 'utf8')).rows;
-    return Array.isArray(rows) ? rows.filter((m) => m && /^gemini-[\w.-]+$/.test(m.id) && typeof m.label === 'string') : [];
-  } catch {
-    return [];
-  }
+function readGeminiCatalog(cacheFile) {
+  try { return JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch { return {}; }
+}
+
+function readGeminiRows(cacheFile, home, catalog = readGeminiCatalog(cacheFile)) {
+  const rows = (home && catalog.accounts?.[folderKey(home)]) || catalog.rows;
+  return Array.isArray(rows) ? rows.filter(m => m && /^gemini-[\w.-]+$/.test(m.id) && typeof m.label === 'string') : [];
 }
 
 // What `newSessionOptions` puts in the registry: Default first (no --model: agy's own default), then each family with
 // its own levels. With no cache the Default row and the default family's levels stand.
-function geminiModelOptions(cacheFile) {
-  const families = geminiFamilies(cacheFile ? readGeminiRows(cacheFile) : []);
+function geminiModelOptions(cacheFile, home, catalog) {
+  const families = geminiFamilies(cacheFile ? readGeminiRows(cacheFile, home, catalog) : []);
   const effortsByModel = {};
   for (const family of families) effortsByModel[family.value] = family.efforts;
   // The Default row IS agy's default family, so it carries that family's own levels once they are cached.
@@ -102,23 +101,49 @@ function createGeminiModelCatalog(options = {}) {
   const platform = options.platform || process.platform;
   const execFile = options.execFile || require('node:util').promisify(require('node:child_process').execFile);
   let pending = null;
-  const refresh = () => {
+  const refresh = ({ version: installed } = {}) => {
     if (env.HARBOR_E2E === '1' || env.HARBOR_NO_MODEL_DISCOVERY === '1') return Promise.resolve({ ok: false, reason: 'disabled' });
     if (pending) return pending;
     pending = (async () => {
       try {
         const resolved = resolveGeminiConfigSync({ env, home, platform, configuredBin: options.bin });
         if (!resolved) return { ok: false, reason: 'Gemini CLI is not installed' };
-        const command = cliCommand(resolved.bin, ['models'], platform);
-        const { stdout } = await execFile(command.file, command.args, {
-          env: geminiChildEnv(env, { root: resolved.agyHome }), windowsHide: true, timeout: 30000, maxBuffer: 2 * 1024 * 1024,
-        });
-        const rows = parseGeminiModels(stdout);
-        if (!rows.length) return { ok: false, reason: 'Gemini returned no model rows' };
+        const bin = nativeAgy(resolved.bin, platform);
+        const run = (args, account) => {
+          return execFile(bin, [...geminiAccountArgs(account), ...args], {
+            env: geminiChildEnv(env, { account, root: account ? null : resolved.agyHome }),
+            windowsHide: true, timeout: 30000, maxBuffer: 2 * 1024 * 1024,
+          });
+        };
+        // One atomic snapshot, never a second models request for the fallback.
+        const profiles = (options.profiles || []).filter(p => p.provider === 'gemini');
+        const roots = new Map(profiles.map(p => [folderKey(p.configHome || home, platform), p.configHome || home]));
+        const previous = readGeminiCatalog(cacheFile);
+        const version = installed || (profiles.length ? String((await run(['--version'])).stdout).trim().split(/\s+/).at(-1) : null);
+        const accounts = {};
+        let rows;
+        let failed = 0;
+        for (const root of roots.size ? roots.values() : [home]) {
+          const account = geminiAccountRoot(root, { home, platform });
+          const key = folderKey(root, platform);
+          if (previous.version === version && previous.accounts?.[key]) accounts[key] = previous.accounts[key];
+          if (profiles.length) {
+            const status = await geminiLoginStatus({ bin: resolved.bin, account, env, platform, execFile });
+            if (status === 'signedOut') continue;
+          }
+          try {
+            const models = parseGeminiModels((await run(['models'], account)).stdout);
+            if (!models.length) { failed++; continue; }
+            accounts[key] = models;
+            if (!rows || !account) rows = models;
+          } catch { failed++; }
+        }
+        if (!rows) return { ok: false, reason: failed ? 'Gemini returned no model rows' : 'No signed-in Gemini accounts' };
         await fs.promises.mkdir(path.dirname(cacheFile), { recursive: true });
-        await fs.promises.writeFile(`${cacheFile}.tmp`, JSON.stringify({ rows }));
-        await fs.promises.rename(`${cacheFile}.tmp`, cacheFile);
-        return { ok: true };
+        const temp = cacheFile + '.' + process.pid + '.tmp';
+        await fs.promises.writeFile(temp, JSON.stringify({ version, rows, accounts }));
+        await fs.promises.rename(temp, cacheFile);
+        return failed ? { ok: false, reason: 'Some Gemini model lists could not be refreshed.' } : { ok: true };
       } catch (error) {
         return { ok: false, reason: error.message };
       }
@@ -146,7 +171,8 @@ function geminiIdForLabel(label, rows) {
 // { id, label, name, effort } for the chip and a resume, or null when the tee names no model or is stale. `name` drops the
 // "(High)" agy appends for the effort, which the chip shows as its own badge; an orchestrator's "(Neon)" is its name.
 function geminiChosenModel(tee, rows, { lastStepMs = null } = {}) {
-  const label = typeof tee?.model?.display_name === 'string' ? tee.model.display_name.trim() : '';
+  const slug = /^gemini-[\w.-]+$/.test(tee?.model?.id) ? tee.model.id : null;
+  const label = (typeof tee?.model?.display_name === 'string' && tee.model.display_name.trim()) || slug;
   if (!label) return null;
   const writtenMs = Number(tee.writtenAtMs) || Date.parse(tee.writtenAt || '') || null;
   if (Number.isFinite(lastStepMs) && writtenMs && lastStepMs - writtenMs > GEMINI_TEE_STALE_MS) return null;
@@ -155,12 +181,12 @@ function geminiChosenModel(tee, rows, { lastStepMs = null } = {}) {
   const suffix = effort ? new RegExp(`\\s*\\(${effort}\\)$`, 'i') : null;
   const name = suffix && suffix.test(label) ? label.replace(suffix, '') : label;
   // Since 1.6.4 the tee can carry the actual slug even before the model catalog is populated.
-  const id = /^gemini-[\w.-]+$/.test(tee.model.id) ? tee.model.id : geminiIdForLabel(label, rows);
+  const id = slug || geminiIdForLabel(label, rows);
   return { id, label, name, effort };
 }
 
 module.exports = {
-  parseGeminiModels, geminiFamilies, splitGeminiModel, geminiModelOptions, createGeminiModelCatalog, readGeminiRows,
+  parseGeminiModels, geminiFamilies, splitGeminiModel, geminiModelOptions, createGeminiModelCatalog, readGeminiRows, readGeminiCatalog,
   geminiIdForLabel, geminiChosenModel, GEMINI_TEE_STALE_MS,
   GEMINI_DEFAULT_EFFORT, GEMINI_DEFAULT_FAMILY, GEMINI_EFFORT_FLOOR,
 };

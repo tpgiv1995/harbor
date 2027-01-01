@@ -16,6 +16,8 @@
 //     the launch policy and refuses the same way a resume does.
 
 const os = require('node:os');
+const { nativeAgy, resolveGeminiConfig, geminiAccountRoot, geminiLoginStatus } = require('../providers/gemini-config.js');
+const { installGeminiHook, geminiHookState } = require('../providers/gemini-hook-install.js');
 const path = require('node:path');
 const { detectEnvironment, detectCatalog, readClaudeHome, readCodexHome } = require('./detect.js');
 const { normalizePreferences } = require('../../shared/preferences.cjs');
@@ -56,6 +58,7 @@ const CHANNELS = [
   'setup:detect',
   'setup:read-home',
   'setup:catalog',
+  'setup:gemini-hook',
   'setup:pick-folder',
   'setup:login',
   'setup:symlink-plan',
@@ -105,7 +108,8 @@ function registerSetupIpc(deps = {}) {
   if (typeof getConfig !== 'function') throw new TypeError('registerSetupIpc requires getConfig()');
   if (typeof saveConfig !== 'function') throw new TypeError('registerSetupIpc requires saveConfig(next)');
 
-  const detect = deps.detectEnvironment || detectEnvironment;
+  const detect = deps.detectEnvironment || (() => detectEnvironment({ geminiBin: getConfig()?.providers?.gemini?.bin }));
+  const pickedHomes = new Set();
   const catalog = deps.detectCatalog || detectCatalog;
   const readHome = deps.readClaudeHome || readClaudeHome;
   const readCodex = deps.readCodexHome || readCodexHome;
@@ -115,6 +119,13 @@ function registerSetupIpc(deps = {}) {
   // setup:login can stop disagreeing with them about whether an explicit path
   // exists. Injectable only so a test could stub it; a real caller never does.
   const resolveBinPath = deps.executablePath || executablePath;
+
+  // Why a folder is not one this wizard may read or change, or null: picked here, known to Harbor, or under the person's own.
+  const unsafeHome = async (home) => {
+    const own = homedir();
+    const check = isSafeConfigHome(home, { homedir: own, platform, allowedHomes: [...pickedHomes] });
+    return check.ok || isSafeConfigHome(home, { homedir: own, platform, allowedHomes: await knownConfigHomes({ getConfig, detect }) }).ok ? null : check.reason;
+  };
 
   const handle = (channel, handler) => {
     // Re-registering is what a re-opened wizard would do on a hot reload; drop
@@ -150,19 +161,44 @@ function registerSetupIpc(deps = {}) {
   // Re-check after a login. Reads the home's .claude.json for real rather than
   // believing the login window succeeded, because the login finishes in another
   // process and Harbor cannot see it.
-  handle('setup:read-home', async (_event, { home, provider } = {}) => {
+  handle('setup:read-home', async (_event, { home, provider, bin } = {}) => {
     if (!home) return { ok: false, reason: 'no folder given' };
+    if (provider === 'gemini' && bin) {
+      if (launchPolicy?.allowed === false) return { ok: false, status: 'unknown' };
+      const own = homedir();
+      const reason = await unsafeHome(home);
+      if (reason) return { ok: false, status: 'unknown', reason };
+      const cfg = await resolveGeminiConfig({ home: own, platform, configuredBin: bin });
+      if (!cfg || !validateBin(cfg.bin).ok) return { ok: false, status: 'unknown' };
+      try { nativeAgy(cfg.bin, platform); } catch (error) { return { ok: false, status: 'unknown', reason: error.message }; }
+      const account = geminiAccountRoot(home, { home: own, platform });
+      return { ok: true, hook: geminiHookState(home), status: await geminiLoginStatus({ bin: cfg.bin, account, platform, execFile: deps.execFile }) };
+    }
     // Only these two keep a sign-in Harbor can read from a home.
     const read = provider === 'codex' ? readCodex : !provider || provider === 'claude' ? readHome : null;
     if (!read) return { ok: false, reason: `Harbor cannot check a ${provider} sign-in` };
     return { ok: true, home: await read(home, require('node:fs/promises').readFile) };
   });
 
+  // Questions and their choices go to Harbor through a hook in each Gemini account (gemini-hook-install.js).
+  handle('setup:gemini-hook', async (_event, { home } = {}) => {
+    if (launchPolicy?.allowed === false) return { ok: false, reason: launchPolicy.reason || 'this Harbor may not change a Gemini account' };
+    const reason = typeof home === 'string' && home.trim() ? await unsafeHome(home.trim()) : 'no folder given';
+    if (reason) return { ok: false, reason };
+    try { installGeminiHook(home.trim()); } catch (error) { return { ok: false, reason: error.message }; }
+    return { ok: true, hook: geminiHookState(home.trim()) };
+  });
+
   // The real skills and slash commands from the homes the user just picked.
   // Called AFTER the Claude step on purpose: before it there is no home to read
   // and the answer would be an empty list dressed up as a catalogue.
-  handle('setup:catalog', async (_event, { homes = [], cwd = null } = {}) => {
+  handle('setup:catalog', async (_event, { homes = [], cwd = null, provider } = {}) => {
     try {
+      if (provider === 'gemini') {
+        const { geminiMenu } = require('../providers/gemini-commands.js');
+        const { commands } = await geminiMenu({ accountRoot: homes[0], homedir });
+        return { ok: true, commands };
+      }
       return { ok: true, ...(await catalog(homes, { cwd })) };
     } catch (error) {
       return { ok: false, reason: error.message, commands: [] };
@@ -182,6 +218,7 @@ function registerSetupIpc(deps = {}) {
       properties: ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || !result.filePaths?.length) return { ok: false, canceled: true };
+    pickedHomes.add(result.filePaths[0]);
     return { ok: true, path: result.filePaths[0] };
   });
 
@@ -205,6 +242,10 @@ function registerSetupIpc(deps = {}) {
     // through the SAME resolver setup:preview/setup:save trust, so sign-in and
     // save can never again disagree about whether a path exists, and it
     // launches with the RESOLVED path.
+    if (provider === 'gemini' && bin && !CMD_METACHARACTERS.test(bin)) {
+      const resolved = await resolveGeminiConfig({ home: homedir(), platform, configuredBin: bin });
+      if (resolved) bin = resolved.bin;
+    }
     let loginBin = bin;
     let binRefusal = null;
 
@@ -282,7 +323,7 @@ function registerSetupIpc(deps = {}) {
       const verdict = isSafeConfigHome(configHome, {
         homedir: homedir(),
         platform,
-        allowedHomes: await knownConfigHomes({ getConfig, detect }),
+        allowedHomes: [...pickedHomes, ...await knownConfigHomes({ getConfig, detect })],
       });
       // A refusal to LAUNCH is not a refusal to help. An unknown but local home
       // gets the command to run by hand, exactly as the isolated-profile refusal

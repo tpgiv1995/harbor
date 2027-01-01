@@ -411,7 +411,7 @@ export function TaskEditor({ doc, taskId, today, onNavigate, onClose, mutate, on
             >
               Duplicate
             </button>
-            <button type="button" className="task-editor-assign" onClick={async () => { if (await flush()) onAssign(); }}>Assign to Claude</button>
+            <button type="button" className="task-editor-assign" onClick={async () => { if (await flush()) onAssign(); }}>Assign task</button>
             <button
               type="button"
               className={`task-editor-delete${armedDelete ? ' armed' : ''}`}

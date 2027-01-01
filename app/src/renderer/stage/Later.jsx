@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { planRowFor } from '../folder-summary.cjs';
+import { planRowFor, sessionUsage } from '../folder-summary.cjs';
 import later from './later.cjs';
 import './later.css';
 
@@ -19,12 +19,12 @@ function Editor({ profiles, item, close, onSaved }) {
   useEffect(() => {
     let live = true;
     window.harbor.usage.getPlans().then(({ plans }) => {
-      const profile = profiles.find((p) => p.id === item.home);
+      const profile = profiles.find((p) => p.id === item.home || p.configHome === item.home);
       const row = planRowFor(plans, item.provider || 'claude', profile || { id: item.home });
-      if (live) setChoices(later.resets(row));
+      if (live) setChoices(later.resets(sessionUsage(row, item.sessionId)));
     }).catch(() => {});
     return () => { live = false; };
-  }, [item.home, item.provider, profiles]);
+  }, [item.home, item.provider, item.sessionId, profiles]);
   useEffect(() => {
     const exit = (event) => {
       if (event.key !== 'Escape') return;

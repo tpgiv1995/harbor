@@ -52,6 +52,10 @@ async function main() {
   for await (const chunk of process.stdin) raw += chunk;
   let input;
   try { input = JSON.parse(raw); } catch { return stepAside('unreadable stdin'); }
+  if (input?.hookEventName === 'Stop') {
+    require('../app/src/main/providers/gemini-turns.js').recordGeminiStop(input);
+    return;
+  }
   // Gemini's CLI sends another shape (ask-protocol.cjs, fromGemini). Its other tools are none of this hook's business.
   if (input?.toolCall) {
     input = proto.fromGemini(input);

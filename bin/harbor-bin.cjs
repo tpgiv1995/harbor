@@ -11,15 +11,15 @@ const { defaultConfigFile } = require('../app/src/shared/tasks-file.cjs');
 const { cursorAuthEnv, CURSOR_STORE_ENV } = require('../app/src/shared/cursor-auth.cjs');
 const { poolSlotRefusal } = require('../app/src/shared/lane/resume-guard.cjs');
 const {
-  resolveGeminiConfigSync, geminiChildEnv, geminiStateDir, geminiAccountRoot, geminiAccountArgs, setGeminiAccount,
+  nativeAgy, resolveGeminiConfigSync, geminiChildEnv, geminiStateDir, geminiAccountRoot, geminiAccountArgs, setGeminiAccount,
 } = require('../app/src/main/providers/gemini-config.js');
-const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel, lastGeminiPermission, keepLaunchedPermission, ownToolPermission } = require('../app/src/main/providers/gemini-launch.js');
+const { settingsPathFor, prepareGeminiLaunch, lastGeminiModel, lastGeminiPermission, lastGeminiDirs, keepLaunchedPermission, ownToolPermission } = require('../app/src/main/providers/gemini-launch.js');
 const { contextDirFromEnv } = require('../app/src/main/providers/gemini-status-tee.cjs');
 const { splitGeminiModel } = require('../app/src/main/providers/gemini-model-catalog.js');
 const { readCodexResumePermission } = require('../app/src/main/providers/codex-resume-settings.js');
 const { hideTrials } = require('../app/src/daemon/codex-input-state.js');
 const { DEFAULT_CODEX_PERMISSION, isCodexPermission, codexPermissionArgs } = require('../app/src/shared/codex-permission.cjs');
-const { DEFAULT_GEMINI_PERMISSION, isGeminiPermission, geminiPermissionArgs } = require('../app/src/shared/gemini-permission.cjs');
+const { DEFAULT_GEMINI_PERMISSION, GEMINI_PERMISSIONS, isGeminiPermission, geminiPermissionArgs } = require('../app/src/shared/gemini-permission.cjs');
 const { lastPermissionMode, resumeModeArgs } = require('../app/src/main/providers/claude-resume-mode.js');
 const { recordedModelAndEffort, homeModelVariant, modelEffortArgs } = require('../app/src/main/providers/claude-resume-model.js');
 const { modelForPlan } = require('../app/src/main/providers/plan-models.js');
@@ -376,6 +376,7 @@ function sessiondChildEnv(sourceEnv = process.env, { agent = null } = {}) {
     if (sourceEnv.HARBOR_CONTEXT_DIR) env.HARBOR_CONTEXT_DIR = sourceEnv.HARBOR_CONTEXT_DIR;
     if (sourceEnv.HARBOR_ASK_DIR) env.HARBOR_ASK_DIR = sourceEnv.HARBOR_ASK_DIR;
     // Which launch a status record belongs to (gemini-status-tee.cjs).
+    if (sourceEnv.HARBOR_GEMINI_LAUNCH_ID) env.HARBOR_GEMINI_LAUNCH_ID = sourceEnv.HARBOR_GEMINI_LAUNCH_ID;
     if (sourceEnv.HARBOR_LAUNCH_MS) env.HARBOR_LAUNCH_MS = sourceEnv.HARBOR_LAUNCH_MS;
     if (sourceEnv.HARBOR_GEMINI_PERMISSION) env.HARBOR_GEMINI_PERMISSION = sourceEnv.HARBOR_GEMINI_PERMISSION;
   }
@@ -500,9 +501,17 @@ async function liveSessiondHolder(sessionId, { tries = 4 } = {}) {
 
 // One program at a time looks for a session's pane and starts it: the desktop, the phone
 // server and a terminal could each see it closed and open it twice (2026-12-25).
-const whileStarting = (sessionId, run) => (sessionId
-  ? withLock(`harbor-session-start:${process.env.HARBOR_SESSIOND_SOCKET || 'default'}:${String(sessionId).toLowerCase()}`, run, { waitMs: 60_000 })
-  : run());
+async function whileStarting(sessionId, run, gemini = false) {
+  if (!sessionId) return run();
+  const key = `harbor-session-start:${process.env.HARBOR_SESSIOND_SOCKET || 'default'}:${String(sessionId).toLowerCase()}`;
+  try {
+    // A pasted --here command holds this lock until its terminal session ends.
+    return await withLock(key, run, { waitMs: gemini ? 0 : 60_000 });
+  } catch (error) {
+    if (!gemini || error.code !== 'LOCK_TIMEOUT') throw error;
+    throw new Error('Another Gemini resume is starting or open in a terminal. Close it there, then try again.');
+  }
+}
 
 function alreadyLiveRefusal(sessionId, holder) {
   const since = holder.created_at ? `, open since ${holder.created_at}` : '';
@@ -898,6 +907,33 @@ function codexArgv({ resumeId = '', model = '', effort = '', permission = DEFAUL
 
 // GEMINI (Google's Antigravity CLI, 2026-11-23). The binary and home come from the ONE shared resolver
 // (providers/gemini-config.js), the same one the plans dropdown, the new-session registry and the model catalog read.
+// The transcript can stay hot after exit or go quiet while open. Only the program can say
+// whether its conversation is free. Match the status column, never a word in the title.
+async function geminiHolder(id) {
+  try { return await liveSessiondHolder(id, { tries: 2 }); }
+  catch { throw new Error('Harbor could not check for an open Gemini window. Check that Harbor is running, then try again.'); }
+}
+
+function checkGeminiOwner(id, bin, account, env) {
+  const [file, ...args] = resolveWindowsLaunch([bin, ...geminiAccountArgs(account), 'conversations', 'list', '--limit', '0'], { env });
+  nativeAgy(file);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const list = spawnSync(file, args, {
+      env: geminiChildEnv(env, { account }), windowsHide: true, encoding: 'utf8', timeout: 15000, maxBuffer: 16 * 1024 * 1024,
+    });
+    if (!list.error && list.status === 0 && typeof list.stdout === 'string') return assertGeminiIdle(id, list.stdout);
+  }
+  throw new Error('Harbor could not check whether Gemini is running elsewhere. Check the Gemini sign-in in Setup, then try again.');
+}
+
+function assertGeminiIdle(id, listing) {
+  if (listing == null) throw new Error('Harbor could not check the Gemini conversation. Try again.');
+  for (const line of String(listing || '').split('\n')) {
+    const row = line.trim().split(/\s+/);
+    if (row[0]?.toLowerCase() === id.toLowerCase() && row[5] === 'active') throw new Error('Gemini is running elsewhere. Close it there, then try again.');
+  }
+}
+
 function geminiBin() {
   const found = resolveGeminiConfigSync({ configuredBin: runtime().config.providers?.gemini?.bin });
   if (!found) throw new Error('Gemini\'s CLI (agy) was not found: install it, or point HARBOR_AGY_BIN or ~/.harbor/gemini.json at it');
@@ -946,10 +982,12 @@ function parseAi(args, { preferences } = {}) {
   let permission = '';
   let search = false;
   const addDirs = [];
+  let clearDirs = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--here') here = true;
     else if (arg === '--search') search = true;
+    else if (arg === '--clear-dirs') clearDirs = true;
     else if (['--provider', '--model', '--effort', '--resume-id', '--session-id', '--home', '--permission', '--add-dir'].includes(arg)) {
       const next = args[i + 1];
       if (!next) throw new Error(`${arg} requires a value`);
@@ -978,6 +1016,7 @@ function parseAi(args, { preferences } = {}) {
   if (provider !== 'claude' && sessionId) throw new Error('--session-id is claude only');
   if ((permission || addDirs.length) && !['codex', 'gemini'].includes(provider)) throw new Error('--permission and --add-dir are codex and gemini only');
   if (search && provider !== 'codex') throw new Error('--search is codex only');
+  if (clearDirs && (provider !== 'gemini' || !resumeId || addDirs.length)) throw new Error('--clear-dirs requires a Gemini resume without --add-dir');
   const relative = addDirs.find((dir) => !path.isAbsolute(dir));
   if (relative) throw new Error(`--add-dir needs a full path, got ${relative}`);
   if (permission && provider === 'codex' && !isCodexPermission(permission)) throw new Error(`unknown --permission ${permission} (auto, ask, read-only, full)`);
@@ -1007,7 +1046,7 @@ function parseAi(args, { preferences } = {}) {
     ? [providerBin('cursor'), '--force', '--trust', '--disable-auto-update', '--resume', resumeId]
     : [providerBin('cursor'), '--force', '--trust', '--disable-auto-update', ...(model ? ['--model', model] : [])];
   if (prompt && !['gemini', 'codex'].includes(provider)) argv.push(prompt);
-  return { argv, here, configHome, provider, resumeId, sessionId, prompt, model, effort, permission, search, addDirs };
+  return { argv, here, configHome, provider, resumeId, sessionId, prompt, model, effort, permission, search, addDirs, clearDirs };
 }
 
 async function ai(args) {
@@ -1015,7 +1054,7 @@ async function ai(args) {
   const preferences = harborPreferences();
   const parsed = parseAi(args, { preferences });
   if (parsed.help) {
-    process.stdout.write('ai [--home PROFILE|CONFIG_HOME] [--provider claude|codex|cursor|gemini] [--model MODEL] [--effort LEVEL] [--resume-id ID] [--session-id UUID] [--permission auto|ask|read-only|full (codex), auto|accept-edits|ask|plan|full (gemini)] [--search] [--add-dir DIR] [--here] [PROMPT]\n');
+    process.stdout.write('ai [--home PROFILE|CONFIG_HOME] [--provider claude|codex|cursor|gemini] [--model MODEL] [--effort LEVEL] [--resume-id ID] [--session-id UUID] [--permission auto|ask|read-only|full (codex), auto|accept-edits|ask|plan|full (gemini)] [--search] [--add-dir DIR | --clear-dirs] [--here] [PROMPT]\n');
     return 0;
   }
   const childEnv = { ...process.env };
@@ -1043,11 +1082,11 @@ async function ai(args) {
   // on the sign-in this Windows user has (gemini-config.js).
   if (parsed.provider === 'gemini') {
     // A resume comes back in the permission mode the session was in (gemini-launch.js keeps it).
-    if (parsed.resumeId && !parsed.permission) {
-      parsed.permission = lastGeminiPermission(parsed.resumeId) || geminiDefaultPermission(preferences);
-      parsed.argv = geminiArgv(parsed);
-    }
-    parsed.permission ||= geminiDefaultPermission(preferences);
+    parsed.permission ||= (parsed.resumeId && lastGeminiPermission(parsed.resumeId)) || geminiDefaultPermission(preferences);
+    // The folders it was given come back too. A mode that has no use for them (plan, full) leaves them written down.
+    parsed.keptDirs = parsed.addDirs.length || parsed.clearDirs || !parsed.resumeId ? parsed.addDirs : lastGeminiDirs(parsed.resumeId);
+    parsed.addDirs = GEMINI_PERMISSIONS.find(mode => mode.id === parsed.permission)?.writesFolder ? parsed.keptDirs : [];
+    parsed.argv = geminiArgv(parsed);
     setGeminiAccount(childEnv, geminiAccount);
     parsed.argv.splice(1, 0, ...geminiAccountArgs(geminiAccount));
   }
@@ -1059,7 +1098,7 @@ async function ai(args) {
   // A Gemini resume reopens the conversation on the model it last answered with, as Codex's does (agy's own default
   // is the quota-expensive one). Named flags win; nothing readable means no --model, said by omission.
   if (parsed.provider === 'gemini' && parsed.resumeId && !parsed.model) {
-    const recovered = lastGeminiModel(geminiStateDir(geminiRoot), parsed.resumeId);
+    const recovered = lastGeminiModel(geminiStateDir(geminiRoot), parsed.resumeId, { modelsFile: path.join(runtime().cacheDir, 'gemini-models.json') });
     if (recovered) {
       const at = parsed.argv.indexOf('--conversation');
       // Another effort was picked for it: the same family, beside the --effort that is there.
@@ -1080,7 +1119,8 @@ async function ai(args) {
   // that is already open is refused for that reason.
   const dryRun = process.env.HARBOR_AI_DRY_RUN === '1';
   if (parsed.resumeId && !dryRun) {
-    const holder = await liveSessiondHolder(parsed.resumeId, { tries: 1 }).catch(() => null);
+    const holder = parsed.provider === 'gemini' ? await geminiHolder(parsed.resumeId)
+      : await liveSessiondHolder(parsed.resumeId, { tries: 1 }).catch(() => null);
     if (holder) throw new Error(alreadyLiveRefusal(parsed.resumeId, holder));
   }
   // Against the home the child will read (the profile's, else an inherited
@@ -1105,7 +1145,8 @@ async function ai(args) {
     const folder = path.basename(path.dirname(bin));
     let version = /^\d+\.\d+\.\d+$/.test(folder) ? parseSemver(folder) : null;
     if (!version && !dryRun) {
-      const result = spawnSync(bin, ['--version'], { env: geminiChildEnv(childEnv), windowsHide: true, encoding: 'utf8', timeout: 120000 });
+      const [file, ...args] = resolveWindowsLaunch([bin, '--version'], { env: childEnv });
+      const result = spawnSync(nativeAgy(file), args, { env: geminiChildEnv(childEnv, { account: geminiAccount }), windowsHide: true, encoding: 'utf8', timeout: 120000 });
       version = result.status === 0 && parseSemver(result.stdout);
       if (!version) throw new Error('Could not verify the Gemini CLI version before launch');
     }
@@ -1120,13 +1161,13 @@ async function ai(args) {
     process.stdout.write(`${commandString(parsed.argv)}\n`);
     return 0;
   }
-  if (parsed.provider === 'gemini') {
+  function prepareGemini() {
+    if (parsed.resumeId && parsed.argv[1] === '--no-server') checkGeminiOwner(parsed.resumeId, parsed.argv[0], geminiAccount, childEnv);
     // After the dry-run exit on purpose: a dry run writes nothing. The tee reads agy's environment, which is the
     // child's, so the context dir travels in it (the same HARBOR_CONTEXT_DIR switch the Claude tee honours).
     const contextDir = contextDirFromEnv(process.env);
     prepareGeminiLaunch({ cwd: process.cwd(), cacheDir: runtime().cacheDir, contextDir, standalone: parsed.argv[1] === '--no-server', permission: parsed.permission, own: geminiOwn });
-    if (parsed.resumeId) keepLaunchedPermission(parsed.resumeId, parsed.permission, { contextDir });
-    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir, HARBOR_LAUNCH_MS: String(Date.now()), HARBOR_GEMINI_PERMISSION: parsed.permission });
+    Object.assign(childEnv, geminiChildEnv({}, { account: geminiAccount }), { HARBOR_CONTEXT_DIR: contextDir, HARBOR_LAUNCH_MS: String(Date.now()), HARBOR_GEMINI_LAUNCH_ID: randomUUID(), HARBOR_GEMINI_PERMISSION: parsed.permission });
   }
   // A session started without an id gets one here, before the binary is resolved
   // to a path the daemon might not know as claude.
@@ -1137,22 +1178,36 @@ async function ai(args) {
   // Against the home the CHILD will read, which is the one just decided above.
   if (parsed.provider === 'claude') preacceptFolderTrust(childEnv.CLAUDE_CONFIG_DIR || null, process.cwd());
   const launchArgv = resolveWindowsLaunch(parsed.argv, { env: childEnv });
-  if (parsed.here) {
+  function rememberLaunch() {
+    if (parsed.provider === 'gemini' && parsed.resumeId) keepLaunchedPermission(parsed.resumeId, parsed.permission, { addDirs: parsed.keptDirs,
+      contextDir: childEnv.HARBOR_CONTEXT_DIR, launchMs: Number(childEnv.HARBOR_LAUNCH_MS), launchId: childEnv.HARBOR_GEMINI_LAUNCH_ID,
+    });
+  }
+  if (parsed.provider === 'gemini') nativeAgy(launchArgv[0]);
+  function runHere() {
     const env = parsed.provider === 'cursor' ? withoutGitBash(childEnv) : childEnv;
-    const result = spawnSync(launchArgv[0], launchArgv.slice(1), { stdio: 'inherit', env, cwd: process.cwd() });
+    const result = spawnSync(launchArgv[0], launchArgv.slice(1), { stdio: 'inherit', env, cwd: process.cwd(), windowsHide: true });
+    if (result.status === 0) rememberLaunch();
     return result.status ?? 1;
   }
+  const gemini = parsed.provider === 'gemini';
+  if (parsed.here && !gemini) return runHere();
   const spawned = await whileStarting(parsed.resumeId, async () => {
-    const holder = await liveSessiondHolder(parsed.resumeId);
+    const holder = gemini ? await geminiHolder(parsed.resumeId) : await liveSessiondHolder(parsed.resumeId);
     if (holder) throw new Error(alreadyLiveRefusal(parsed.resumeId, holder));
-    return spawnSessiond({
+    if (gemini) prepareGemini();
+    if (parsed.here) return runHere();
+    const started = await spawnSessiond({
       argv: launchArgv,
       cwd: process.cwd(),
       env: childEnv,
       agent: parsed.provider,
       agentSession: parsed.sessionId || parsed.resumeId || null,
     });
-  });
+    rememberLaunch();
+    return started;
+  }, gemini);
+  if (parsed.here) return spawned;
   process.stdout.write(`started ${parsed.provider} in sessiond session ${spawned.id}\n`);
   return 0;
 }
@@ -1345,7 +1400,7 @@ async function claudeSessions(args) {
 }
 
 module.exports = {
-  ROOT, ai, parseAi, claudeSessions, claudeBin, providerBin, claudeConfigFile, cleanDaemonEnv, commandString,
+  ROOT, ai, parseAi, assertGeminiIdle, claudeSessions, claudeBin, providerBin, claudeConfigFile, cleanDaemonEnv, commandString,
   preacceptFolderTrust, runtime, resolveUnitPolicy,
   trustKeysFor, harborPreferences, resumeArgv, withPreferredPromptSuggestions,
   resolveSessionBackend, sessiondChildEnv, withoutGitBash, spawnSessiond,

@@ -1,4 +1,6 @@
-# Design: items 1 to 4 (2026-12-31)
+# Design (2026-12-31)
+
+Items 1 to 4 first; the rest, built afterwards, is at the end.
 
 Approved 2026-12-31. Branch `gemini-upgrade`. Items and evidence: `README.md` beside this file.
 
@@ -127,3 +129,36 @@ Not taken, with the reason:
 - The status line on macOS and Linux: not built, and the release notes say Windows.
 - A rules source that is cut short while an editor saves it: only text this script wrote itself is replaced, and the next
   session start writes the whole text again.
+
+## The rest (branch `gemini-finish`, 0.8.0)
+
+**Keys into agy's own pages.** Harbor reads the page off the screen (`gemini-question.js`, `gemini-screen.js`), shows it as a card, and
+answers with agy's own keys. `typeInto(..., { ready })` in `session-send.js` is the one place they go through: under the pane's lock, it
+asks three things right before the key and again before a second try. Does the pane still hold this conversation? Is the whole change that
+was shown still the one in the record? Is the frame on the screen the one the key was for? Any No presses nothing and says so.
+
+**A switch of conversation.** The status line names the conversation a pane holds; `gemini-launch-<id>.json` binds it to the launch. The
+desktop moves the draft to the new conversation when that has none. The phone keeps its message box and builds everything else anew. A message
+sent behind `/clear` goes to the first conversation after it. A go-ahead for a plan and another session's message never follow.
+
+**Permissions and folders.** One record per conversation. A conversation met in another pane keeps its own; one born there takes the pane's.
+
+**Another model or effort.** `/model` and `/effort` save what they set as the account's default, so Harbor puts the old default back,
+only over what this switch saved, one switch at a time per account.
+
+**Updates.** Google's manifest, a folder per version, the hash, the signature, `--version`, then the switch in `gemini.json`, which keeps the
+one before for "go back". On a click, never by itself.
+
+| What can go wrong | What happens |
+|---|---|
+| Somebody answers in the terminal at the same moment | Nothing more is pressed, and the card says so |
+| The phone and the desktop approve the same plan | The second is refused: the record shows that the plan was answered |
+| The window goes to another conversation while a card is open | The answer is refused |
+| A message waits while Stop is pressed | It is sent, as with Claude, when the box holds exactly it; otherwise the session says that it stands there |
+| The account's settings cannot be read | No switch is typed |
+| A new version fails its check or does not start | The old one stays |
+| The phone's box holds words when the conversation changes | They go along, or wait where they were written when the other has a draft |
+
+Reviews: Astra audited the parity, built three parts and the worker's move, and read the whole branch twice in two halves (38 points), its fixes
+(22 left), and then the newest state again and again: 18 points, 12, 9, 6, 6, 5, 4, 4, 1, 1, and 1. Each is closed in code with a test, or stands in
+`README.md` under "Decided, not built" with its reason.

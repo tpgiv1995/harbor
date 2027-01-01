@@ -85,7 +85,7 @@ function profileStyle(profile) {
 // `modeArgs` are the flags for the mode the session was left in, read from its
 // transcript by main (`session:resume-mode`), when "resume in the mode they were
 // left in" is on; without them the launch mode applies, as it does to a resume.
-// A Gemini session always comes with its own, unless it had full access.
+// For Gemini the same read returns the launcher, folder, and account instead.
 // Quote only when it would otherwise break: a path with a space is ordinary.
 const shellWord = (value) => (/^[A-Za-z0-9_./:=+-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
 
@@ -94,8 +94,16 @@ const shellWord = (value) => (/^[A-Za-z0-9_./:=+-]+$/.test(value) ? value : `'${
 // key deletes the sign-in, and a pasted line carries none.
 const RESUMABLE = new Set(['claude', 'codex', 'gemini']);
 
+const geminiId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+// The only trash operation is a move out of Claude's projects directory.
+function canDeleteTranscript(session) {
+  return (session?.provider || 'claude') === 'claude';
+}
+
 function canCopyResume(session) {
   const id = String(session?.id || '');
+  if (session?.provider === 'gemini' && (!session.cwd || !geminiId.test(id))) return false;
   return Boolean(id) && !session.isWindowsEra && !/^(pane|live):/.test(id) && RESUMABLE.has(session.provider || 'claude');
 }
 
@@ -103,12 +111,21 @@ function canCopyResume(session) {
 function resumeCommandForProfile(profile, profiles = [], sessionId = '', preferences = undefined, modeArgs = null, provider = 'claude') {
   const home = (name) => (profile?.configHome ? `${name}=${shellWord(profile.configHome)} ` : '');
   if (provider === 'codex') return `${home('CODEX_HOME')}codex resume ${sessionId}`;
-  // The first variable is Harbor's own rule that no CLI updates itself under a
-  // session. A Google account of its own needs its folder and the variable that
-  // makes agy read the sign-in in it (main/providers/gemini-config.js).
+  // Only bin/ai knows the configured binary, lane guard, latest mode, and settings at paste time.
   if (provider === 'gemini') {
-    const own = profile?.geminiDir;
-    return `AGY_CLI_DISABLE_AUTO_UPDATE=true ${own ? 'SSH_CONNECTION=1 ' : ''}agy ${own ? `--gemini_dir=${shellWord(own)} ` : ''}${(modeArgs?.length ? modeArgs : ['--dangerously-skip-permissions']).map(shellWord).join(' ')} --conversation ${sessionId}`;
+    if (!modeArgs?.cwd || !modeArgs.invocation?.command || !geminiId.test(sessionId)) return null;
+    const { cwd, invocation, platform, configHome } = modeArgs;
+    const windows = platform === 'win32';
+    const quote = windows ? value => "'" + value.replaceAll("'", "''") + "'" : shellWord;
+    const args = [quote(invocation.command), ...invocation.args.map(quote), '--here', '--provider', 'gemini', '--resume-id', sessionId];
+    if (configHome) args.push('--home', quote(configHome));
+    const run = args.join(' ');
+    const electron = invocation.env.ELECTRON_RUN_AS_NODE === '1';
+    if (!windows) return "(cd " + quote(cwd) + " && " + (electron ? 'ELECTRON_RUN_AS_NODE=1 ' : '') + run + ")";
+    const invoke = electron
+      ? "$prior = $env:ELECTRON_RUN_AS_NODE; try { $env:ELECTRON_RUN_AS_NODE = '1'; & " + run + " } finally { $env:ELECTRON_RUN_AS_NODE = $prior }"
+      : "& " + run;
+    return "& { Push-Location -LiteralPath " + quote(cwd) + " -ErrorAction Stop; try { " + invoke + " } finally { Pop-Location } }";
   }
   if (provider !== 'claude') return null;
   const flags = modeArgs?.length ? modeArgs : claudePermissionArgs(preferences);
@@ -190,7 +207,7 @@ module.exports = {
   normalizeHome,
   profileStyle,
   resumeCommandForProfile,
-  canCopyResume,
+  canCopyResume, canDeleteTranscript,
   launchDefaults,
   railLaunchPlan,
   railPrimaryPlan,

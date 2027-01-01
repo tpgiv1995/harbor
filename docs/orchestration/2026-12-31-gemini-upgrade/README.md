@@ -1,8 +1,8 @@
-# Gemini in Harbor: what would bring it level with Codex (research, 2026-12-31)
+# Gemini in Harbor, level with Codex (2026-12-31)
 
-Status: items 1 to 4 are built and released as 0.6.0 (2026-12-31; design, reviews, and what was not taken: `DESIGN.md`).
-Item 6 is built too. Items 5 and 7 to 9 are open. Measured on agy 1.6.4, Windows 11; Google's pages read on 2026-12-31.
-Our own measurements and saved pages are in the ignored `private/`.
+Status: everything here is built. Nothing is open. Design and reviews: `DESIGN.md`. Measured on agy 1.6.4 and 1.6.7, Windows 11;
+Google's pages, its tracker, and the public projects read on 2026-12-31. The list of sources, each claim with its page and line, and our own
+measurements stay out of the repository.
 
 ## The decision
 
@@ -19,7 +19,7 @@ of 2026-11-22 that wrapping was unsupported. Neither page says anything about on
 
 ## Side by side
 
-| What Codex windows got (October to December) | Gemini today |
+| What Codex windows got (October to December) | Gemini before this work |
 |---|---|
 | Edits with their lines and a preview | **Broken:** every edit reads "+0 -0". 915 of 915 in the saved conversations |
 | The home carries rules, skills and servers | **Nothing:** no rules, 6 built-in skills, no servers |
@@ -31,68 +31,92 @@ of 2026-11-22 that wrapping was unsupported. Neither page says anything about on
 | Its child agents under it, in the Team chart | Linked, but read with Claude's reader: no state, no result, no reason |
 | Update notice for the program | None (pinned by hand) |
 
-## What to build, in this order
+## Built
 
-**1. Read Gemini's tools by the names it uses now.** `edit_file` sends `Path`, `Target`, `Replacement`, or a list under
-`Edits`; `geminiToolUse` in `transcript.js` reads the retired names. Same change: rows for `ask_question` (its words and the
-answer), `enter_plan_mode` and `exit_plan_mode` (the plan), `call_mcp_tool` (server and tool), `generate_image` (the
-picture), a compaction mark for `CHECKPOINT`, and a background command that is still `RUNNING` not drawn as finished.
-Check: the 915 saved edits show their lines.
+All nine items, in 0.6.0, 0.7.0, and 0.8.0. A second reading of Harbor against its other providers (77 points) went in with them.
 
-**2. Give every Gemini account the setup the Codex homes have.** Measured: with it a session named the test rule, listed 101
-skills and used the server portal; without it, none of the three. It costs about 15,500 more tokens at the start for skills
-and portal, and about 27,000 with the rules too.
-- Rules: Google cuts a rules file at 24,000 bytes and gives all rules 20,000 tokens together. The standing rules (44 KB) fit
-  as `.gemini\AGENTS.md` plus `.gemini\config\rules\rules-2.md` (`trigger: always_on`). Both halves were read.
-- Skills: junctions in `.gemini\config\skills\`. They worked for the account folder on 1.6.4. An open report says a project's
-  own skills folder ignores junctions on 1.6.6 (issue 2990), so recheck at each update.
-- Servers: the portal in `.gemini\config\mcp_config.json`.
-- Written by the same sync that writes the Codex homes, for both accounts, never by hand. This is this machine's setup, not
-  part of public Harbor.
-- Projects: Gemini reads `AGENTS.md` or `GEMINI.md`, never `CLAUDE.md`. A project with only a `CLAUDE.md` gives it nothing,
-  and a file over 24,000 bytes arrives cut. Carrier Bridge's is 32 KB.
+| Item | Where |
+|---|---|
+| 1. Tools by the names Gemini uses now | `providers/transcript.js`, `providers/gemini-turns.js` |
+| 2. Rules, skills, and servers for every account | this machine's own sync, not part of Harbor |
+| 3. Questions on a card, without the hook too | `bin/harbor-ask-hook`, `main/gemini-question.js` |
+| 4. Usage, agents, commands, and the title off the status line | `providers/gemini-status-tee.cjs`, `providers/gemini-waits.js` |
+| 5. The command menu, servers, side questions | `providers/gemini-commands.js`, `providers/gemini-mcp.js`, `main/gemini-side.js` |
+| 6. Permission modes, and another model, effort, or mode in a running window | `shared/gemini-permission.cjs`, `main/gemini-screen.js`, `providers/gemini-switch.js` |
+| 7. Files | `providers/gemini-files.js` |
+| 8. Team chart | `providers/gemini-store.js`, `delegations-worker.js`, `team-worker.js` |
+| 9. Versions | `providers/gemini-release.js`, `cli-updates.js` |
+| What waits, Stop, take back, send now | `providers/gemini-queue.js` |
+| Plans to approve | `renderer/stage/PlanCard.jsx`, `providers/gemini-plan-open.js` |
 
-**3. Answer Gemini's questions and approvals on Harbor's card, desktop and phone.** Measured: a `PreToolUse` hook on
-`ask_question` waited 6 seconds, handed back the answer as `{"decision":"deny","reason":"The person already answered..."}`,
-and Gemini went on with it. The machinery exists (`bin/harbor-ask-hook` and its inbox); it needs an entry for agy's payload.
-- Commands: `PreToolUse` with `auto_approve` or `deny`. No event fires when agy's own permission prompt is already open
-  (issue 2001), so the hook must ask before that prompt, not after.
-- A hook that crashes or times out lets the call through. That is right for questions; a refusal must be an explicit `deny`.
-- The hooks file belongs to the user: add one entry under Harbor's own name, keep theirs, and only on a yes in the wizard.
+## Rules for work on Gemini
 
-**4. Use what the status feed already sends.** It carries both allowances with their reset times, the child agents with
-their state, running tasks, queued messages, the session's title, the plan and the mode. Harbor's `gemini-status-tee.cjs`
-drops them. Kept, they give live usage per window without starting a process, a title for the rail and a true "still
-working". The `Stop` hook adds why a turn ended (`terminationReason`, `error`) and whether anything still runs (`fullyIdle`).
+Each one cost a fault, or stands on a page of Google's or a public project's code. Measured on agy 1.6.7 unless it says otherwise.
 
-**5. Gemini's own command menu.** Its commands, its skills as `/name`, its servers. Leave out what signs out or changes the
-account's settings (`/logout`, `/model`, `/effort`, `/permissions`, `/config`).
+**A key goes to the page it was for.** A digit that answers a question approves a command on the next page. So every key is checked
+on the last frame before it goes out, and again before a second try: the same request, the same conversation, and, for a change Harbor
+shows whole, the same change in the record. One key at a time, and never an Escape on the conversation itself: there it stops the turn.
 
-**6. Modes at start and on resume.** Default, accept edits, auto, plan and full access (`--mode`), and extra folders
-(`--add-dir`). A resume keeps the mode the session had, which the status feed names. Full access stays the default.
+**The account is a switch before the subcommand.** `agy --gemini_dir=<folder>\.gemini mcp list`. Every subcommand ignores the
+environment variables, so without the switch a test changes the settings of the first account. `agy mcp disable <name>` writes an entry for
+a name that does not exist and reports success, as `enable` does.
 
-**7. Files.** What `write_file`, `edit_file` and `generate_image` wrote, with the size limits the Codex reader has.
+**Compare to the letter, and keep what came first.** Six of the last nine review points were comparisons that dropped the spaces, took any
+beginning for the whole, or looked again at a box somebody had changed meanwhile. Remember the frame you acted on, and act only on that one.
 
-**8. Team chart.** A child is already linked to its parent (34 of the 39 saved conversations are children), but
-`team-fold.js` reads its log with Claude's reader, so the chart cannot say what it does or how it ended. Give Gemini its own
-reader there. A child's end or error also arrives as a system message in the parent's log ("Subagent ... has gone idle", "... encountered an error"). The pattern list to compare
-with: github.com/robbin/paseo-antigravity, `server/subagent-transcript.ts` (Apache-2.0).
+**Ask the one who knows.** Three rounds tried to tell from Harbor's session list which conversation `/clear` had made: the first other one,
+the first one seen there, the first one younger than the command. Each had a slow list that beat it. agy names it itself, three times a second.
 
-**9. Versions.** Show when a newer agy exists and install only on a click, as for the other three. Harbor's pin is 1.6.4, the
-newest is 1.6.7. The headless worker is on 1.5.14, inside the range where agy rewrote a running command's whole log every
-second (one report: 287 GB written for a 25 MB log); Google fixed it in 1.5.31 (issue 1641). Move the worker with its own
-tests: hooks let a call through on failure.
+**A rule holds on every way in.** A check put on the send into an open window was missing on the send that opens the window first, and the
+spaces kept in an answer were dropped in the message box. Look for the second way before calling a point closed.
 
-## Not worth building
+**A window is not a conversation.** `/clear`, `/fork`, and `/resume` give a pane another one, a second later. Everything that is kept by
+conversation (permissions, folders, drafts, an answer, a plan's go-ahead) asks which one the pane holds at that moment.
+One born in a pane takes that pane's permissions; one that was there before keeps its own.
 
-- `agy acp` or `agy --hub` as the window: reasons above.
-- Google's Remote Control: Harbor's phone app does this without Google's relay.
-- Automatic switching between the two plans: show which has room, the person picks.
+**What Gemini writes is not always what was typed.** In Plan mode it puts "/plan " in front. A paste is recorded with a NUL where it
+began. Long pastes stand in the box as "[Pasted text #1 1336 chars]", up to 1% longer than they are.
+
+**What waits is in agy's own queue.** The count (`pending_input_count`) can be a moment behind the rows. Up puts all of it in the box at
+once, another session's messages too. Escape ends the turn and leaves what waited in the box, unsent.
+
+**A child agent ends by its own record.** "ALIVE" in its file says only that nobody stopped it; "KILLED" can come after it ended well.
+A refused command ends its turn as "user denied permission". Its request is dropped after 60 seconds.
+
+**The record is appended to, rewinds included.** A rewind writes the same step numbers again, and what stood under them no longer
+counts: not for Find, not for Files, not for the picture beside them. Read on from the byte where the last reading ended, one
+reader at a time. The result of a call is `step_index + 1 + its place in the call list`.
+
+**A new version is installed beside the old one, never by `agy update`.** SHA-512 from Google's manifest, then the signature, then
+`--version`, then the switch. Running sessions stay on the one they started with, and "go back" needs the old folder.
+
+**Unit tests are not enough here.** Four faults of this round stood on the phone's screen while every test passed: a plan that did
+not appear, a message said to be lost, words in the wrong order, a command squeezed to a line and a half. Run
+`drive-gemini-live-win.js` for the area you changed, `phone` included, and look at its pictures.
+
+## Decided, not built
+
+| What | Why |
+|---|---|
+| `agy acp` or `agy --hub` as the window | one public project exists only to repair it; no terminal view, no restart safety |
+| Google's Remote Control | Harbor's phone app does this without Google's relay |
+| Moving a conversation to the other account | agy has no export and keeps it in files of the account that owns it |
+| Switching accounts by itself | the person picks; the plan table shows which has room |
+| Letter shortcuts for Gemini plans in the session list | that list is for Claude's plans by design; Other holds the rest |
+| Claude's handoff chain | Gemini has `/compact` with a follow-up, in its menu |
+| A live strip for `/run-workflow` and swarms | their files are undocumented, and their agents stand in the Team chart already |
+| Opening and typing into Gemini panes through the control server | that server acts for Claude sessions only |
+| A cache chip and a suggested next prompt | agy reports neither |
+| Telling the spaces at the end of a row apart | agy pads a wrapped row itself, by one on the notice and by two on the agent's page |
+| Telling whether a space stood where agy ended a row | it is not drawn, and agy breaks long words, behind hyphens, and between wide letters too; a rule for it refused a Japanese sentence |
+| Recognizing a paste of the same size | the box shows a size and nothing else, so what stands there after Stop is taken for the queue's when the size fits |
 
 ## Checks
 
-One live drive per item with the real program on each account (`app/scripts/drive-gemini-live-win.js`), and the saved
-conversations replayed before and after for item 1. After every agy update rerun the question hook and count the skills.
+`app/scripts/drive-gemini-live-win.js` runs the real program in the real app, hidden, on a second account
+(`HARBOR_GEMINI_LIVE_ACCOUNT=<folder>`), one area at a time with `HARBOR_GEMINI_LIVE_ONLY`: `first`, `question`, `nohook`, `modes`,
+`mode:<name>`, `switch`, `window`, `plan`, `agent`, `reopen`, `phone`, or all of the basics without it. After every agy update run them all
+with `HARBOR_AGY_BIN` on the new program before it is switched in.
 
 ## Projects opened
 

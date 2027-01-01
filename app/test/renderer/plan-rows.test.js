@@ -75,3 +75,34 @@ test('the table over the foot draws them, and the island shares the read', () =>
   assert.match(read('sidebar/Sidebar.jsx'), /others\.map\(\(other\) => <OtherPlanRow/);
   assert.match(read('TitleBar.jsx'), /setData\(await readPlans\(\{ manual: true \}\)\)/);
 });
+
+test('New session here passes the selected Gemini profile and refuses an unconfigured meter', () => {
+  const { component, nodes, text } = require('../support/jsx-component.js');
+  const card = component(path.join(SRC, 'needs/IslandCards.jsx'), 'PlanActions');
+  const profiles = [{ id: 'first' }, { id: 'second' }];
+  const calls = [];
+  const render = account => card.render({ plan: { ...gemini, account }, profiles, close() {}, onNewSession: opts => calls.push(opts) });
+  nodes(render('second')).find(node => text(node) === 'New session here' && node.type === 'button').props.onClick();
+  assert.deepEqual(calls, [{ provider: 'gemini', account: 'second', immediate: true, exactPlan: true }]);
+  assert.doesNotMatch(text(render(null)), /New session here/);
+});
+
+test('a Gemini project notice appears once, including after Windows case and slash changes', async t => {
+  const { component, text } = require('../support/jsx-component.js');
+  const keys = new Map();
+  const old = { window: global.window, localStorage: global.localStorage };
+  t.after(() => Object.assign(global, old));
+  global.localStorage = { getItem: key => keys.get(key), setItem: (key, value) => keys.set(key, value) };
+  let reads = 0;
+  global.window = { harbor: { session: { folderFacts: async project => { reads++; return { project, message: 'Trim project rules' }; } } } };
+  const show = async dir => {
+    const view = component(path.join(SRC, 'needs/IslandCards.jsx'), 'GeminiProjectNotice');
+    const tree = await view.settle({ dir });
+    view.unmount();
+    return text(tree);
+  };
+  assert.equal(await show('C:/work/Demo'), 'Trim project rules');
+  assert.equal(await show('c:/work/demo/'), '');
+  assert.equal(await show('C:/work/Another'), 'Trim project rules');
+  assert.equal(reads, 2);
+});

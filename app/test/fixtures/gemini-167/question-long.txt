@@ -1,0 +1,15 @@
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Question 1/1: We are building a small booking site that needs reliable reservation handling, simple user accounts, and  
+basic reporting. Our team wants low operational overhead, straightforward backups, and predictable costs as traffic     
+grows. Which database should we choose as our primary data store for this project, considering our need for ACID        
+transactions, easy local development, and smooth scaling?
+> 1. (Recommended) PostgreSQL: Provides strong ACID transactions to prevent double bookings, rich querying for
+availability and reporting, mature ecosystem, and easy managed hosting with predictable scaling as the site grows.    
+  2. SQLite with Litestream: Zero-configuration embedded database ideal for small traffic, simple local development, and
+minimal hosting costs, though concurrent writes and horizontal scaling require careful architectural planning.
+  3. MySQL: Widely supported relational database offering reliable transactions, fast read performance, straightforward
+managed cloud options, and broad developer familiarity, making it a solid choice for standard booking workflows.
+  4. Write-in...
+  ↑/↓ navigate · enter select · esc skip
+probe

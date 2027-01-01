@@ -19,6 +19,9 @@
 //      is what Gemini goes on with; a question whose Gemini is gone leaves the window;
 //   6. (HARBOR_GEMINI_LIVE_ONLY=modes) a session started in Ask puts every request on a card, takes yes, no, and "do this
 //      instead" from it, a child agent's request too, says "needs you" with its window closed, and comes back in Ask;
+//   7. (HARBOR_GEMINI_LIVE_ONLY=switch) the open window takes another model and effort, by its chip, in the middle of a
+//      turn, and typed, and the account's own default stays;
+//   8. (HARBOR_GEMINI_LIVE_ONLY=window, plan, nohook) everything else a window does: lib/drive-gemini-window.cjs;
 //   4. the window upgrades from its provisional pane id to the conversation id, and the rail lists the session with
 //      the Gemini mark.
 // Screenshots go to C:\dev\.orch\harbor\gemini-live\ (outside the deleted root).
@@ -37,6 +40,7 @@ const { captureEnv, hiddenMain, closeApp, stopChild, assertHidden, ownedRoot, VE
 const { prepareRoot, buildCorpus, buildConfig, seedUsage } = require('./lib/demo-corpus.cjs');
 const { resolveGeminiConfigSync } = require('../src/main/providers/gemini-config.js');
 const { SessionClient } = require('../src/daemon/client.js');
+const steps = require('./lib/drive-gemini-window.cjs');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const SHOTS = process.env.HARBOR_GEMINI_LIVE_SHOTS || 'C:\\dev\\.orch\\harbor\\gemini-live';
@@ -57,7 +61,7 @@ async function until(fn, what, timeoutMs, stepMs = 500) {
 
 const ACCOUNT = process.env.HARBOR_GEMINI_LIVE_ACCOUNT || null;
 const ONLY = process.env.HARBOR_GEMINI_LIVE_ONLY || null; // 'question' or 'agent': that step alone, about a minute; 'first': the first message of a window is the question; 'modes': the permission modes and requests; 'reopen': closed and opened again in another mode
-const MODE = /^mode:(.+)$/.exec(ONLY || '')?.[1] || (['modes', 'reopen'].includes(ONLY) ? 'Ask' : null); // 'mode:Auto': what that mode asks about
+const MODE = /^mode:(.+)$/.exec(ONLY || '')?.[1] || (['modes', 'reopen', 'window', 'phone'].includes(ONLY) ? 'Ask' : ONLY === 'plan' ? 'Plan' : null); // 'mode:Auto': what that mode asks about
 const FIRST_DONE = new Error('done');
 const ALIGN = fs.readFileSync(path.join(__dirname, 'lib', 'align.js'), 'utf8').trim();
 const STATE = ['.gemini', 'antigravity-cli'];
@@ -126,10 +130,10 @@ async function driveModes({ page, client, editor, pane, shot, workspace, env }) 
     return /\? for shortcuts/.test(text) && !/● Agent\(/.test(text);
   }, 'the turn to end', 90000, 1500);
   await sleep(3000);
-  await child("node -e fs.writeFileSync('kid.txt','53')");
-  await asks(/kid\.txt/, "the child agent's next request");
+  await child('mkdir kid');
+  await asks(/mkdir kid/, "the child agent's next request");
   await press('Yes, allow it');
-  const ran = await until(() => fs.existsSync(path.join(workspace, 'kid.txt')), 'its file', 60000).catch((error) => error.message);
+  const ran = await until(() => fs.existsSync(path.join(workspace, 'kid')), 'its folder', 60000).catch((error) => error.message);
   check('and an approval lets it run', ran === true, String(ran));
   await shot('15b-ask-child-ran');
   await driveReopen({ page, client, editor, shot, env });
@@ -169,8 +173,10 @@ async function driveReopen({ page, client, editor, shot, env }) {
   await page.locator('.win2 .model-chip[data-provider="gemini"]').first().click();
   const form = page.locator('.new-session-popover');
   await form.waitFor({ timeout: 15000 });
+  const lit = () => form.locator('[role="radio"][aria-checked="true"]').allTextContents();
+  const keeps = await until(async () => (await lit()).some((word) => word.trim() === 'Ask'), 'the mode it had', 10000).catch((error) => error.message);
   const offered = flat(await form.innerText());
-  check('a closed session offers its modes and says it keeps the last one', /Keeps the mode it last ran in/.test(offered) && /Apply reopens it/.test(offered), offered.slice(-260));
+  check('a closed session offers its modes and says it keeps the last one', /Apply reopens it/.test(offered) && keeps === true, `${keeps} ${await lit()} ${offered.slice(-200)}`);
   await form.locator('[aria-label="Permissions"] [role="radio"]').filter({ hasText: /^Full access$/ }).click();
   await shot('17-reopen-form');
   await form.locator('.new-session-start').first().click();
@@ -180,8 +186,8 @@ async function driveReopen({ page, client, editor, shot, env }) {
 }
 
 // What one mode asks about: a command and a new file in the session's own folder, then a new file outside it.
-const ASKED = { Auto: '', 'Accept edits': 'command', Plan: 'command,file', 'Full access': '' };
-const ID = { Auto: 'auto', 'Accept edits': 'accept-edits', Plan: 'plan', 'Full access': 'full' };
+const ASKED = { Ask: 'command,file', Auto: '', 'Accept edits': 'command', Plan: 'command,file', 'Full access': '' };
+const ID = { Ask: 'ask', Auto: 'auto', 'Accept edits': 'accept-edits', Plan: 'plan', 'Full access': 'full' };
 async function driveMode({ page, client, editor, pane, shot, workspace, env }) {
   const card = page.locator('.permission-prompt').first();
   const asked = [];
@@ -205,6 +211,48 @@ async function driveMode({ page, client, editor, pane, shot, workspace, env }) {
   await shot(`21-${ID[MODE]}`);
 }
 
+// Another model and effort in the open window: by its chip, in the middle of a turn, and typed. The account's own default,
+// which agy overwrites with every pick, is what it was afterwards.
+async function driveSwitch({ page, client, editor, pane, shot, accountHome }) {
+  const settings = path.join(accountHome, ...STATE, 'settings.json');
+  const saved = () => JSON.parse(fs.readFileSync(settings, 'utf8')).model;
+  const foot = async () => ((await client.request('screen', { id: pane.id, scrollback: 0 })).visible || '').split('\n');
+  const running = (name, effort) => until(() => page.evaluate(() => document.querySelector('.win2 .model-chip[data-provider="gemini"]')?.innerText.replace(/\s+/g, ' ')).then((text) => (new RegExp(name, 'i').test(text) && new RegExp(`\\b${effort}\\b`, 'i').test(text) ? text : null)), `the chip to say ${name} ${effort}`, 20000, 200).catch(async (error) => `${error.message} ${await page.evaluate(() => document.querySelector('.win2 .model-chip[data-provider="gemini"]')?.innerText)}`);
+  const pick = async (name, effort) => {
+    await page.locator('.win2 .model-chip[data-provider="gemini"]').first().click();
+    await page.waitForSelector('.new-session-popover');
+    const words = await page.locator('.new-session-popover').innerText();
+    if (name) { await page.locator('.new-session-popover .model-select').first().click(); await page.locator('.model-select-row', { hasText: name }).first().click(); }
+    await page.locator('.new-session-popover .cap-seg button', { hasText: new RegExp(`^${effort}$`) }).first().click();
+    await shot(`10-switch-${effort}`);
+    await page.locator('.new-session-start').first().click();
+    await page.waitForSelector('.new-session-popover', { state: 'detached', timeout: 20000 });
+    return words;
+  };
+  const words = await pick('Neon', 'medium');
+  check('the window\'s settings say they change this session', /Changes apply to this session/.test(words) && !/current/.test(words.split('Permission mode')[0]), words.replace(/\s+/g, ' ').slice(0, 260));
+  const chip = await running('Neon', 'med(?:ium)?');
+  check('the chip names the new model and effort', /neon/i.test(chip) && !/timed out/.test(chip), chip);
+  check('agy itself runs it', (await foot()).some((line) => /Neon.*medium/i.test(line)), (await foot()).filter((line) => line.trim()).at(-1));
+  check("the account's own default is what it was", saved() === 'Gemini Helium (High)', saved());
+  await editor.click();
+  await editor.pressSequentially('Run the shell command "ping -n 9 127.0.0.1" and then reply with the word finished.', { delay: 3 });
+  await editor.press('Enter');
+  await until(async () => (await foot()).some((line) => /ping -n 9/.test(line) && !/^>/.test(line)), 'the command to run', 60000, 200);
+  await pick(null, 'low');
+  const mid = await running('Neon', 'low');
+  check('in the middle of a turn the effort changes too', /low/i.test(mid) && !/timed out/.test(mid), mid);
+  check('and the turn goes on to its end', await until(() => page.evaluate(() => /finished/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'finished', 90000).catch((error) => !error));
+  await editor.click();
+  await editor.pressSequentially('/model gemini-4-hydrogen-low', { delay: 3 });
+  await editor.press('Escape');
+  await editor.press('Enter');
+  const typed = await running('Hydrogen', 'low');
+  check('a typed /model with an exact id works as well', /hydrogen/i.test(typed) && !/timed out/.test(typed), typed);
+  check("and the account's own default is still what it was", saved() === 'Gemini Helium (High)', saved());
+  await shot('11-switched');
+}
+
 async function main() {
   // Resolve the real CLI BEFORE the profile moves: the resolver reads ~/.harbor/gemini.json under the real profile.
   const real = resolveGeminiConfigSync();
@@ -225,15 +273,20 @@ async function main() {
     fs.mkdirSync(agyCache, { recursive: true });
     fs.writeFileSync(path.join(agyCache, 'onboarding.json'), JSON.stringify({ consumerOnboardingComplete: true, enterpriseOnboardingComplete: true, onboardingComplete: true }));
   }
+  const serversFile = ONLY === 'window' ? steps.seedServers(accountHome) : null;
+  if (ONLY !== 'nohook') {
   const hook = spawnSync(process.execPath, [path.join(__dirname, 'install-ask-hook.js'), '--gemini', accountHome],
     { encoding: 'utf8', windowsHide: true, env: { ...process.env, HARBOR_HOOK_DIR: path.join(home, '.harbor') } });
   check("the question hook installs in the account's folder", hook.status === 0, (hook.stdout || hook.stderr).trim().replace(home, '<root>'));
+  }
   let accountEmail = null;
   for (const name of ACCOUNT ? signInFiles(ACCOUNT) : []) {
     fs.copyFileSync(path.join(ACCOUNT, ...STATE, name), path.join(accountHome, ...STATE, name));
     try { accountEmail ||= JSON.parse(fs.readFileSync(path.join(ACCOUNT, ...STATE, name), 'utf8')).id_token_email; } catch { /* a marker file is empty */ }
   }
   if (ACCOUNT && !accountEmail) throw new Error(`no Google sign-in in ${path.join(ACCOUNT, ...STATE)}`);
+
+  if (ONLY === 'switch') fs.writeFileSync(path.join(accountHome, ...STATE, 'settings.json'), JSON.stringify({ model: 'Gemini Helium (High)' }));
 
   const userData = path.join(root, 'userData');
   const cacheDir = path.join(root, 'cache');
@@ -358,6 +411,19 @@ async function main() {
       await editor.press('Enter');
       await until(() => page.evaluate(() => /ready/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'its answer', 60000);
       await driveReopen({ page, client, editor, shot, env });
+      throw FIRST_DONE;
+    }
+    if (ONLY === 'switch') {
+      await editor.click();
+      await editor.pressSequentially('Reply with the word ready and nothing else.', { delay: 3 });
+      await editor.press('Enter');
+      await until(() => page.evaluate(() => /ready/i.test([...document.querySelectorAll('.win2 .conv-assistant')].map((n) => n.textContent).join(' '))), 'its answer', 60000);
+      await driveSwitch({ page, client, editor, pane, shot, accountHome });
+      throw FIRST_DONE;
+    }
+    const step = { phone: require('./lib/drive-gemini-phone.cjs').drivePhone, window: steps.driveWindow, plan: steps.drivePlan, nohook: steps.driveNoHook }[ONLY];
+    if (step) {
+      await step({ page, client, editor, pane, shot, workspace, until, check, serversFile, env, userData, accountHome, shots: SHOTS });
       throw FIRST_DONE;
     }
     if (MODE && ONLY !== 'modes') {
@@ -486,6 +552,8 @@ async function main() {
     const goneAt = Date.now();
     const gone = await until(async () => (asks().length === 0 && await card().count() === 0), 'the orphaned question to go', 45000).catch((error) => error.message);
     check('a question whose Gemini was closed leaves the window', gone === true, gone === true ? `after ${Date.now() - goneAt} ms` : gone);
+    const over = await until(() => page.evaluate(() => !/waiting on \d/.test(document.querySelector('.win2')?.innerText || '')), 'the closed window to wait for nobody', 20000, 250).catch((error) => error.message);
+    check('a closed window waits for no agent', over === true, over === true ? `after ${Date.now() - goneAt} ms` : over);
     await shot('07-gemini-closed');
   } catch (error) {
     if (error !== FIRST_DONE) check('drive finished', false, error.stack || error.message);

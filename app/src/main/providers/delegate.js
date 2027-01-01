@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { deriveDefaults } = require('../config/defaults.js');
 const { currentLaneAt } = require('../../shared/lane/resume-guard.cjs');
-const { registryStamp } = require('../../shared/lane/lookup.cjs');
+const { headlessGemini } = require('../../shared/sub-sessions.cjs');
+const { registryStamp, readRegistry } = require('../../shared/lane/lookup.cjs');
 
 const DONE_STATUSES = new Set(['done', 'completed', 'success']);
 const RECENT_DONE_MS = 10 * 60 * 1000;
@@ -408,9 +409,24 @@ function sessionActivityAt(row) {
   return timestamp(row.signalAt || row.mtimeMs || row.lastActive);
 }
 
-// A Codex run nobody sits at: the only kind of session a batch may claim without
-// its id or a prompt that begins with its title.
-function isCodexRun(row) {
+// Resolve durable bindings once per snapshot, including a worker in a slot
+// that has since been reassigned. A session id alone is not an account.
+let bindings;
+function geminiLaneBindings() {
+  const stamp = registryStamp();
+  if (bindings?.stamp === stamp) return bindings.rows;
+  const rows = new Map();
+  if (stamp != null) {
+    for (const binding of Object.values(readRegistry().state?.sessions || {})) {
+      if (binding.provider === 'gemini') rows.set(binding.session, binding);
+    }
+  }
+  bindings = { stamp, rows };
+  return rows;
+}
+
+function isBatchRun(row) {
+  if (row.provider === 'gemini') return headlessGemini(row) && Boolean(sessionStartedAt(row));
   return row.provider === 'codex' && row.lineage?.kind === 'exec' && !row.lineage.parentThreadId;
 }
 
@@ -437,11 +453,9 @@ function titleClaim(row, title) {
   return claim;
 }
 
-// A batch's worker is found in four tiers, strongest first, and a weaker tier
-// is consulted only when every stronger one is empty: the exact session id
-// the queue recorded, then the prompt that declares the BATCH TITLE:, then a
-// Codex run started in the batch's own lane worktree, then a Codex run that only
-// mentions the title further in. Codex workers were never launched with the
+// Prefer the queue's session id, then a durable lane binding, then a
+// declared title, a headless run in the worktree, and finally a worker
+// that mentions the title further in. Codex workers were never launched with the
 // title prefix, so before the lane tier they joined only by id and otherwise
 // read "no liveness signal". Mixing tiers and sorting by activity let a later
 // session in the same worktree (the next batch's worker, a review) outrank
@@ -456,6 +470,24 @@ function joinBatchesToSessions(queue, indexRows = [], events = [], now = Date.no
   // match for this one, in either heuristic tier.
   const claimedBy = new Map(batches.filter((batch) => batch.last_session_id).map((batch) => [batch.last_session_id, batch.id]));
   const ownedElsewhere = (row, batch) => claimedBy.has(row.id) && claimedBy.get(row.id) !== batch.id;
+  // A binding survives a worktree move, but the same lane is reused on the next dispatch.
+  const windows = new Map();
+  const reserved = new Set();
+  const eligible = (row, batch) => {
+    if (row.provider !== 'gemini') return true;
+    if (!isBatchRun(row) || reserved.has(row.id)) return false;
+    if (!row.boundLane) return true;
+    if (row.boundLane !== batch.lane) return false;
+    if (!windows.has(batch)) {
+      const at = dispatchOf(batch);
+      const others = batches.filter(b => b !== batch && b.lane === batch.lane).map(dispatchOf).filter(Boolean);
+      const from = others.some(time => time <= at) ? at : at - JOIN_SLACK_MS;
+      const until = others.reduce((end, time) => time > at ? Math.min(end, time) : end, Infinity);
+      windows.set(batch, at || !others.length ? [from, until] : null);
+    }
+    const window = windows.get(batch);
+    return window && sessionStartedAt(row) >= window[0] && sessionStartedAt(row) < window[1];
+  };
   const claimedByTitle = (batch, wanted) => {
     if (!batch.title) return [];
     const dispatchedAt = dispatchOf(batch);
@@ -463,23 +495,32 @@ function joinBatchesToSessions(queue, indexRows = [], events = [], now = Date.no
     // A longer title that also fits the prompt is the one it names.
     const longer = batches.filter((other) => String(other.title || '').trim().length > title.length);
     return rows.filter((row) => {
-      if (ownedElsewhere(row, batch)) return false;
+      if (ownedElsewhere(row, batch) || !eligible(row, batch)) return false;
       const startedAt = sessionStartedAt(row);
       if (dispatchedAt && startedAt && startedAt < dispatchedAt - JOIN_SLACK_MS) return false;
       const claim = titleClaim(row, title);
-      if (claim !== wanted || (claim === 'mentioned' && !isCodexRun(row))) return false;
+      if (claim !== wanted || (claim === 'mentioned' && !isBatchRun(row))) return false;
       return !longer.some((other) => titleClaim(row, other.title));
     });
   };
-  const strong = batches.map((batch) => {
+  const strongMatch = (batch) => {
     if (batch.last_session_id) {
       const exact = mostRecentlyActive(rows.filter((row) => row.id === batch.last_session_id));
       if (exact) return exact;
+    }
+    if (batch.lane) {
+      const bound = rows.filter(row => row.boundLane === batch.lane && eligible(row, batch) && !ownedElsewhere(row, batch));
+      if (bound.length) return bound.sort((a, b) => sessionStartedAt(a) - sessionStartedAt(b))[0];
     }
     const claims = claimedByTitle(batch, 'declared');
     // Two that declare it: the one working in the batch's own lane.
     const inLane = claims.filter((row) => batch.worktree && row.cwd && sameWorkspace(row.cwd, batch.worktree));
     return mostRecentlyActive(inLane.length ? inLane : claims);
+  };
+  const strong = batches.map(batch => {
+    const match = strongMatch(batch);
+    if (match?.provider === 'gemini') reserved.add(match.id);
+    return match;
   });
   const taken = new Set(strong.filter(Boolean).map((row) => row.id));
   // Lanes are shared by successive batches, so each batch owns a window that
@@ -499,7 +540,7 @@ function joinBatchesToSessions(queue, indexRows = [], events = [], now = Date.no
     const from = earlier ? dispatchedAt : dispatchedAt - JOIN_SLACK_MS;
     const until = laneStamps.filter((at) => at > dispatchedAt).reduce((min, at) => Math.min(min, at), Infinity);
     const worker = rows.filter((row) => {
-      const startedAt = isCodexRun(row) ? sessionStartedAt(row) : 0;
+      const startedAt = eligible(row, batch) && isBatchRun(row) ? sessionStartedAt(row) : 0;
       if (!startedAt || !row.cwd || startedAt < from || startedAt >= until) return false;
       if (taken.has(row.id) || ownedElsewhere(row, batch)) return false;
       return sameWorkspace(row.cwd, batch.worktree);
@@ -731,7 +772,7 @@ module.exports = {
   deriveRun,
   findQueueForWorkspace,
   formatSignalAge,
-  isCodexRun,
+  isBatchRun, geminiLaneBindings,
   joinBatchesToSessions,
   parseEvents,
   refineSummary,

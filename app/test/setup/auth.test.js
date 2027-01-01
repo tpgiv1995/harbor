@@ -59,19 +59,16 @@ test('an unknown provider throws instead of composing a nonsense command', () =>
   assert.throws(() => auth.loginPlan('nonesuch'), /unknown provider/);
 });
 
-// Gemini (Google's Antigravity CLI): its sign-in is the CLI's own. Plain `agy` is the command (no
-// login subcommand, and never the worker's unattended `acp --login`); Harbor names no credential,
-// pins the version, and a named home is another Google account with a sign-in of its own.
-test('gemini sign-in is plain agy in a terminal, with no credential and no self-update', () => {
+test('gemini sign-in runs agy login in a terminal, with no credential and no self-update', () => {
   const plain = auth.loginPlan('gemini', {}, { platform: 'linux' });
-  assert.deepEqual(plain.argv, ['agy']);
+  assert.deepEqual(plain.argv, ['agy', 'login']);
   assert.deepEqual(plain.env, { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' });
-  assert.equal(plain.display, 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy');
+  assert.equal(plain.display, 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy login');
   assert.ok(!plain.argv.includes('acp') && !plain.argv.includes('--login'));
 
   const rooted = auth.loginPlan('gemini', { configHome: 'D:/agy-root', bin: 'agy' }, { platform: 'win32' });
   const dir = path.join('D:/agy-root', '.gemini');
-  assert.deepEqual(rooted.argv, ['agy', `--gemini_dir=${dir}`]);
+  assert.deepEqual(rooted.argv, ['agy', `--gemini_dir=${dir}`, 'login']);
   assert.deepEqual(Object.keys(rooted.env).sort(), ['AGY_CLI_DISABLE_AUTO_UPDATE', 'HARBOR_GEMINI_HOME', 'SSH_CONNECTION']);
   assert.ok(rooted.display.includes("$env:SSH_CONNECTION = '127.0.0.1 "), rooted.display);
   assert.ok(rooted.display.includes(`--gemini_dir=${dir}`), rooted.display);
@@ -264,4 +261,34 @@ test('on Windows a config home under the home directory matches whatever its let
 test('on POSIX the same comparison stays case-sensitive', () => {
   const verdict = auth.isSafeConfigHome('/home/Someone/.claude', { homedir: '/home/someone', platform: 'linux' });
   assert.equal(verdict.ok, false);
+});
+
+test('Gemini login cleans inherited account markers and preserves real SSH', async () => {
+  const inherited = auth.loginEnv('gemini', path.resolve('second'));
+  for (const ssh of [inherited.SSH_CONNECTION, '10.0.0.1 1 10.0.0.2 22']) {
+    let child;
+    await auth.launchLogin('gemini', {}, { platform: 'win32', env: { ...inherited, SSH_CONNECTION: ssh },
+      spawn: (file, args, options) => { child = options; return {}; } });
+    assert.equal(child.env.HARBOR_GEMINI_HOME, undefined);
+    assert.equal(child.env.SSH_CONNECTION, ssh === inherited.SSH_CONNECTION ? undefined : ssh);
+    assert.equal(child.windowsHide, true);
+    assert.ok(!child.detached);
+  }
+});
+
+test('two manual Gemini sign-ins in the same PowerShell leave the original environment intact', {
+  skip: process.platform !== 'win32',
+}, () => {
+  const second = auth.loginPlan('gemini', { configHome: path.resolve('second') }, { platform: 'win32' });
+  const first = auth.loginPlan('gemini', {}, { platform: 'win32' });
+  const script = [
+    'function agy { "seen=$env:HARBOR_GEMINI_HOME|$env:SSH_CONNECTION|$env:AGY_CLI_DISABLE_AUTO_UPDATE" }',
+    '$env:HARBOR_GEMINI_HOME=$null; $env:SSH_CONNECTION=$null; $env:AGY_CLI_DISABLE_AUTO_UPDATE="prior"',
+    second.display, first.display, '"after=$env:HARBOR_GEMINI_HOME|$env:SSH_CONNECTION|$env:AGY_CLI_DISABLE_AUTO_UPDATE"',
+    '$env:SSH_CONNECTION="real"; $env:HARBOR_GEMINI_HOME="prior"', first.display,
+  ].join('; ');
+  const output = require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+    { windowsHide: true, encoding: 'utf8' }).trim().split(/\r?\n/);
+  assert.match(output[0], /second\|127.*\|true/);
+  assert.deepEqual(output.slice(1), ['seen=||true', 'after=||prior', 'seen=|real|true']);
 });

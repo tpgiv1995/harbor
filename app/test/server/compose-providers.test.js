@@ -10,6 +10,7 @@ const { composeServer } = require('../../src/server/compose.js');
 const { WebSocket } = require('ws');
 const { createAskInbox } = require('../../src/main/providers/ask-inbox.js');
 const proto = require('../../src/shared/ask-protocol.cjs');
+const { until } = require('../support/until.js');
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'harbor-compose-providers-'));
@@ -285,6 +286,7 @@ test('headless composition exposes the phone providers and preserves explicit fa
     getQueueState: (session) => ({ count: 1, session }),
     cancelQueued: (session, sendId) => ({ ok: true, session, sendId }),
     sendNow: (request) => ({ ok: true, request }),
+    interrupt: async (paneId) => ({ ok: true, paneId, text: '\x1b' }),
     readPermissionMode: async (paneId) => ({ mode: 'acceptEdits', paneId }),
     cyclePermissionMode: async (paneId, workspaceId) => ({ mode: 'plan', paneId, workspaceId }),
   };
@@ -396,7 +398,7 @@ test('delegated sessions refuse every phone write entry point', async (t) => {
   providers.sidebar.isDelegatedPane = (id) => id === 'child-pane' || lostPin;
   const unexpected = () => { assert.fail('a delegated write reached the session service'); };
   const composed = await composeServer({ userDataDir: isolated.userDataDir, env: isolated.env, ...providers,
-    sessionSend: { emitter: new EventEmitter(), send: unexpected, answerMenu: unexpected, cyclePermissionMode: unexpected, sendNow: unexpected,
+    sessionSend: { emitter: new EventEmitter(), send: unexpected, answerMenu: unexpected, cyclePermissionMode: unexpected, sendNow: unexpected, interrupt: unexpected,
       async giveBackKeyboard() { lostPin = true; } },
     terminalBridge: { emitter: new EventEmitter(), start: async () => {}, close() {}, sendInput: unexpected },
     launchActions: { resumeSession: unexpected, resumeProviderSession: unexpected }, takeoverHandler: unexpected,
@@ -475,18 +477,65 @@ test('phone delegation reads expire closed parents through the same bridge as de
   assert.deepEqual(await composed.router.call('orchestration:list-delegations'), desktop);
 });
 
-test('the server answers before the Files index is built, and a failed index does not end it', async (t) => {
+test('the server answers before the Files index is built, and a failed index does not end it', { timeout: 60_000 }, async (t) => {
   const isolated = await fixture(t);
   const warned = [];
-  let ended = false;
+  let fail;
+  const index = new Promise((resolve, reject) => { fail = reject; });
+  index.catch(() => {});
   const composed = await composeServer({ ...isolated, ...baseProviders(isolated.root, null),
-    artifacts: { list: () => new Promise((resolve, reject) => { setTimeout(() => { ended = true; reject(new Error('disk')); }, 1500); }), isServable: () => false },
+    artifacts: { list: () => index, isServable: () => false },
     artifactsWarmMs: 1, logger: { warn: (line) => warned.push(String(line)), info() {}, error() {}, log() {} },
     sessionSend: { emitter: new EventEmitter() },
     terminalBridge: { emitter: new EventEmitter(), start() {}, close() {} },
   });
   t.after(() => composed.close());
-  assert.equal(ended, false, 'nothing waited for it');
-  await new Promise((resolve) => setTimeout(resolve, 1700));
-  assert.ok(warned.some((line) => /Files index did not build: disk/.test(line)), warned.join());
+  // Here the server is up, and the index has not ended: it ends only now.
+  fail(new Error('disk'));
+  await until(() => warned.some((line) => /Files index did not build: disk/.test(line)), 'the line about the index');
+});
+
+test('phone usage reads a configured Gemini binary and returns the profile id with both allowances', async t => {
+  const isolated = await fixture(t);
+  const { env, root } = isolated;
+  Object.assign(env, { PATH: '', LOCALAPPDATA: root, HARBOR_NO_USAGE_FETCH: '0', HARBOR_E2E: '0', HARBOR_AGY_BIN: '', HARBOR_GEMINI_BIN: '' });
+  await fs.writeFile(env.HARBOR_CONFIG_FILE, JSON.stringify({ version: 1,
+    providers: { gemini: { enabled: true, bin: process.execPath } },
+    profiles: [{ id: 'sky', provider: 'gemini', configHome: root, label: 'Sky', letter: 'S', color: '#2176AA', email: null, isDefault: true }],
+  }));
+  const reset_time = new Date(Date.now() + 3600000).toISOString();
+  await fs.writeFile(path.join(env.HARBOR_CONTEXT_DIR, 'gemini-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json'), JSON.stringify({
+    home: root, quotaAtMs: Date.now(), quota: { 'gemini-5h': { remaining_fraction: 0.75, reset_time }, 'gemini-weekly': { remaining_fraction: 0.5, reset_time } },
+  }));
+  const composed = await composeServer({ ...isolated, ...baseProviders(root, null),
+    sessionSend: { emitter: new EventEmitter() }, terminalBridge: { emitter: new EventEmitter(), start() {}, close() {} },
+    usage: { getUsage: async () => ({ unavailable: true }) },
+  });
+  t.after(() => composed.close());
+  const { sky } = await composed.router.call('usage:get-all');
+  assert.deepEqual([sky.fiveHourPct, sky.weeklyPct], [25, 50]);
+});
+
+test('phone launch and reopen carry the chosen access and folders to the recorded provider', async t => {
+  const isolated = await fixture(t);
+  const providers = baseProviders(isolated.root, null);
+  const folder = isolated.root, extra = isolated.userDataDir;
+  providers.sidebar.getState = () => ({ model: { projects: [{ sessions: [{ cwd: folder }, { cwd: extra }] }] } });
+  providers.sidebar.getSessionMeta = async id => ({ provider: id, cwd: folder, profileId: 'own' });
+  const composed = await composeServer({ ...isolated, ...providers,
+    sessionSend: { emitter: new EventEmitter() },
+    launchActions: { newSession: async p => p, resumeProviderSession: async p => p },
+    terminalBridge: { emitter: new EventEmitter(), start() {}, close() {} },
+  });
+  t.after(() => composed.close());
+  for (const provider of ['codex', 'gemini']) {
+    const choices = { permission: 'ask', addDirs: [extra], search: provider === 'codex' };
+    const launched = await composed.router.call('new-session', { provider, folder, ...choices });
+    assert.deepEqual([launched.permission, launched.addDirs, Boolean(launched.search)], ['ask', [extra], choices.search]);
+    const overrides = { model: 'test', effort: 'low', permission: 'ask', ...(provider === 'gemini' ? { addDirs: [extra] } : {}) };
+    const resumed = await composed.router.call('resume-session', { id: provider, overrides });
+    assert.deepEqual(resumed.overrides, overrides);
+    assert.equal(resumed.profileId, 'own');
+    await assert.rejects(composed.router.call('new-session', { provider, folder, addDirs: [os.tmpdir()] }), /candidate/);
+  }
 });

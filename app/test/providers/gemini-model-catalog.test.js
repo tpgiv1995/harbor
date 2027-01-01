@@ -163,3 +163,30 @@ test('the model a session was given comes from agy\'s status line, mapped from i
   assert.equal(geminiIdForLabel(' Orchestrator (Carbon) ', rows), 'gemini-pro-orchestrator');
   assert.equal(geminiIdForLabel('', rows), null);
 });
+
+test('refresh serializes distinct signed-in accounts and preserves fallback for an unqueried home', async t => {
+  const { root, agy, cacheFile } = installed(t);
+  const homes = [root, path.join(root, 'blue'), path.join(root, 'off')];
+  const profiles = homes.map((configHome, i) => ({ provider: 'gemini', configHome, id: 'g' + i }));
+  const queries = [];
+  let active = 0, peak = 0;
+  const catalog = createGeminiModelCatalog({ cacheFile, home: root, bin: agy, profiles, platform: 'win32', env: {}, execFile: async (_, args, opts) => {
+    const home = opts.env.HARBOR_GEMINI_HOME || root;
+    if (args.includes('--version')) return { stdout: '1.6.7' };
+    if (args.includes('--status')) {
+      if (home === homes[2]) throw Object.assign(new Error('not signed in'), { code: 1 });
+      return {};
+    }
+    queries.push(home);
+    peak = Math.max(++active, peak);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return { stdout: home === root ? AGY_MODELS : 'gemini-4-hydrogen-low\tGemini Hydrogen (Low)' };
+  } });
+  await Promise.all([catalog.refresh(), catalog.refresh()]);
+  assert.deepEqual(queries, homes.slice(0, 2));
+  assert.equal(peak, 1);
+  assert.deepEqual(geminiModelOptions(cacheFile, homes[1]).models.map(row => row.value), ['default', 'gemini-4-hydrogen']);
+  assert.deepEqual(geminiModelOptions(cacheFile, homes[2]), geminiModelOptions(cacheFile));
+  assert.equal(geminiChosenModel({ model: { id: 'gemini-4-neon-high' } }, []).id, 'gemini-4-neon-high');
+});

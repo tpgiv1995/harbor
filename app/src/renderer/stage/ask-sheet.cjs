@@ -54,6 +54,12 @@ function isOwnRow(target) {
   return target.getAttribute?.('data-ask-row') != null;
 }
 
+// What stands over a page of Gemini's that is shown as it is.
+function rawNote({ stop }) {
+  return stop ? `${stop}. This is its own page, and the keys below drive it. Read the marked row before you press Enter: some rows buy credits or change the plan.`
+    : 'This is Gemini\'s own screen. The keys below drive it directly.';
+}
+
 function questionFromPty(menu) {
   const rows = Array.isArray(menu?.options) ? menu.options : [];
   const chatRow = rows.find((row) => !row.isText && CHAT_ROW_RE.test(row.label || '')) || null;
@@ -546,6 +552,7 @@ function sheetKeyAction(event, sheet, state) {
 
 module.exports = {
   TEXT_ROW,
+  rawNote,
   buildSheet,
   sheetIdentity,
   initialState,

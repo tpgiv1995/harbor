@@ -164,21 +164,21 @@ function PromptText({ text }) {
       : <Markdown key={i} text={part} preserveBreaks />)}</span>;
 }
 
-const Block = memo(function Block({ block, onQuote, onImageLoad, day: _day, list, open = false, onToggle }) {
+const Block = memo(function Block({ block, provider, onQuote, onImageLoad, day: _day, list, open = false, onToggle }) {
   if (block.kind === 'tasks') return list?.live ? null : <TaskCard tasks={list?.points || block.tasks} anchor={block.key} detail={(steps) => <Evidence steps={steps} />} />;
   if (block.kind === 'note') {
     return <div className={`conv-note${block.tone === 'warn' ? ' warn' : ''}`} data-anchor={block.key}>{block.text}</div>;
   }
   if (block.kind === 'user' && block.peer) {
     return (
-      <PeerMessage block={block} open={open} onToggle={onToggle} note={block.queued && block.queueState === 'waiting' ? 'Waiting' : null} noteTitle={queueStateLabel(block)}>
+      <PeerMessage block={block} open={open} onToggle={onToggle} note={block.queued && block.queueState === 'waiting' ? 'Waiting' : null} noteTitle={queueStateLabel(block, provider)}>
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
       </PeerMessage>
     );
   }
   if (block.kind === 'user') {
     const meta = turnMetaLabel(block.turnMeta);
-    const queueLabel = queueStateLabel(block);
+    const queueLabel = queueStateLabel(block, provider);
     const waiting = block.queued && block.queueState === 'waiting';
     const sent = messageTime(block.ts);
     return (
@@ -292,7 +292,7 @@ function Find({ items, locate, close, sessionId, jump }) {
 const readEarlier = globalThis.window?.harbor?.transcript?.earlier || null;
 
 export const Conversation = memo(function Conversation({
-  sessionId, sinceSeen, looking = false, onQuote, blocks: liveBlocks, header, empty, emptyAction = null, provider, onReview = null, onFile,
+  sessionId, sinceSeen, looking = false, onQuote, blocks: liveBlocks, header, empty, emptyAction = null, provider, onReview = null, onFile, tail = null,
 }) {
   const [find, setFind] = useState(0);
   useEffect(() => {
@@ -374,6 +374,7 @@ export const Conversation = memo(function Conversation({
         key={item.block.key}
         onQuote={onQuote}
         block={item.block}
+        provider={provider}
         onImageLoad={onImageLoad}
         day={day}
         list={view.lists.get(item.block.key)}
@@ -404,6 +405,8 @@ export const Conversation = memo(function Conversation({
             item.type !== 'edits' && (view.made.size > 0 || view.after.has(item.block?.key)) && <Additions key={'extra-' + (item.groupKey || item.block.key)} item={item} view={view} onFile={onFile} onReview={onReview} />,
           ])
         )}
+        {header?.rewindWarning && <div className="conv-note warn">{header.rewindWarning}</div>}
+        {tail}
         {active && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
       </div>
       {archive ? <button className="archive-latest" onClick={() => { display(null); point(null); follow(); }}>Back to latest</button>

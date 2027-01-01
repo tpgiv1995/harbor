@@ -1,3 +1,4 @@
+import voiceToolsModule from '../../../src/renderer/voice/voice-tools.cjs';
 import { deviceOf, markSentFrom } from '../../../src/shared/sent-from.cjs';
 import { useCallback } from 'react';
 import { useRpc } from '../rpc/rpc-context.jsx';
@@ -32,6 +33,7 @@ export function useComposerLiveVoice() {
           : row.isLive || row.paneId ? 'ready' : 'not running';
       return {
         id: row.id,
+        ...voiceToolsModule.voiceIdentity(row),
         project: !row.project || row.project === '~' ? 'home' : row.project,
         title: row.childTitle || row.title || 'Untitled session',
         state,
@@ -44,10 +46,7 @@ export function useComposerLiveVoice() {
 
   const readSession = useCallback(async (sessionId, limit) => {
     const blocks = transcriptCache.current.get(sessionId)?.blocks || [];
-    return blocks
-      .filter((block) => (block.kind === 'user' || block.kind === 'assistant') && block.text)
-      .slice(-limit)
-      .map((block) => ({ who: block.kind === 'user' ? 'pat' : 'claude', text: String(block.text).slice(0, 1200) }));
+    return voiceToolsModule.voiceMessages(blocks, limit);
   }, [transcriptCache]);
 
   const sendToSession = useCallback(async (targetId, messageText) => {
@@ -55,6 +54,8 @@ export function useComposerLiveVoice() {
     if (!row) return { ok: false, reason: 'that session window is not open any more' };
     return client.call('session:send', {
       sessionId: row.id,
+      provider: row.provider,
+      detectedHome: row.home,
       text: markSentFrom(messageText, deviceOf(navigator)),
       images: [],
       pane: row.paneId ? { paneId: row.paneId } : null,
@@ -65,7 +66,7 @@ export function useComposerLiveVoice() {
   const interruptSession = useCallback(async (targetId) => {
     const row = sessionsById().get(targetId);
     if (!row?.paneId) return { ok: false, reason: 'that session has no live pane to interrupt' };
-    return client.call('session:interrupt', { paneId: row.paneId })
+    return client.call('session:interrupt', { paneId: row.paneId, sessionId: row.id })
       .catch((error) => ({ ok: false, reason: String(error?.message || error) }));
   }, [client, sessionsById]);
 

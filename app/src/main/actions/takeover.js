@@ -303,11 +303,12 @@ function createTakeoverHandler(options = {}) {
     return operationGate.run(sessionId, async () => {
       const status = (phase, detail) => emitStatus({ sessionId, phase, detail });
       try {
-        status('taking-over', 'ending the terminal process…');
         const [preIds, meta] = await Promise.all([
           paneIdSet(),
           getSessionMeta(sessionId).catch(() => null),
         ]);
+        if (meta?.provider && meta.provider !== 'claude') throw new Error('This session is running elsewhere. Close it there before resuming here.');
+        status('taking-over', 'ending the terminal process…');
         const owner = await takeoverOwner(sessionId);
         status('taking-over', owner?.ownerGone
           ? 'owner already exited; resuming session…'

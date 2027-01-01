@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { Markdown } from '../md/index.jsx';
 import { useConversationScroll } from '../../../src/renderer/stage/use-conversation-scroll.js';
 import messageTimes from '../../../src/renderer/stage/message-time.cjs';
+import turnMeta from '../../../src/renderer/stage/turn-meta.cjs';
 import { TaskCard } from '../../../src/renderer/stage/TaskCard.jsx';
 import { PeerMessage } from '../../../src/renderer/stage/PeerMessage.jsx';
 import replyTools from '../../../src/renderer/stage/reply-tools.cjs';
@@ -178,7 +179,7 @@ const ActionGroup = memo(function ActionGroup({ groupKey, blocks, expanded, onTo
 }, stepRows.sameGroup);
 
 // `day` is only there to re-render a block's time label when the date turns.
-const Block = memo(function Block({ block, onImageLoad, day: _day, list, open, onToggle }) {
+const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day: _day, list, open, onToggle }) {
   if (block.kind === 'tasks') return list?.live ? null : <TaskCard tasks={list?.points || block.tasks} anchor={block.key} detail={(steps) => <Evidence steps={steps} />} />;
   if (block.kind === 'note') {
     return <div className={`conv-note${block.tone === 'warn' ? ' warn' : ''}`} data-anchor={block.key}>{block.text}</div>;
@@ -191,9 +192,10 @@ const Block = memo(function Block({ block, onImageLoad, day: _day, list, open, o
     );
   }
   if (block.kind === 'user') {
+    const waiting = block.queued && block.queueState === 'waiting';
     return (
       <>
-      <div className={`conv-user${block.command ? ' command' : ''}`} data-anchor={block.key}>
+      <div className={`conv-user${block.command ? ' command' : ''}${waiting ? ' queued-waiting' : ''}`} data-anchor={block.key}>
         {block.text ? (
           block.command
             ? <span className="conv-user-text">{block.text}</span>
@@ -204,6 +206,7 @@ const Block = memo(function Block({ block, onImageLoad, day: _day, list, open, o
       {messageTime(block.ts) ? (
         <div className="conv-time-row" data-anchor={`${block.key}:time`}><MessageTime ts={block.ts} /></div>
       ) : null}
+      {waiting ? <div className="conv-queue-state" data-anchor={`${block.key}:queue`}>{turnMeta.queueStateLabel(block, provider)}</div> : null}
       </>
     );
   }
@@ -224,7 +227,7 @@ const Block = memo(function Block({ block, onImageLoad, day: _day, list, open, o
 });
 
 export const Conversation = memo(function Conversation({
-  client, sessionId, blocks, header, empty, emptyAction = null, topAction = null,
+  client, sessionId, provider, blocks, header, empty, emptyAction = null, topAction = null, tail = null,
 }) {
   const day = useSyncExternalStore(subscribeDay, currentDay);
   const { scrollRef, contentRef, onScroll: keepPlace, onImageLoad, follow } = useConversationScroll({
@@ -299,6 +302,7 @@ export const Conversation = memo(function Conversation({
                 <React.Fragment key={item.block.key}><Block
                   key={item.block.key}
                   block={item.block}
+                  provider={provider}
                   onImageLoad={onImageLoad}
                   day={day}
                   list={view.lists.get(item.block.key)}
@@ -308,6 +312,8 @@ export const Conversation = memo(function Conversation({
               );
             })
           )}
+          {header?.rewindWarning && <div className="conv-note warn">{header.rewindWarning}</div>}
+          {tail}
           {active && <LiveLine work={active} fallback={stepRows.liveThought(items) || (/^Thinking/i.test(header.workingText || header.text) ? '' : header.workingText || header.text)} />}
           {away ? (
             <div className="conv-jump-dock" data-lint="ok: floats over whatever scrolls under it">

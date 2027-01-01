@@ -119,7 +119,7 @@ function laneFolderName(cwd) {
   return name && !/^[A-Za-z]:$/.test(name) ? name : null;
 }
 
-// "claude-opus-5-5" reads "Opus 5.5"; "gpt-6-astra" reads "GPT-6 Astra".
+// "claude-opus-5-5" reads "Opus 5.5"; "gpt-6-astra" reads "GPT-6 Astra"; "gemini-4-neon" reads "Gemini 4 Neon".
 // Unknown ids are shown as recorded, never guessed.
 function modelLabel(id) {
   if (!id) return null;
@@ -135,6 +135,8 @@ function modelLabel(id) {
     const rest = gpt[2] ? ` ${gpt[2].split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ')}` : '';
     return `GPT-${gpt[1]}${rest}`;
   }
+  const gemini = /^gemini-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/i.exec(raw);
+  if (gemini) return ['Gemini', gemini[1], ...gemini[2].split('-').filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1))].join(' ');
   return raw;
 }
 

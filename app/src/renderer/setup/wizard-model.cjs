@@ -118,14 +118,25 @@ function homeKey(value) {
   let text = String(value || '').trim();
   const windows = /^([a-zA-Z]:|\\\\)/.test(text);
   if (windows) text = text.replace(/\\/g, '/').toLowerCase();
-  const share = windows && text.startsWith('//') ? '/' : '';
-  return share + (text.replace(/\/+/g, '/').replace(/\/\.(?=\/|$)/g, '').replace(/\/$/, '') || '/');
+  const prefix = windows && text.startsWith('//') ? '//' : text.startsWith('/') ? '/' : '';
+  const parts = [];
+  for (const part of text.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (parts.length && !/^[a-z]:$/.test(parts.at(-1))) parts.pop();
+    } else parts.push(part);
+  }
+  return prefix + parts.join('/');
 }
 
-// The Gemini home against the user's own profile folder.
-function samePath(a, b) {
-  const norm = (value) => String(value || '').replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
-  return Boolean(a && b) && norm(a) === norm(b);
+function seedGeminiAccount(state) {
+  const accounts = state.gemini.accounts;
+  const ids = [...accounts, ...state.claude.profiles, ...state.codex.accounts].map(p => p.id);
+  const id = uniqueId('gemini', ['gemini', ...ids]);
+  const root = state.gemini.userProfile.replace(/[\\/]+$/, '');
+  const separator = root.includes('\\') ? '\\' : '/';
+  return { ...GEMINI_PROFILE, provider: 'gemini', id, label: 'Gemini ' + (accounts.length + 1).toLocaleString('en-US'),
+    configHome: root ? root + separator + '.' + id : '', email: null, isDefault: false };
 }
 
 function slugId(label) {
@@ -227,7 +238,6 @@ function initialState(detected = {}, config = null) {
   const savedCodex = savedProfiles.filter((profile) => profile?.provider === 'codex');
   const savedCursor = savedProfiles.find((profile) => profile?.provider === 'cursor') || null;
   const savedGeminis = savedProfiles.filter((profile) => profile?.provider === 'gemini');
-  const savedGemini = savedGeminis.find((profile) => samePath(profile.configHome, detected.homedir)) || savedGeminis[0] || null;
   const ids = [];
   const profiles = savedClaude.length
     ? mergeSavedProfiles(savedClaude, homes)
@@ -281,15 +291,11 @@ function initialState(detected = {}, config = null) {
     gemini: {
       enabled: completed ? Boolean(config?.providers?.gemini?.enabled) : Boolean(geminiFound),
       bin: (completed && config?.providers?.gemini?.bin) || detected.providers?.gemini?.path || '',
-      // A folder INSTEAD of the user's own, with a Google sign-in of its own. Empty is the normal case:
-      // agy runs on the sign-in this user already has. A saved profile whose home IS the user's
-      // profile folder is that same empty case.
-      home: savedGemini?.configHome && !samePath(savedGemini.configHome, detected.homedir)
-        ? savedGemini.configHome : '',
-      // Read only: what an empty home means, and what the saved profile's configHome becomes then.
       userProfile: detected.homedir || '',
-      // Read only: the other Google accounts in the config, which Finish writes back as they are.
-      others: savedGeminis.filter((profile) => profile !== savedGemini),
+      accounts: savedGeminis.length ? savedGeminis : [{
+        ...GEMINI_PROFILE, id: uniqueId('gemini', [...savedProfiles, ...profiles].map(p => p.id)),
+        provider: 'gemini', configHome: detected.homedir || '', email: null, isDefault: false,
+      }],
     },
     // On a RE-RUN, seeded from what is already saved, because Finish REPLACES
     // config.workflows with whatever this list holds and starting empty would
@@ -473,11 +479,19 @@ function validateProviders(state) {
     if (!isNonEmptyString(state.gemini.bin)) {
       errors.push(err('gemini.bin', 'Enter the agy binary path, or turn Gemini off.'));
     }
-    const home = String(state.gemini.home || '').trim();
-    if (home && (!/^([a-zA-Z]:[\\/]|\/)/.test(home))) {
-      errors.push(err('gemini.home', 'Enter an absolute folder path, or leave this empty to use your own profile folder.'));
-    } else if (!home && !isNonEmptyString(state.gemini.userProfile)) {
-      errors.push(err('gemini.home', 'Harbor could not read your profile folder; enter the folder Gemini keeps its state under.'));
+    const roots = new Set();
+    const ids = new Set([...state.claude.profiles, ...state.codex.accounts].map(p => p.id));
+    for (const [index, account] of state.gemini.accounts.entries()) {
+      const at = 'gemini.accounts.' + index;
+      const home = account.configHome.trim();
+      if (!isNonEmptyString(account.label)) errors.push(err(at + '.label', 'Name this Gemini account.'));
+      if (!HEX_COLOR_RE.test(account.color)) errors.push(err(at + '.color', 'Pick a color in #rrggbb form.'));
+      if (!isNonEmptyString(account.letter)) errors.push(err(at + '.letter', 'Choose a badge letter.'));
+      if (ids.has(account.id)) errors.push(err(at + '.label', 'Another plan uses this ID. Choose a different ID on that plan.'));
+      ids.add(account.id);
+      if (!/^([a-zA-Z]:[\\/]|\/)/.test(home)) errors.push(err(at + '.configHome', 'Enter an absolute folder path.'));
+      else if (roots.has(homeKey(home))) errors.push(err(at + '.configHome', 'Two Gemini accounts cannot share one home folder.'));
+      roots.add(homeKey(home));
     }
   }
   // The floor the whole app rests on: Harbor with no account at all has
@@ -493,7 +507,7 @@ function accountCount(state) {
   return (state.claude.profiles || []).length
     + (state.codex.enabled ? Math.max(1, (state.codex.accounts || []).length) : 0)
     + (state.cursor.enabled ? 1 : 0)
-    + (state.gemini?.enabled ? 1 : 0);
+    + (state.gemini?.enabled ? state.gemini.accounts.length : 0);
 }
 
 function validateCatalog(state) {
@@ -564,6 +578,14 @@ function enabledProviders(state) {
   return out;
 }
 
+function defaultCatalog(state, registry) {
+  const base = registry?.[state.defaults.provider];
+  if (state.defaults.provider !== 'gemini') return base;
+  const rows = state.gemini.accounts;
+  const preferred = rows.find(p => p.isDefault) || rows[0];
+  return base?.catalogsByProfile?.[preferred?.id] || base;
+}
+
 function validateDefaults(state) {
   const errors = [];
   const providers = enabledProviders(state);
@@ -576,7 +598,7 @@ function validateDefaults(state) {
   // Cursor exposes no effort levels, so demanding one there would be a dead
   // end invented by this screen.
   if (state.defaults.provider !== 'cursor') {
-    const discovered = state.modelRegistry?.[state.defaults.provider];
+    const discovered = defaultCatalog(state, state.modelRegistry);
     const allowed = discovered?.effortsByModel?.[state.defaults.model] || discovered?.efforts
       || (state.defaults.provider === 'codex'
         ? ['low', 'medium', 'high', 'xhigh']
@@ -686,15 +708,9 @@ function configFromWizard(state, base = {}, meta = {}) {
     });
   }
   if (state.gemini?.enabled) {
-    profiles.push({
-      ...GEMINI_PROFILE,
-      provider: 'gemini',
-      // validateConfig wants a folder. With no root named it is the user's own profile folder, the
-      // folder agy already uses, so a launch changes nothing about where agy keeps its state.
-      configHome: String(state.gemini.home || '').trim() || state.gemini.userProfile,
-      email: null,
-      isDefault: false,
-    }, ...(state.gemini.others || []));
+    for (const account of state.gemini.accounts) {
+      profiles.push({ ...account, configHome: account.configHome.trim() });
+    }
   }
   // validateConfig requires a non-empty list, and validateProviders already
   // refuses a zero-account finish, so this only ever fires on a caller that
@@ -889,6 +905,7 @@ module.exports = {
   initialState,
   seedProfile,
   seedCodexAccount,
+  seedGeminiAccount,
   stepValidation,
   canAdvance,
   canFinish,
@@ -904,6 +921,7 @@ module.exports = {
   removeProfile,
   reconcileDefaults,
   reconcileSymlinks,
+  defaultCatalog,
   defaultsFor,
   GEMINI_FALLBACK,
 };

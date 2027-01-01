@@ -261,6 +261,12 @@ function createProviderHistoryClient(catalog) {
     // For the Files view, which must not walk and ask them all again, and drops what is not
     // in it. null until all of them were asked.
     codexLogs: () => (complete ? ordered.filter(({ row }) => row.provider === 'codex').map(({ row, size }) => ({ file: row.path, sessionId: row.id, size, mtimeMs: row.lastWriteMs })) : null),
+    // Gemini's, with the folder its log does not name, and the session a helper agent works for.
+    geminiLogs: () => (complete ? ordered.filter(({ row }) => row.provider === 'gemini').map(({ row, size }) => {
+      let owner = row;
+      for (let step = 0; step < 12 && byId.has(owner.nativeParent); step += 1) owner = byId.get(owner.nativeParent);
+      return { file: row.path, sessionId: owner.id, cwd: row.cwd || owner.cwd || null, size, mtimeMs: row.lastWriteMs };
+    }) : null),
     rememberedLinkFor: (id) => catalog.rememberedLink(id),
     rememberKeeperIdentity: (fact) => catalog.rememberLink(fact),
     rememberLink: (fact) => catalog.rememberLink(fact),

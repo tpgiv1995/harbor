@@ -151,19 +151,73 @@ function CodexAccounts({ state, patch, errors }) {
   );
 }
 
-// Gemini (Google's Antigravity CLI, `agy`). Its sign-in is the CLI's own, through Google, and the
-// first run shows Google's own colour-scheme and Terms of Service & Data Use screens: that consent
-// is the person's, so Harbor neither answers nor seeds it, and the note says where it is answered.
+// What a question needs to reach Harbor as Gemini asked it, with every choice and its description.
+const HOOK_NOTE = {
+  installed: 'Questions come to Harbor as forms',
+  old: 'Its question hook is from an older Harbor',
+  missing: 'Questions are read from its screen',
+  other: 'Another "harbor" entry stands in its hooks.json',
+};
+
+function GeminiAccount({ account, bin, error, onSignIn }) {
+  const [status, setStatus] = useState('unknown');
+  const [hook, setHook] = useState(null);
+  const [hookError, setHookError] = useState(null);
+  const revision = useRef(0);
+  const addHook = async () => {
+    const started = ++revision.current;
+    setHookError(null);
+    const result = await window.harbor.setup.geminiHook({ home: account.configHome.trim() }).catch((failure) => ({ ok: false, reason: String(failure?.message || failure) }));
+    if (started !== revision.current) return;
+    if (result?.ok) setHook(result.hook); else setHookError(result?.reason || 'The hook was not added');
+  };
+  // Probe on entry and on Check again, never once per character of a path.
+  const [probe, setProbe] = useState({ home: account.configHome, bin });
+  const current = probe.home === account.configHome && probe.bin === bin;
+  useEffect(() => {
+    const started = ++revision.current;
+    setHook(null);
+    setHookError(null);
+    if (!current || error || !bin || !account.configHome.trim()) {
+      setStatus('unknown');
+      return undefined;
+    }
+    setStatus('checking');
+    window.harbor.setup.readHome({ provider: 'gemini', home: account.configHome.trim(), bin })
+      .then(result => {
+        if (started !== revision.current) return;
+        setStatus(result?.status || 'unknown');
+        setHook(result?.hook || null);
+        setHookError(result?.reason || null);
+      })
+      .catch(() => { if (started === revision.current) setStatus('unknown'); });
+    return () => { revision.current++; };
+  }, [current, probe, error, account.configHome, bin]);
+  const signedIn = status === 'signedIn';
+  return <div className="setup-account" data-authed={signedIn ? '1' : '0'}>
+    <span className="setup-account-dot" aria-hidden="true" />
+    <span className="setup-account-note" role="status">
+      {{ checking: 'Checking…', signedIn: 'Signed in', signedOut: 'Signed out', unknown: 'Sign-in status unknown' }[status]}
+    </span>
+    <button type="button" className="setup-btn ghost setup-recheck" disabled={!!error || status === 'checking'} onClick={() => setProbe({ home: account.configHome, bin })}>Check again</button>
+    {!signedIn && <button type="button" className="setup-btn ghost setup-signin" disabled={!!error || status === 'checking'} onClick={onSignIn}>Sign in</button>}
+    {current && (hook || hookError) && <span className="setup-account-note" role="status">{hookError || HOOK_NOTE[hook]}</span>}
+    {current && ['missing', 'old'].includes(hook) && <button type="button" className="setup-btn ghost" onClick={addHook} title="Adds one entry named harbor to this account's hooks.json. Running sessions have it after a reopen">{hook === 'old' ? 'Update the hook' : 'Send them as forms'}</button>}
+  </div>;
+}
+
 function GeminiCard({ state, patch, providers, errors }) {
   const [note, setNote] = useState(null);
-  const signIn = async () => {
+  const { accounts, bin } = state.gemini;
+  const update = change => patch(prev => ({ ...prev, gemini: { ...prev.gemini, accounts: change(prev.gemini.accounts, prev) } }));
+  const signIn = async account => {
     const result = await window.harbor.setup.login({
       provider: 'gemini',
       bin: state.gemini.bin,
-      configHome: state.gemini.home || undefined,
+      configHome: account.configHome.trim(),
     });
     setNote(result?.launched
-      ? { kind: 'ok', text: 'agy opened in a terminal. Sign in with Google and answer its first-run screens there; Harbor never sees them.', command: result.manualCommand, label: result.manualCommandLabel }
+      ? { kind: 'ok', text: 'Sign in with Google for ' + account.label + ' in the terminal, then choose Check again.', command: result.manualCommand, label: result.manualCommandLabel }
       : { kind: 'warn', text: result?.reason || 'Harbor could not open a terminal.', command: result?.manualCommand, label: result?.manualCommandLabel });
   };
   return (
@@ -188,32 +242,43 @@ function GeminiCard({ state, patch, providers, errors }) {
                 placeholder="agy"
               />
             </Field>
-            <Field
-              label="Gemini home"
-              error={errorFor(errors, 'gemini.home')}
-              hint="Optional. Leave empty to use the Google sign-in agy already has. Another folder is another Google account, with a sign-in of its own."
-            >
-              <PathInput
-                value={state.gemini.home}
-                onChange={(value) => patch((prev) => ({ ...prev, gemini: { ...prev.gemini, home: value } }))}
-                placeholder={state.gemini.userProfile || 'your profile folder'}
-                title="Choose the folder Gemini keeps its state under"
-              />
-            </Field>
           </div>
-          <div className="setup-account" data-authed="0">
-            <span className="setup-account-dot" aria-hidden="true" />
-            <span className="setup-account-note">
-              Gemini signs in through Google in its own CLI, and Harbor never handles that sign-in.
-            </span>
-            <button type="button" className="setup-btn ghost setup-signin" onClick={signIn}>
-              Sign in
-            </button>
-          </div>
-          <p className="setup-note-fine">
-            The first time agy runs it shows Google's own setup and terms screens: they appear as a
-            Gemini setup card in the session's window, for you to answer. Harbor does not answer them for you.
-          </p>
+          {accounts.map((account, index) => {
+            const field = key => errorFor(errors, 'gemini.accounts.' + index + '.' + key);
+            const set = fields => update(rows => rows.map(row => row.id === account.id ? { ...row, ...fields } : row));
+            return <div className="setup-subcard" key={account.id}>
+              <div className="setup-profile-head">
+                <span className="setup-badge" style={setupBadgeStyle(account)}>{account.letter}</span>
+                <strong className="setup-profile-name">{account.label}</strong>
+                <label className="setup-default-pick">
+                  <input type="radio" name="gemini-default" checked={account === (accounts.find(row => row.isDefault) || accounts[0])}
+                    onChange={() => update(rows => rows.map(row => ({ ...row, isDefault: row.id === account.id })))} />
+                  <span>Default</span>
+                </label>
+                {accounts.length > 1 && <button type="button" className="setup-btn ghost setup-remove"
+                  onClick={() => update(rows => rows.filter(row => row.id !== account.id))}>Remove</button>}
+              </div>
+              <div className="setup-grid three">
+                <Field label="Name" error={field('label')}>
+                  <TextInput value={account.label} onChange={label => set({ label })} />
+                </Field>
+                <Field label="Badge" error={field('letter')}>
+                  <TextInput maxLength={1} value={account.letter} onChange={letter => set({ letter })} />
+                </Field>
+                <Field label="Color" error={field('color')}>
+                  <input type="color" className="sf-input" value={account.color} onChange={event => set({ color: event.target.value })} />
+                </Field>
+              </div>
+              <Field label="Gemini home" error={field('configHome')} hint="Use a different folder for each Google account." wide>
+                <PathInput value={account.configHome} onChange={configHome => set({ configHome, email: null })}
+                  placeholder={state.gemini.userProfile} title="Choose the folder Gemini keeps its state under" />
+              </Field>
+              <GeminiAccount account={account} bin={bin} error={!bin.trim() || !account.configHome.trim() || field('configHome')} onSignIn={() => signIn(account)} />
+            </div>;
+          })}
+          <button type="button" className="setup-btn ghost setup-add-gemini"
+            onClick={() => update((rows, prev) => [...rows, model.seedGeminiAccount(prev)])}>Add another Gemini account</button>
+          <p className="setup-note-fine">Answer Google’s first-run setup and terms in the Gemini session window.</p>
           {note ? (
             <div className={`setup-note ${note.kind === 'ok' ? '' : 'warn'}`}>
               <p>{note.text}</p>
@@ -235,7 +300,7 @@ export function ProvidersStep({ state, patch, detected, errors, showErrors }) {
   return (
     <div className="setup-pane">
       <p className="setup-lede">
-        Harbor drives Codex, Cursor and Gemini sessions the same way it drives Claude ones. Turn on the
+        Harbor drives Codex, Cursor, and Gemini sessions the same way it drives Claude ones. Turn on the
         ones you use. All three are optional, and you can leave them all off.
       </p>
 
@@ -305,7 +370,7 @@ export function ProvidersStep({ state, patch, detected, errors, showErrors }) {
       <GeminiCard state={state} patch={patch} providers={providers} errors={shown} />
 
       <div className="setup-summary" data-accounts={total}>
-        <span className="setup-summary-count">{total}</span>
+        <span className="setup-summary-count">{total.toLocaleString('en-US')}</span>
         <span className="setup-summary-text">
           {total === 0
             ? 'accounts configured. Harbor needs at least one to be useful.'

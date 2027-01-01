@@ -61,8 +61,8 @@ function parse(argv) {
 }
 
 function sessionFor(flags, env = process.env) {
-  const id = flags.session || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || '';
-  if (!store.validSession(id)) throw new Refused('no session: run this inside a Claude or Codex session, or add --session <id>');
+  const id = flags.session || require('../app/src/main/providers/gemini-status-tee.cjs').geminiToolSession(env) || env.CLAUDE_CODE_SESSION_ID || env.CODEX_THREAD_ID || '';
+  if (!store.validSession(id)) throw new Refused('no session: run this inside a Claude, Codex, or Gemini session, or add --session <id>');
   return id;
 }
 

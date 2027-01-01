@@ -27,6 +27,7 @@ const { parseGeminiFirstRun } = require('../src/main/gemini-first-run.js');
 
 const APP_ROOT = path.resolve(__dirname, '..');
 const SHOTS = process.env.HARBOR_GEMINI_SETUP_SHOTS || 'C:\\dev\\.orch\\harbor\\gemini-setup';
+const ALIGN = fs.readFileSync(path.join(__dirname, 'lib', 'align.js'), 'utf8').trim();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const checks = [];
 const check = (name, passed, detail = '') => { checks.push({ name, passed: Boolean(passed), detail }); console.log(`${passed ? 'PASS' : 'FAIL'} ${name}${detail ? `: ${String(detail).slice(0, 300)}` : ''}`); };
@@ -95,6 +96,7 @@ async function main() {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.invalidate());
       await sleep(250);
       await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+      for (const slip of await page.evaluate(`(${ALIGN})()`)) check(`${name} stands on its lines`, false, slip);
     };
 
     await page.locator('.sidebar-global-new').first().click({ timeout: 5000 });

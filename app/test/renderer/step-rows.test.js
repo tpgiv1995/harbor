@@ -42,7 +42,7 @@ test('a long output shows its start, or its end when the step failed', () => {
 });
 
 test('rows open only where the store keeps each step', () => {
-  assert.deepEqual([undefined, 'claude', 'codex', 'gemini', 'cursor'].map(keepsSteps), [true, true, true, false, false]);
+  assert.deepEqual([undefined, 'claude', 'codex', 'gemini', 'cursor'].map(keepsSteps), [true, true, true, true, false]);
 });
 
 test('a folded command or file step has an object, tool pictures follow their own call', () => {

@@ -31,7 +31,7 @@ const LAUNCH_ROTATE_BYTES = 2 * 1024 * 1024;
 const PIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PINS = 5;
 const RUNS_MIN_MS = 15_000;
-const CODEX_USAGE_MIN_MS = 5 * 60 * 1000;
+const PLAN_USAGE_MIN_MS = 5 * 60 * 1000;
 const LAUNCHERS = [
   { needle: 'claude-worker.mjs', launcher: 'claude-worker' },
   { needle: 'astra-run.mjs', launcher: 'astra-run' },
@@ -283,7 +283,7 @@ function createTeamProvider(options = {}) {
   let usage = {};
   let runs = [];
   let runsAt = 0;
-  let codexUsageAt = 0;
+  const planUsageAt = {};
   let declarations = [];
   // Files a TEAM.json names with session_file (cdt-app's FABLE-SESSION.txt):
   // a change to one re-reads the declarations, so a handover moves the line.
@@ -450,14 +450,18 @@ function createTeamProvider(options = {}) {
     if (changed) scheduleRecompute();
   }
 
-  async function refreshCodexUsage(force = false) {
-    if (!options.planUsageProvider?.getCodexPlans || (!force && now() - codexUsageAt < CODEX_USAGE_MIN_MS)) return;
-    codexUsageAt = now();
-    const plans = await options.planUsageProvider.getCodexPlans().catch(() => []);
+  // Codex's and Gemini's plans, from the reads the plans menu makes.
+  const planReads = [['codex', 'getCodexPlans', (plan) => homeByDir(plan.home)], ['gemini', 'getGeminiPlans', (plan) => plan.account]];
+  const refreshPlans = (force) => Promise.all(planReads.map(([provider]) => refreshPlanUsage(provider, force)));
+  async function refreshPlanUsage(provider, force = false) {
+    const [, read, homeOf] = planReads.find(([name]) => name === provider);
+    if (!options.planUsageProvider?.[read] || (!force && now() - (planUsageAt[provider] || 0) < PLAN_USAGE_MIN_MS)) return;
+    planUsageAt[provider] = now();
+    const plans = await options.planUsageProvider[read]().catch(() => []);
     let changed = false;
     for (const plan of plans || []) {
-      const id = homeByDir(plan.home);
-      if (!id) continue;
+      const id = homeOf(plan);
+      if (!id || plan.unavailable) continue;
       const weekly = (plan.windows || []).find((w) => w.kind === 'weekly');
       const five = (plan.windows || []).find((w) => w.kind === 'fiveHour');
       const next = { weeklyPct: weekly?.usedPct ?? null, weeklyResetsAt: weekly?.resetsAt ?? null, fiveHourPct: five?.usedPct ?? null, fiveHourResetsAt: five?.resetsAt ?? null, updatedAtMs: Date.parse(plan.updatedAt) || null };
@@ -537,7 +541,7 @@ function createTeamProvider(options = {}) {
     if (describer && member.sessionId) describer.request(member.sessionId, memberContext(member));
     if (member.runMode === 'worker' && event.kind === 'turn-ended') scheduleDiscover();
     if (member.home) refreshUsage([member.home]);
-    if (member.provider === 'codex') refreshCodexUsage();
+    if (member.provider === 'codex' || member.provider === 'gemini') refreshPlanUsage(member.provider);
   }
 
   function collectInputs(delegations) {
@@ -588,6 +592,13 @@ function createTeamProvider(options = {}) {
     if (describer) for (const [id, entry] of Object.entries(describer.all())) descriptions[id] = { text: entry.text, atMs: entry.at };
     const helpers = {};
     for (const [id, fact] of Object.entries(facts)) if (fact.helpers?.length) helpers[id] = fact.helpers;
+    // A Gemini turn that was stopped leaves no word of it in the record; agy's status line says the window is idle.
+    const seen = { ...facts };
+    for (const pane of panes) {
+      const fact = pane.provider === 'gemini' ? facts[pane.sessionId] : null;
+      const idleMs = fact && (fact.working || fact.openTools?.length) ? bridge?.geminiIdleSince?.(pane.sessionId) : null;
+      if (idleMs && idleMs >= (fact.lastEventMs || 0)) seen[pane.sessionId] = { ...fact, working: false, openTools: [], turnEndedMs: idleMs };
+    }
     const next = deriveTeam({
       // Until the daemon has delivered its panes (the first moments after
       // Harbor starts), a TEAM.json member that is a pane cannot match yet.
@@ -596,7 +607,7 @@ function createTeamProvider(options = {}) {
       launches: launchList(),
       processes,
       sessions,
-      facts,
+      facts: seen,
       helpers,
       descriptions,
       homes: profiles,
@@ -732,7 +743,7 @@ function createTeamProvider(options = {}) {
     if (recomputeTimer) recompute(); // what was waiting for nobody
     subscribers.add(listener);
     refreshRuns(true).catch(() => {});
-    refreshCodexUsage(true).catch(() => {});
+    refreshPlans(true).catch(() => {});
     if (team) refreshUsage([...new Set(Object.values(team.members).map((member) => member.home).filter(Boolean))]);
     scheduleDiscover();
     if (team) listener(team);

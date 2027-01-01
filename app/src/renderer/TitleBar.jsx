@@ -5,6 +5,7 @@ import { AppMenu } from './AppMenu.jsx';
 import { MemoryChip, useMemory } from './MemoryChip.jsx';
 import { armedConfirmClick, DISARM_MS } from './armed-confirm.cjs';
 import { ago, formatWindow, formatResets } from './plan-usage-format.cjs';
+import { sessionUsage } from './folder-summary.cjs';
 import { knownPlans, readPlans } from './plan-reads.js';
 import { LEAN_MODES, leanMode, leanVerdict, projectRows, seatsFromPlans, cursorFromPlans } from '../shared/provider-lean.cjs';
 import { providerIdentity } from './providers.js';
@@ -154,7 +155,7 @@ function Plans({ selected, header, profiles, onNewSession, close }) {
               a Codex plan) reads as two different things (Pat, 2026-10-13). */}
           {/* The order was asked for (2026-12-27): Claude, Codex, Gemini, Cursor. */}
           {['claude', 'codex', 'gemini', 'cursor'].map((provider) => {
-            const plans = data?.plans.filter((p) => p.provider === provider) || [];
+            const plans = data?.plans.filter((p) => p.provider === provider).map(plan => sessionUsage(plan, plan.account === selected?.home || plan.sessions?.[selected?.id] ? selected?.id : null)) || [];
             const identity = providerIdentity(provider);
             return plans.length ? <section key={provider} className="plan-usage-group" aria-label={`${provider} plans`}>
               <h3 className="plan-usage-provider">
@@ -168,7 +169,7 @@ function Plans({ selected, header, profiles, onNewSession, close }) {
                 else if (plan.stale) freshness.push('Stale');
                 if (plan.updatedAt) freshness.push(`as of ${ago(plan.updatedAt, nowMs)}`);
                 else if (!plan.unavailable) freshness.push('time unknown');
-                const account = [plan.email, plan.planType, profiles.find((p) => p.id === plan.id)?.access].filter(Boolean).join(' · ');
+                const account = [plan.email, plan.planType, plan.pool === '3p' && 'Partner models', profiles.find((p) => p.id === plan.id)?.access].filter(Boolean).join(' · ');
                 let resetsTitle = plan.resetsReason || 'Available reset credits reported by the provider';
                 if (!plan.resetsReason && plan.resets?.nextExpiresAt) {
                   resetsTitle = new Date(plan.resets.nextExpiresAt * 1000).toLocaleString();
@@ -328,9 +329,10 @@ function isNewerVersion(latest, installed) {
   return Boolean(!a.suffix && b.suffix);
 }
 
+const CLI_IDS = ['claude', 'codex', 'cursor', 'gemini'];
 function pendingList(state) {
   const providers = state?.providers || {};
-  return ['claude', 'codex', 'cursor']
+  return CLI_IDS
     .map((id) => providers[id])
     .filter((p) => p && isNewerVersion(p.latest, p.installed) && !(p.dismissed || []).includes(p.latest));
 }
@@ -348,7 +350,7 @@ function newHarbor(state) {
 const REVIEW_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 function reviewList(state, now = Date.now()) {
   const providers = state?.providers || {};
-  return ['claude', 'codex', 'cursor']
+  return CLI_IDS
     .map((id) => providers[id])
     .filter((p) => {
       const last = p?.history?.[0];
@@ -363,6 +365,7 @@ function ProviderRow({ provider, onChanged }) {
   const [result, setResult] = useState(null);
   const [diff, setDiff] = useState(null);
   const [confirmRestore, setConfirmRestore] = useState(null);
+  const [confirmBack, setConfirmBack] = useState(null);
   const [error, setError] = useState('');
 
   // Three states, not two. A SKIPPED update must never render as "up to date":
@@ -400,11 +403,21 @@ function ProviderRow({ provider, onChanged }) {
     setBusy('');
   };
 
-  const runInstall = async () => {
-    setBusy('install');
+  // The version before this one, still in its own folder (gemini-release.js): the same step, without a download.
+  const goBack = () => {
+    const { armed, fire } = armedConfirmClick(confirmBack, Date.now(), { id: provider.id });
+    setConfirmBack(fire ? null : armed);
+    if (fire) runInstall(provider.install.back);
+    else setTimeout(() => setConfirmBack((cur) => (cur === armed ? null : cur)), DISARM_MS);
+  };
+  const { received, total } = provider.progress || {};
+  const downloaded = !received ? '' : total ? ` ${Math.floor((received / total) * 100)}%` : ` ${Math.round(received / 1e6).toLocaleString('en-US')} MB`;
+
+  const runInstall = async (version = provider.latest) => {
+    setBusy(version === provider.latest ? 'install' : 'back');
     setError('');
     try {
-      const r = await window.harbor.cliUpdates.install({ provider: provider.id, version: provider.latest });
+      const r = await window.harbor.cliUpdates.install({ provider: provider.id, version });
       setResult(r);
       if (!r?.ok) setError(r?.error || r?.reason || 'install failed');
     } catch (e) {
@@ -481,6 +494,7 @@ function ProviderRow({ provider, onChanged }) {
           describeInstall): brew for a Homebrew copy, and for a copy Harbor
           will not upgrade (native installer, unrecognised) the way to do it. */}
       {provider.install?.hint ? <div className="upd-uptodate">{provider.install.hint}</div> : null}
+      {hasNewer && provider.install?.untried ? <div className="upd-flagsummary">{provider.install.untried}</div> : null}
       {!hasNewer && !provider.error && (provider.installed || !provider.install?.hint) ? (
         <div className="upd-uptodate">
           {!provider.latest ? 'latest version unknown; use the CLI’s own update command'
@@ -496,8 +510,8 @@ function ProviderRow({ provider, onChanged }) {
         <>
           <div className="upd-actions">
             {provider.install?.manual ? null : (
-              <button type="button" className="upd-btn primary" disabled={Boolean(busy)} onClick={runInstall}>
-                {busy === 'install' ? 'Installing…' : 'Install'}
+              <button type="button" className="upd-btn primary" disabled={Boolean(busy)} onClick={() => runInstall()}>
+                {busy === 'install' ? `Installing…${downloaded}` : 'Install'}
               </button>
             )}
             {skipped ? null : (
@@ -565,8 +579,13 @@ function ProviderRow({ provider, onChanged }) {
           ) : null}
         </div>
       ) : null}
-      {provider.history?.length || result ? (
+      {provider.history?.length || result || provider.install?.back ? (
         <div className="upd-actions">
+          {provider.install?.back ? (
+            <button type="button" className={`upd-btn${confirmBack ? ' confirm' : ''}`} disabled={Boolean(busy)} onClick={goBack}>
+              {busy === 'back' ? 'Going back…' : confirmBack ? `Start ${provider.install.back}? Click again` : `Go back to ${provider.install.back}`}
+            </button>
+          ) : null}
           <button type="button" className="upd-btn" disabled={Boolean(busy)} onClick={runDiff}>
             {busy === 'diff' ? '…' : 'Compare config since update'}
           </button>
@@ -745,7 +764,7 @@ function UpdatesChip({ report }) {
       open: () => chipRef.current?.click(), check: checkNow });
   }, [state, checking, report]);
   if (!visible) return null;
-  const rows = ['claude', 'codex', 'cursor']
+  const rows = CLI_IDS
     .map((id) => state?.providers?.[id])
     .filter(Boolean);
   // Amber and a count while an update is pending; a quiet "review" once nothing

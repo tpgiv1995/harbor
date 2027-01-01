@@ -12,10 +12,10 @@ const React = require('react');
 const EMPTY = { '.css': 'empty', '.png': 'empty', '.jpg': 'empty', '.svg': 'empty', '.woff2': 'empty' };
 
 function component(entry, name, { context = null } = {}) {
-  const states = [];
-  const deps = [];
-  const pending = [];
-  const cleanups = [];
+  let states = [];
+  let deps = [];
+  let pending = [];
+  let cleanups = [];
   let cursor = 0;
   const effect = (fn, next) => {
     const i = cursor++;
@@ -28,8 +28,9 @@ function component(entry, name, { context = null } = {}) {
     ...React,
     useState: (initial) => {
       const i = cursor++;
-      if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial;
-      return [states[i], (value) => { states[i] = typeof value === 'function' ? value(states[i]) : value; }];
+      const own = states;
+      if (!(i in own)) own[i] = typeof initial === 'function' ? initial() : initial;
+      return [own[i], (value) => { own[i] = typeof value === 'function' ? value(own[i]) : value; }];
     },
     useReducer: (reducer, initial) => {
       const i = cursor++;
@@ -48,6 +49,8 @@ function component(entry, name, { context = null } = {}) {
   const code = buildSync({
     entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'cjs',
     external: ['react', 'react-dom'], loader: EMPTY, logLevel: 'silent',
+    // Vite supplies the project icon glob. This harness loads no image assets.
+    define: { 'import.meta.glob': 'emptyAssetGlob' }, banner: { js: 'const emptyAssetGlob = () => ({});' },
   }).outputFiles[0].text;
   const module = { exports: {} };
   const req = createRequire(entry);
@@ -67,8 +70,10 @@ function component(entry, name, { context = null } = {}) {
     for (let n = 0; n < 3; n += 1) { await flush(); tree = render(...args); }
     return tree;
   };
-  const unmount = () => { for (const cleanup of cleanups) cleanup?.(); };
-  return { render, flush, settle, unmount };
+  const unmount = () => { for (const cleanup of cleanups.splice(0)) cleanup?.(); };
+  // Taken off the screen and built anew, by the same module.
+  const remount = () => { unmount(); [states, deps, pending, cleanups] = [[], [], [], []]; };
+  return { render, flush, settle, unmount, remount };
 }
 
 function nodes(tree) {

@@ -14,8 +14,8 @@ const { buildSync } = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-function load() {
-  const entry = path.resolve(__dirname, '../../src/renderer/NewSessionConfig.jsx');
+function load(source = '../../src/renderer/NewSessionConfig.jsx') {
+  const entry = path.resolve(__dirname, source);
   const compiled = buildSync({
     entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'cjs',
     external: ['react', 'react-dom'], loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
@@ -95,11 +95,31 @@ test('a gemini launch offers its five modes with full access lit, and a closed s
   assert.deepEqual(own.filter((label) => lit(again, label)), []);
   assert.match(again, /Keeps the mode it last ran in unless you pick one/);
   assert.match(again, /This session is closed\. Apply reopens it with your changes/);
+  const outside = render({ session: closed, outsideGemini: true, pane: null, folder: '/tmp/fixture' });
+  assert.match(outside, /Close Gemini in its other terminal/);
+  assert.doesNotMatch(outside, /session is closed|adopt/i);
   assert.doesNotMatch(again, /Folders it was given/, 'said of Codex, not known of Gemini');
   const open = render({ session: closed, header: { model: { id: 'gemini-4-neon' } }, pane: { paneId: 'p1' }, drivable: true, folder: '/tmp/fixture' });
-  assert.match(open, /starts a NEW session/, 'agy keeps the mode and model it started with');
+  assert.doesNotMatch(open, /starts a NEW session/, 'agy takes another model, effort and mode while it runs');
+  assert.match(open, /Cycle mode/);
+  assert.match(open, /Changes apply to this session/);
+  assert.doesNotMatch(open, /Add a folder it can change/);
 });
 
 test('a closed codex session says that folders it was given stay writable', () => {
   assert.match(render({ session, header, pane: null, drivable: false, folder: '/tmp/fixture' }), /folders it was given[^<]*stay/i);
+});
+
+test('phone shows the same permission labels, hints, and folder rules as desktop', () => {
+  const { AccessFields } = load('../../web/src/newsession/AccessFields.jsx');
+  for (const provider of ['codex', 'gemini']) {
+    const permissions = require('../../src/shared/' + provider + '-permission.cjs')[provider.toUpperCase() + '_PERMISSIONS'];
+    const options = { launchChoices: true, providers: { [provider]: { permissions } } };
+    for (const mode of permissions) {
+      const html = renderToStaticMarkup(React.createElement(AccessFields, { options, provider, choices: { permission: mode.id }, folders: ['/two'] }));
+      assert.ok(html.includes(mode.label) && html.includes(mode.hint));
+      assert.equal(html.includes('Add a folder it can change'), mode.writesFolder);
+      assert.equal(html.includes('Live web search'), provider === 'codex');
+    }
+  }
 });

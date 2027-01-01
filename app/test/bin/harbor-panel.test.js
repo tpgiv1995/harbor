@@ -147,3 +147,18 @@ test('a patch is read by its counts, so a removed "-- x" line is never a file na
   assert.deepEqual(files.map((file) => [file.path, file.status, file.added, file.removed, file.from]), [['q.sql', 'edited', 1, 2, null], ['new.txt', 'edited', 0, 0, 'old.txt'], ['p.png', 'new', 0, 0, null]]);
   assert.match(files[2].note, /not a text file/);
 });
+
+test('Gemini tools use the verified current conversation for the panel and return address', t => {
+  const { work, run, json, write } = sandbox(t);
+  const { senderSession } = require('../../../bin/harbor-msg');
+  const launchId = '11111111-2222-4333-8444-555555555555';
+  const env = { CLAUDE_CODE_SESSION_ID: '', HARBOR_GEMINI_LAUNCH_ID: launchId, HARBOR_CONTEXT_DIR: work, HARBOR_GEMINI_HOME: work };
+  const bind = (home) => write('gemini-launch-' + launchId + '.json', JSON.stringify({ launchId, home, conversation_id: SESSION }));
+  bind(work);
+  assert.equal(senderSession(null, env), SESSION);
+  json(['show', write('test.html', 'hello')], { env });
+  assert.equal(json(['list', '--session', SESSION]).items.length, 1);
+  bind(path.dirname(work));
+  assert.equal(senderSession(null, env), null);
+  assert.equal(run(['list'], { env }).code, 1);
+});

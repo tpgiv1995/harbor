@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.8.0 (2027-01-01)
+
+### Highlights
+
+- **Gemini has its command menu.** Type "/" in a Gemini window for its commands and your skills. "/mcp" opens the Connections panel with its servers: what each one offers, and sign in, reconnect, or switch it off there. A side question ("/btw") works as it does with Claude.
+- **Another model, effort, or permission mode while it runs.** Pick it from the window's chip, or on the phone. Your account's own default stays what it was.
+- **Gemini's plans wait on a card.** Read the plan, put a remark on a step, and approve it, on the desktop or the phone. A plan that changed since you read it is shown again, not approved.
+- **What Gemini wrote is in Files,** its helpers' files with it, and its agents stand in the Team chart with what they do, how they ended, and why.
+- **Harbor shows when a newer Gemini is out** and installs it on a click: checked against Google's own hash and signature, beside the old one, with a way back.
+- **Messages that wait are yours.** What you send while Gemini works shows as waiting. Take it back, or send it now. After Stop, what waited goes in, as it does with Claude.
+
+### Also
+
+- Gemini's questions are a form without the question hook too, and Setup offers the hook. A change Gemini cuts short on its own screen is shown whole.
+- An answer goes only to the request it was pressed for. If Gemini has moved on, in the terminal or on the phone, nothing is pressed and the card says so.
+- After "/clear" in a Gemini window, what you were writing goes along, and a message sent right behind it goes to the new conversation. That conversation keeps the window's permissions and folders.
+- "Use another folder for each Google account" holds everywhere now: sign-in, model list, usage, tasks, the workflow picker, and voice.
+- The usage and the cost of a Gemini session are read from its own record, and a failed turn says why.
+- For every provider: words typed while a message is still being sent are kept as a new message. They could be lost, be sent together with the one before, or, on the phone, land in the wrong order. What you write in a new chat stays in its box when the chat gets its name, and a draft that waited there stays too.
+- On the phone, a command that asks for permission keeps its room above long choices, and the model a session runs is marked in its list.
+- The resume command copied from the session list works for a Gemini session on a second account.
+
 ## 0.7.0 (2026-12-31)
 
 ### Highlights

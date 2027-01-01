@@ -41,3 +41,7 @@
 .question-dock :is(.prompt-form, .model-switch-card, .gemini-setup-card) { padding: 12px 14px; border: 1px solid var(--raised-rim); border-radius: 16px; background: var(--raised); }
 .question-dock :is(.prompt-form, .model-switch-card) { border-color: var(--wait); background: var(--ask-ground); }
 .question-dock :is(.model-switch-card, .gemini-setup-card) { margin: 10px; }
+/* Long choices took the room of the request itself: a command was cut to a line and a half above them. What is asked keeps
+   its height up to a fifth of the screen, and the card scrolls when all of it does not fit. */
+.question-dock .permission-phone { overflow-y: auto; }
+.question-dock .permission-phone .prompt-detail { flex: 0 0 auto; max-height: calc(var(--app-h, 100dvh) * 0.2); }

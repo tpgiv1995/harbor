@@ -58,6 +58,7 @@ async function harness(t, { metaGate = null, ...options } = {}) {
     sidebar: {
       emitter: new EventEmitter(), async start() {}, close() {},
       getState: () => ({ model: { projects: [] } }),
+      holdRefreshes() {}, async releaseRefreshes() {}, // the list rests after 15 seconds without a client, which a busy machine gets to
       getSessionMeta: async (id) => { await metaGate?.(id); return metaById.get(id) || null; },
     },
     artifacts: { async list() { return { ok: true, artifacts: [] }; }, isServable() { return false; }, close() {} },

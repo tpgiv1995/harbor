@@ -538,3 +538,11 @@ test('a resume that carries new settings never joins one already under way witho
   await gate.run('s', async () => ran.push('read-only'), { changes: true });
   assert.deepEqual(ran, ['plain', 'read-only']);
 });
+
+test('external Gemini never probes or stops a Claude owner', async () => {
+  let touched = false;
+  const take = createTakeoverHandler({ paneIdSet: async () => [], getSessionMeta: async () => ({ provider: 'gemini' }),
+    emitStatus() {}, takeoverOwner: async () => { touched = true; } });
+  await assert.rejects(take({ sessionId: SESSION_ID }), /running elsewhere/);
+  assert.equal(touched, false);
+});

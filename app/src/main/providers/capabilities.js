@@ -23,8 +23,10 @@ const { GEMINI_PERMISSIONS } = require('../../shared/gemini-permission.cjs');
 const { codexDefaultPermission, geminiDefaultPermission } = require('../../shared/preferences.cjs');
 const { readDir, isFolder, readFrontmatter } = require('./skill-files.js');
 const { codexMenu } = require('./codex-commands.js');
-const { geminiModelOptions } = require('./gemini-model-catalog.js');
-const { resolveGeminiConfigSync, geminiAccountRoot, geminiDirOf } = require('./gemini-config.js');
+const { workflowSupport } = require('../../shared/workflow-support.cjs');
+const { geminiMenu } = require('./gemini-commands.js');
+const { geminiModelOptions, readGeminiCatalog } = require('./gemini-model-catalog.js');
+const { resolveGeminiConfigSync } = require('./gemini-config.js');
 
 // The ONE list allowed to go stale: Claude Code's built-in slash commands,
 // written against v2.1.214 and re-checked against the v2.1.284 binary on
@@ -297,7 +299,11 @@ function newSessionOptions(rawConfig, deps = {}) {
     env: deps.env, home: deps.homedir ? deps.homedir() : undefined, platform: deps.platform, configuredBin: configured.gemini?.bin,
   });
   if (gemini) {
-    const options = geminiModelOptions(config.paths?.cacheDir && path.join(config.paths.cacheDir, 'gemini-models.json'));
+    const file = config.paths?.cacheDir && path.join(config.paths.cacheDir, 'gemini-models.json');
+    const catalog = file ? readGeminiCatalog(file) : {};
+    const options = geminiModelOptions(file, null, catalog);
+    options.catalogsByProfile = Object.fromEntries((config.profiles || []).filter(p => p.provider === 'gemini')
+      .map(p => [p.id, geminiModelOptions(file, p.configHome, catalog)]));
     registry.gemini = { defaultModel: 'default', ...options, permissions: GEMINI_PERMISSIONS, defaultPermission: geminiDefaultPermission(config.preferences) };
   }
   for (const [id, provider] of Object.entries(registry)) {
@@ -314,8 +320,6 @@ function newSessionOptions(rawConfig, deps = {}) {
     id, label, letter, color, ...(textColor ? { textColor } : {}),
     provider: provider || 'claude', configHome: configHome || null, isDefault,
     ...(planModels.of(configHome).access ? { access: planModels.of(configHome).access } : {}),
-    // Only an account of its own has one: the copied resume command needs it (renderer/profiles.cjs).
-    ...(provider === 'gemini' && geminiAccountRoot(configHome, { home: deps.homedir?.() }) ? { geminiDir: geminiDirOf(configHome) } : {}),
   }));
   const profilesByProvider = {};
   const defaultProfiles = {};
@@ -342,7 +346,7 @@ function newSessionOptions(rawConfig, deps = {}) {
     // people) every one of them threw "unknown workflow" for anybody else.
     workflows: (config.workflows || [])
       .filter((workflow) => workflow && workflow.id)
-      .map(({ id, label, command }) => ({ id, label: label || command || id })),
+      .map(preset => ({ id: preset.id, label: preset.label || preset.command || preset.id, ...workflowSupport(preset) })),
   };
 }
 
@@ -442,11 +446,9 @@ function createCapabilitiesProvider(deps = {}) {
   // Another provider's session never gets Claude's menu: same field shape, so no
   // consumer breaks, and nothing in it that its own CLI does not have.
   //
-  // A Gemini session's menu is NOT Claude's (2026-11-23): its slash commands are agy's own (typed raw into agy's own
-  // menu, and /model, /effort and "always allow" PERSIST into the profile's settings.json, so Harbor never lists or
-  // runs them), it has no Claude plugins, MCP servers, effort levels or fast mode, and a model switch is a new session
-  // started from the new-session registry. Same field shape as the Claude answer so no consumer breaks; `provider`
-  // says which it is, and the surfaces that only mean something for Claude gate on it.
+  // A Codex window's rows come from codex-commands.js, a Gemini window's from gemini-commands.js (2026-12-31). Models and
+  // efforts of both are in the new-session registry. `provider` says which it is, and the surfaces that only mean
+  // something for Claude gate on it.
   const otherShell = (provider, { sessionId, account = null, home = null, cwd = null }) => ({
     sessionId,
     provider,
@@ -477,8 +479,16 @@ function createCapabilitiesProvider(deps = {}) {
     const cwd = resolved?.meta?.cwd || (!sessionId && typeof hints?.cwd === 'string' && path.isAbsolute(hints.cwd) ? hints.cwd : null);
     if (provider !== 'claude') {
       const folder = cwd || (typeof hints?.cwd === 'string' && path.isAbsolute(hints.cwd) ? hints.cwd : null);
-      const shell = otherShell(provider, provider === 'codex' ? { sessionId, account, home, cwd: folder } : { sessionId, cwd: folder });
-      return provider === 'codex' ? { ...shell, ...await codexMenu({ codexHome: home, cwd: folder, homedir: deps.homedir }) } : shell;
+      const shell = otherShell(provider, { sessionId, account, home, cwd: folder });
+      if (provider === 'codex') return { ...shell, ...await codexMenu({ codexHome: home, cwd: folder, homedir: deps.homedir }) };
+      if (provider === 'gemini') {
+        const { lastGeminiPermission, lastGeminiDirs } = require('./gemini-launch.js');
+        const { CONVERSATION_ID_RE } = require('./gemini-status-tee.cjs');
+        const reopen = CONVERSATION_ID_RE.test(sessionId)
+          ? { permission: lastGeminiPermission(sessionId, deps), addDirs: lastGeminiDirs(sessionId, deps) } : null;
+        return { ...shell, reopen, ...await geminiMenu({ accountRoot: home, cwd: folder, homedir: deps.homedir }) };
+      }
+      return shell;
     }
 
     const result = {

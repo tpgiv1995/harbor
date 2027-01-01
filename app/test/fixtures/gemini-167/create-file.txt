@@ -1,0 +1,25 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.7
+     ▀▀▀▀▀▀       person@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Create the file note.txt with write_file, containing two lines: one and two. Nothing else.
+
+● Edited 1 file (note.txt) (ctrl+o to expand)
+
+Create file
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+C:\work\demo\note.txt  +2
+  1  +  one
+  2  +  two
+
+Allow creation of this file?
+> 1. Yes, allow creation
+  2. No, deny creation
+
+  ↑/↓ navigate · f full diff
+esc to cancel                                                                 Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

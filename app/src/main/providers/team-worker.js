@@ -194,7 +194,7 @@ function createTeamWatcher({ post, watchImpl = fs.watch, now = () => Date.now() 
     }
     for (const [id, file] of wanted) {
       if (tracked.has(id)) continue;
-      const item = { id, path: file.path, provider: file.provider === 'codex' ? 'codex' : 'claude', watcher: null, helperWatcher: null, helperDir: null, helpers: [] };
+      const item = { id, path: file.path, provider: ['codex', 'gemini'].includes(file.provider) ? file.provider : 'claude', watcher: null, helperWatcher: null, helperDir: null, helpers: [] };
       try {
         item.watcher = watchImpl(file.path, () => schedule(id));
         item.watcher.on?.('error', () => { try { item.watcher.close(); } catch { /* gone */ } item.watcher = null; });

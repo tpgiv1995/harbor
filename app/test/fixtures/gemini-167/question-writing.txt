@@ -1,0 +1,10 @@
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Question 1/1: Pick a fruit
+  1. Apple
+  2. Pear
+> 3. Write-in...
+  Your answer:
+  a plum, 1 please
+  enter submit · esc back
+probe

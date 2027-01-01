@@ -57,11 +57,14 @@ async function drive() {
     if (win && !win.isDestroyed()) win.destroy();
     fs.writeFileSync(path.join(work, 'result.json'), JSON.stringify(report, null, 2)); app.exit(code);
   };
+  const ALIGN = fs.readFileSync(path.join(__dirname, 'lib', 'align.js'), 'utf8').trim();
   const timer = setTimeout(() => { report.error = '80 second deadline'; finish(2); }, 80000);
   const check = (name, passed, detail) => report.checks.push({ name, passed: Boolean(passed), detail });
   const shot = async (name) => {
     win.webContents.invalidate(); await delay(150);
     fs.writeFileSync(path.join(work, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+    const slips = await win.webContents.executeJavaScript(`(${ALIGN})()`);
+    check(`${name} stands on its lines`, slips.length === 0, slips.slice(0, 3).join(' | '));
     report.windows.push({ name, visible: win.isVisible(), focused: win.isFocused() });
     assert.equal(win.isVisible(), false); assert.equal(win.isFocused(), false);
   };
@@ -125,7 +128,7 @@ async function drive() {
     check('four windows, four providers', chips.map((c) => c.provider).join('|') === 'claude|codex|cursor|gemini', JSON.stringify(chips.map((c) => c.provider)));
     check('every window chip shows its loaded mark', chips.every((c) => c.logoLoaded), JSON.stringify(chips.map((c) => [c.provider, c.logoLoaded])));
     const gem = chips[3];
-    check('the Gemini window chip names the model, effort and plan badge, with the Gemini mark', gem.name === 'Gemini 4 Neon' && gem.effort === 'high' && gem.badge === 'G' && /<title>Gemini<\/title>/.test(gem.logo), JSON.stringify({ ...gem, logo: gem.logo.slice(0, 80) }));
+    check('the Gemini window chip names the model, effort and plan badge, with the Gemini mark', gem.name === '4 Neon' && gem.effort === 'high' && gem.badge === 'G' && /<title>Gemini<\/title>/.test(gem.logo), JSON.stringify({ ...gem, logo: gem.logo.slice(0, 80) }));
     check('a Gemini window has no second plan pill beside the chip', gem.pill === null, String(gem.pill));
     check('the cursor window keeps the trailing pill rule (no home, so none)', chips[2].badge === null);
     check('no chip is clipped', chips.every((c) => c.clipped === false), JSON.stringify(chips.map((c) => c.clipped)));
@@ -148,8 +151,8 @@ async function drive() {
     await delay(300);
     const card = await win.webContents.executeJavaScript(`(() => { const c = document.querySelector('.setup-card[data-provider=gemini]'); const inputs = [...c.querySelectorAll('input.sf-input')].map(i => i.value); return { text: c.innerText.replace(/\\s+/g, ' '), inputs, on: c.querySelector('.sf-switch')?.dataset.on, lede: document.querySelector('.setup-lede').innerText.replace(/\\s+/g, ' ') }; })()`);
     check('the Gemini card is on, found at the detected agy path, with the binary prefilled', card.on === '1' && card.inputs[0] === 'C:/Tools/agy/agy.exe' && /Found at C:\/Tools\/agy\/agy.exe/.test(card.text), JSON.stringify(card));
-    check('the home field is empty (own profile) and the first-run consent note names the terminal', card.inputs[1] === '' && /answer them in the session's terminal/.test(card.text) && /Harbor never handles that sign-in/.test(card.text), card.text.slice(0, 400));
-    check('the lede says Codex, Cursor and Gemini', /Codex, Cursor and Gemini sessions/.test(card.lede), card.lede);
+    check('the home field shows the own profile and the first-run consent note names the session window', card.inputs.at(-1) === 'C:/Users/demo' && /Answer Google’s first-run setup and terms in the Gemini session window/.test(card.text), card.text.slice(0, 400));
+    check('the lede says Codex, Cursor, and Gemini', /Codex, Cursor, and Gemini sessions/.test(card.lede), card.lede);
     await shot('07-wizard-providers-gemini');
     await win.webContents.executeJavaScript(`document.querySelector('.setup-card[data-provider=gemini] .setup-signin').click()`);
     await until(win, `/never opens a terminal/.test(document.querySelector('.setup-card[data-provider=gemini]').innerText)`, 'the sign-in note');

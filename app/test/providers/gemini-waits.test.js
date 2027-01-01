@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { until } = require('../support/until.js');
 const { createGeminiWaits } = require('../../src/main/providers/gemini-waits.js');
 
 const A = '32fe68ca-b177-4dba-86f4-6272f59c04b9';
@@ -36,7 +37,7 @@ test('a request that is up when Harbor starts is known, and only Gemini records 
   const r = rig(t, { [A]: true });
   await r.waits.start();
   await r.settle();
-  assert.deepEqual(r.waits.get(A), { waits: true, atMs: 5 });
+  assert.deepEqual(r.waits.get(A), { waits: true, idle: false, atMs: 5 });
   assert.deepEqual(r.changes, [[A]]);
   assert.deepEqual(r.read, [`gemini-${A}.json`]);
 });
@@ -64,4 +65,25 @@ test('each change is told once, however often the record is written', async (t) 
   await r.settle();
   assert.deepEqual(r.changes, [[A], [A]]);
   assert.equal(r.waits.get(A).waits, false);
+});
+
+test('a failed watch is replaced and the missed finish is delivered once', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-rewatch-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const watchers = [];
+  const changes = [];
+  const state = (agent_state) => fs.writeFileSync(path.join(dir, 'gemini-' + A + '.json'), JSON.stringify({ agent_state }));
+  const waits = createGeminiWaits({ contextDir: dir, everyMs: 5, retryMs: 5, onChange: ids => changes.push(ids),
+    watch() { const watcher = new (require('node:events').EventEmitter)(); watchers.push(watcher); return watcher; } });
+  t.after(() => waits.close());
+  state('working');
+  await waits.start();
+  await until(() => changes.length, 'the first state');
+  assert.deepEqual(changes, [[A]]);
+  watchers[0].emit('error', new Error('overflow'));
+  state('idle');
+  await until(() => watchers.length === 2 && changes.length === 2, 'a new watch and the finish');
+  await pause(30);
+  assert.deepEqual(changes, [[A], [A]]);
+  assert.equal(waits.get(A).idle, true);
 });

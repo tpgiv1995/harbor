@@ -243,7 +243,10 @@ async function main() {
     await waitFor(cdp, "document.querySelector('.updates-menu') ? true : false", 'the updates menu');
     const rows = await cdp.eval("document.querySelectorAll('.upd-row').length");
     steps.push(`provider rows: ${rows}`);
-    if (rows !== 3) throw new Error(`expected 3 provider rows, saw ${rows}`);
+    if (rows !== 4) throw new Error(`expected 4 provider rows, saw ${rows}`);
+    const gemini = await cdp.eval("[...document.querySelectorAll('.upd-row')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim()).find((text) => /Gemini|Antigravity/.test(text)) || ''");
+    steps.push(`Gemini's row: ${JSON.stringify(gemini)}`);
+    if (!gemini) throw new Error('no row for Gemini');
     const inViewport = await cdp.eval(`(() => {
       const r = document.querySelector('.updates-menu').getBoundingClientRect();
       return r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1;

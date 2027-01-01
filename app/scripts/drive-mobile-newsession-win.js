@@ -112,6 +112,7 @@ async function makeFixture(root, realHome) {
     getSessionPreview: async () => null, focusLivePane: async () => ({ ok: true }),
   };
   const launches = [];
+  const sends = { take: null }; // what answers a message, set by namesArrive
   const composed = await composeServer({
     userDataDir, configFile: process.env.HARBOR_CONFIG_FILE, env: process.env,
     skipDaemonStart: true, selfOriginHosts: [], sidebar,
@@ -123,6 +124,7 @@ async function makeFixture(root, realHome) {
     sessionSend: {
       emitter: new EventEmitter(), getQueueState: () => ({ count: 0, items: [] }),
       async getMenu() { return null; }, async send(args) {
+        if (sends.take) return sends.take(args);
         if (args.provider !== 'codex' || !/^\/(?:effort|model) /.test(args.text)) throw Error('unexpected session send');
         return {ok:true};
       },
@@ -132,13 +134,14 @@ async function makeFixture(root, realHome) {
       launches.push(record);
       sessions.unshift({ id: NEW_ID, cwd: record.options.cwd, provider: 'codex',
         model: record.options.model || 'gpt-5.5', effort: record.options.effort || 'medium',
-        title: 'Fake Codex launch', isLive: true, lastActiveMs: Date.now() });
+        title: 'Fake Codex launch', isLive: true, paneId: 'fixture-pane', lastActiveMs: Date.now() });
       sidebar.emitter.emit('update', state);
     },
   });
   const address = await composed.listen({ host: '127.0.0.1', port: 0 });
   assert.equal(address.address, '127.0.0.1');
-  return { composed, launches, cursorModels, cursorSource, emptyCodexHome,
+  const list = (rows) => { sessions.splice(0, sessions.length, ...rows); state.model = { projects: [{ label: 'Model menu drive', sessions: [...rows] }] }; sidebar.emitter.emit('update', state); };
+  return { composed, launches, sends, list, sessions, cursorModels, cursorSource, emptyCodexHome,
     baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
@@ -178,7 +181,8 @@ async function drive(page, fx) {
   // (2026-11-09, Fable 5.2), with discovery off, the path a failed scan takes.
   await page.getByRole('button', { name: 'Claude', exact: true }).click();
   const fable = require('../src/main/providers/capabilities.js').MODEL_VERSION_SEED.find((row) => row.family === 'fable');
-  await expect(model.locator('option', { hasText: fable.label })).toHaveCount(1);
+  // The family's own row, and the pinned version under its own heading.
+  await expect(model.locator('option', { hasText: new RegExp(`^${fable.label.replace('.', '\\.')}$`) }).first()).toBeAttached();
   await screenshot(page, '00-claude-models');
   console.log(`PASS Claude: the phone offers ${fable.label}`);
   await page.getByRole('button', { name: 'Codex', exact: true }).click();
@@ -273,7 +277,7 @@ async function drive(page, fx) {
   // Offering a row proves nothing about what picking it launches. Last on purpose:
   // a Claude launch answers with its own session id and the app moves to it.
   await page.getByRole('button', { name: 'Claude', exact: true }).click();
-  const fableValue = await model.locator('option', { hasText: fable.label }).getAttribute('value');
+  const fableValue = await model.locator('option', { hasText: new RegExp(`^${fable.label.replace('.', '\\.')}$`) }).first().getAttribute('value');
   await model.selectOption(fableValue);
   await page.getByRole('button', { name: 'Start session', exact: true }).click();
   await expect.poll(() => fx.launches.length).toBe(2);
@@ -281,6 +285,189 @@ async function drive(page, fx) {
   assert.equal(claudeArgv[claudeArgv.indexOf('--model') + 1], fableValue);
   assert.match(fableValue, /fable/);
   console.log(`PASS Claude launch: picking ${fable.label} submitted ${fableValue}`);
+}
+
+// A new chat goes by its window until its program has written a record (`pane:`, then `live:`), and is renamed under the hands of
+// whoever is writing in it. 2026-12-31: its message box was taken down for one draw, the words stayed under the old name, and a
+// message on its way went out a second time inside the next one.
+async function namesArrive(page, fx) {
+  const others = [...fx.sessions];
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  const words = async () => (await box.innerText()).replace(/\u00a0/g, ' ').replace(/\n+/g, '\n').trim();
+  let n = 0;
+  for (const provider of ['claude', 'codex', 'gemini']) {
+    const open = async (names, drafts = {}) => {
+      n += 1;
+      const [paneId, real] = [`w${n}`, `${String(n).padStart(8, '0')}-3333-4333-8333-333333333333`];
+      const row = (id) => ({ id: id === 'real' ? real : `${id}:${paneId}`, cwd: others[0].cwd, provider, title: `Chat ${n}`, isLive: true, paneId, lastActiveMs: Date.now() });
+      const closed = () => ({ ...row('real'), isLive: false, paneId: null, title: `Chat ${n} before` });
+      const list = (id, more = []) => fx.list([...(id ? [row(id)] : []), ...more, ...others]);
+      // Until the phone shows it: the next name, or no chat at all while the list has neither.
+      const show = async (id) => {
+        list(id);
+        if (!id) return page.locator('.warm-empty').waitFor();
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('harbor-web-active'))).toBe(row(id).id);
+        return box.waitFor();
+      };
+      if (names[0] === 'real') fx.list([closed(), ...others]); else list(names[0]);
+      const sent = [];
+      fx.sends.take = (args) => new Promise((done) => { sent.push({ text: args.text, sessionId: args.sessionId, pane: args.pane?.paneId || null, done }); });
+      await page.evaluate(([active, saved]) => {
+        localStorage.setItem('harbor-web-active', active);
+        for (const [id, text] of saved) localStorage.setItem(`harbor-draft:${id}`, text);
+      }, [row(names[0]).id, Object.entries(drafts).map(([id, text]) => [row(id).id, text])]);
+      await page.reload();
+      await page.locator('.app-shell[data-connection="online"]').waitFor({ timeout: 20000 });
+      await box.click();
+      const saved = (id) => page.evaluate((key) => localStorage.getItem(key) || '', `harbor-draft:${row(id).id}`);
+      // To another chat, and back, by the list.
+      const pick = async (title) => {
+        await page.getByRole('button', { name: 'Switch session' }).click();
+        await page.locator('.session-browser').getByText(title).first().click();
+      };
+      const leave = async () => { await pick(others[1].title); await expect.poll(words).toBe(''); };
+      const back = () => pick(`Chat ${n}`);
+      const away = async () => { await leave(); await back(); };
+      const press = async () => { const had = sent.length; await page.getByRole('button', { name: 'Send', exact: true }).click(); await expect.poll(() => sent.length).toBe(had + 1); return sent.at(-1); };
+      return { paneId, closed, show, list, sent, saved, away, leave, back, press, real };
+    };
+    const type = (text) => page.keyboard.type(text, { delay: 2 });
+
+    for (const names of [['live', 'real'], ['pane', 'live', 'real'], ['live', null, 'real']]) {
+      const gap = names.includes(null);
+      // Nothing sent yet: the words, the caret, and the keyboard stay.
+      const a = await open(names);
+      await type('Check the');
+      for (const name of names.slice(1)) await a.show(name);
+      if (gap) await box.click();
+      await type(gap ? ' and more' : ' totals.');
+      assert.equal((await words()).replace(/\s+/g, ' '), gap ? await words() : 'Check the totals.', `${provider} ${names}`);
+      assert.match(await words(), /Check the/, `${provider} ${names}`);
+      await a.away();
+      assert.match(await words(), /Check the/, `${provider} ${names}: still there on coming back`);
+      assert.equal(await a.saved(names[0]), '', `${provider} ${names}: nothing is left under the old name`);
+
+      // A message on its way, and the next one being written.
+      for (const ok of [true, false]) {
+        const b = await open(names);
+        await type('Review the release.');
+        const first = await b.press();
+        await type(' Send me the list.');
+        for (const name of names.slice(1)) await b.show(name);
+        first.done(ok ? { ok: true } : { ok: false, reason: 'no' });
+        await expect.poll(words).toBe(ok ? 'Send me the list.' : 'Review the release. Send me the list.');
+        await b.away();
+        assert.equal(await words(), ok ? 'Send me the list.' : 'Review the release. Send me the list.', `${provider} ${names} ${ok}`);
+        if (!ok) continue;
+        const second = await b.press();
+        assert.match(second.text, /^Send me the list\./, `${provider} ${names}: the first one goes out once`);
+        assert.equal(second.sessionId, b.real);
+        second.done({ ok: true });
+      }
+
+      // The lasting name has a draft already.
+      const c = await open(names, { real: 'Keep the old copy.' });
+      await type('Review the release.');
+      const first = await c.press();
+      await type(' Send me the list.');
+      for (const name of names.slice(1)) await c.show(name);
+      assert.equal(await words(), 'Review the release. Send me the list.\nKeep the old copy.');
+      await expect(page.locator('.composer-send')).toBeDisabled(); // the first is not through yet
+      first.done({ ok: true });
+      await expect.poll(words).toBe('Send me the list.\nKeep the old copy.');
+      const second = await c.press();
+      assert.match(second.text.replace(/\n+/g, '\n'), /^Send me the list\.\nKeep the old copy\./);
+      second.done({ ok: true });
+      await expect.poll(words).toBe('');
+    }
+    // The name comes while another chat is open.
+    for (const drafts of [{}, { real: 'Keep the old copy.' }]) {
+      const old = drafts.real ? `\n${drafts.real}` : '';
+      for (const [early, ok] of [[true, true], [false, true], [true, false]]) { // the answer comes before the return, or after
+        const d = await open(['live', 'real'], drafts);
+        await type('Review the release.');
+        const first = await d.press();
+        await type(' Send me the list.');
+        await d.leave();
+        d.list('real');
+        const rest = `${ok ? '' : 'Review the release. '}Send me the list.${old}`;
+        const answer = () => first.done(ok ? { ok: true } : { ok: false, reason: 'no' });
+        if (early) { answer(); await page.waitForTimeout(100); }
+        await expect.poll(() => d.saved('real')).toMatch(/Send me the list\./);
+        await d.back();
+        if (!early) { await expect.poll(words).toBe(`Review the release. Send me the list.${old}`); answer(); }
+        await expect.poll(words).toBe(rest);
+        assert.equal(await d.saved('live'), '', `${provider}: nothing is left under the old name`);
+        const second = await d.press();
+        assert.equal(second.text.startsWith('Review the release.'), !ok, `${provider}: what went in goes out once`);
+        second.done({ ok: true });
+        await expect.poll(words).toBe('');
+      }
+    }
+    // A Gemini window rewound to its beginning goes by its pane again, and then has another conversation.
+    if (provider === 'gemini') {
+      const e = await open(['live', 'real']);
+      await e.show('real');
+      await e.show('live');
+      await box.click();
+      await type('Review the release.');
+      const first = await e.press();
+      await type(' Send me the list.');
+      await e.leave();
+      first.done({ ok: true });
+      await expect.poll(() => e.saved('live')).toBe('Send me the list.');
+      await e.back();
+      await e.show('real');
+      assert.equal(await words(), 'Send me the list.');
+    }
+    // /fork in a closed conversation: Harbor opens it, and the list, late, names only what that window went on to.
+    if (provider === 'gemini') {
+      for (const early of [true, false]) { // the next message is sent before the list comes, or after
+        const f = await open(['real']);
+        await type('/fork ');
+        const command = await f.press();
+        assert.equal(command.pane, null);
+        await type('Only in the new chat.');
+        command.done({ ok: true, paneId: f.paneId });
+        await expect.poll(words).toBe('Only in the new chat.');
+        await expect(page.locator('.composer-send')).toBeEnabled();
+        if (!early) {
+          f.list('live', [f.closed()]); // what it went on to, under any other name
+          await expect.poll(() => page.evaluate(() => localStorage.getItem('harbor-web-active'))).toBe(`live:${f.paneId}`);
+          assert.equal(await words(), 'Only in the new chat.');
+        }
+        const next = await f.press();
+        assert.deepEqual([next.sessionId, next.pane], [early ? f.real : `live:${f.paneId}`, f.paneId], 'it names the window the command opened');
+        next.done({ ok: true, paneId: f.paneId });
+        await expect.poll(words).toBe('');
+      }
+      // The list names what the window went on to before the command is answered.
+      for (const behind of ['Only in the new chat.', '']) {
+        const g = await open(['real']);
+        await type('/fork ');
+        const command = await g.press();
+        await type(behind);
+        g.list('live', [g.closed()]);
+        // The phone has it: its own copy of the list names it.
+        await expect.poll(() => page.evaluate((id) => Object.entries(localStorage).some(([key, value]) => !key.startsWith('harbor-draft:') && value.includes(id)), `live:${g.paneId}`), { timeout: 15000 }).toBe(true);
+        command.done({ ok: true, paneId: g.paneId });
+        await expect.poll(() => page.evaluate(() => localStorage.getItem('harbor-web-active'))).toBe(`live:${g.paneId}`);
+        await expect.poll(words).toBe(behind);
+        await expect.poll(() => g.saved('real')).toBe(''); // the command is not written again in the old one
+        if (!behind) continue;
+        await type(' And more.'); // the keyboard has not gone anywhere
+        const next = await g.press();
+        assert.match(next.text, /^Only in the new chat\. And more\./);
+        assert.deepEqual([next.sessionId, next.pane], [`live:${g.paneId}`, g.paneId]);
+        next.done({ ok: true, paneId: g.paneId });
+        await expect.poll(words).toBe('');
+      }
+    }
+    console.log(`PASS ${provider}: a chat that gets its name keeps its words, and sends each of them once`);
+  }
+  await screenshot(page, '06-renamed-chat');
+  fx.sends.take = null;
+  fx.list(others);
 }
 
 async function main() {
@@ -304,6 +491,7 @@ async function main() {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await drive(page, fx);
+    await namesArrive(page, fx);
     assert.deepEqual(errors, [], 'no browser runtime errors');
     assert.deepEqual(fx.composed.isolation.signalCalls, [], 'no process signals');
     console.log('PASS mobile new-session drive: no real launches, no daemon, no process signals');

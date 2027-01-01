@@ -35,6 +35,7 @@ function createNotifier(opts = {}) {
 
   // pane_id -> last known agent_status
   const prevStatus = new Map();
+  const conversations = new Map();
   // Pending entries for the current coalesce window
   let pending = [];
   let coalesceTimer = null;
@@ -140,6 +141,18 @@ function createNotifier(opts = {}) {
     const newStatus = data.agent_status;
     if (!paneId || !newStatus) return;
 
+    // A scan can delay a finish until after an in-pane Gemini switch.
+    if (data.sessionId) {
+      const current = sessionOf(paneId);
+      if (current && current !== data.sessionId) return;
+      if (conversations.has(paneId) && conversations.get(paneId) !== data.sessionId) {
+        prevStatus.delete(paneId);
+        deferred.delete(paneId);
+        acknowledgePane(paneId);
+      }
+      conversations.set(paneId, data.sessionId);
+    }
+
     // Claude reports "working" for as long as Harbor holds its question.
     if (newStatus === WORKING && asking.has(paneId)) return;
     const prev = prevStatus.get(paneId);
@@ -196,6 +209,7 @@ function createNotifier(opts = {}) {
   const settled = (status) => status === 'idle' || status === 'done';
 
   function onBackgroundChanged() {
+    for (const paneId of conversations.keys()) if (getPaneState(paneId)?.alive === false) conversations.delete(paneId);
     // A pane that closed takes what was waiting for it along.
     for (const paneId of new Set([...pending.map((entry) => entry.paneId), ...unacknowledgedPanes])) {
       if (getPaneState(paneId)?.alive !== false) continue;
@@ -246,6 +260,7 @@ function createNotifier(opts = {}) {
     if (coalesceTimer) { clearTimeout(coalesceTimer); coalesceTimer = null; }
     pending = [];
     prevStatus.clear();
+    conversations.clear();
     deferred.clear();
     asking.clear();
     unacknowledgedPanes.clear();

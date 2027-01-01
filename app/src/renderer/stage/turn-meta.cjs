@@ -36,10 +36,10 @@ function turnMetaLabel(meta) {
 // Waiting says so; a delivery that took 10 s or more says how long; a quick one
 // says nothing. Blocks from before this change carry no state and show nothing.
 const QUEUE_WAIT_WORTH_SHOWING_MS = 10_000;
-function queueStateLabel(block) {
+function queueStateLabel(block, provider = 'claude') {
   if (!block?.queued || !block.queueState) return null;
   if (block.queueState === 'taken-back') return 'Taken back before Claude read it';
-  if (block.queueState === 'waiting') return 'Waiting in Claude\'s queue: it reads this at its next step';
+  if (block.queueState === 'waiting') return provider === 'gemini' ? 'Waiting: Gemini reads this when its turn ends' : 'Waiting in Claude\'s queue: it reads this at its next step';
   const waited = Date.parse(block.deliveredTs) - Date.parse(block.ts);
   if (!Number.isFinite(waited) || waited < QUEUE_WAIT_WORTH_SHOWING_MS) return null;
   return `Waited ${formatDuration(waited)} in Claude's queue`;
@@ -48,7 +48,7 @@ function queueStateLabel(block) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // The window header's count of what still waits, with who sent it.
 // held: Harbor's own queue, not typed yet. later: scheduled ones; one that asks counts as late.
-function queueChip(queue, { held = [], later = [], formatTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) } = {}) {
+function queueChip(queue, { provider = 'claude', held = [], later = [], formatTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) } = {}) {
   const typed = Number(queue?.waiting) || 0;
   const own = held.filter((item) => item.status === 'queued').length;
   const waiting = typed + own;
@@ -66,7 +66,9 @@ function queueChip(queue, { held = [], later = [], formatTime = (ms) => new Date
   const since = Number.isFinite(oldest) ? ` The oldest was sent at ${formatTime(oldest)}.` : '';
   return {
     label,
-    title: `${plural(typed, 'message waits', 'messages wait')} for Claude's next step${parts.length ? ` (${parts.join(', ')})` : ''}. Claude reads its queue between tool calls, so a long step holds them.${since}`,
+    title: provider === 'gemini'
+      ? `${plural(typed, 'message waits', 'messages wait')} for Gemini's turn to end${parts.length ? ` (${parts.join(', ')})` : ''}.${since}`
+      : `${plural(typed, 'message waits', 'messages wait')} for Claude's next step${parts.length ? ` (${parts.join(', ')})` : ''}. Claude reads its queue between tool calls, so a long step holds them.${since}`,
   };
 }
 
@@ -81,13 +83,14 @@ function queueChip(queue, { held = [], later = [], formatTime = (ms) => new Date
 // named wherever the button is not.
 // Background results count in the header chip but not here: Stop is for Pat's
 // own messages and other sessions' messages.
-function queueSendNowHint(queue, { button = false } = {}) {
+function queueSendNowHint(queue, { button = false, provider = 'claude' } = {}) {
+  const name = provider === 'gemini' ? 'Gemini' : 'Claude';
   const from = queue?.from || {};
   const n = (Number(from.you) || 0) + (Number(from.peer) || 0);
   if (n <= 0) return null;
   return {
-    status: `${plural(n, 'message waits', 'messages wait')} in Claude's queue${button ? '' : `. Stop sends ${n === 1 ? 'it' : 'them'} now`}`,
-    stopTitle: `Stop Claude's current step so it reads your ${plural(n, 'queued message', 'queued messages')} now (Esc)`,
+    status: `${plural(n, 'message waits', 'messages wait')} in ${name}'s queue${button ? '' : `. Stop sends ${n === 1 ? 'it' : 'them'} now`}`,
+    stopTitle: `Stop ${name}'s current ${provider === 'gemini' ? 'turn' : 'step'} so it reads your ${plural(n, 'queued message', 'queued messages')} now (Esc)`,
   };
 }
 

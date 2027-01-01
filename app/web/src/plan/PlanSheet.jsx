@@ -1,5 +1,6 @@
 import { AccessMark, CloseMark } from '../../../src/renderer/Marks.jsx';
 import React from 'react';
+import { sessionUsage } from '../../../src/renderer/folder-summary.cjs';
 import resetFormat from '../../../src/renderer/sidebar/usage-reset.cjs';
 import { planName } from '../../../src/shared/plan-options.cjs';
 import { PlanLetter } from '../capability/PlanChoices.jsx';
@@ -39,14 +40,14 @@ export function PlanSheet({ open, onClose, client, session, profiles }) {
       <div className="mobile-sheet-scroll">
         {error ? <p className="sheet-error" role="alert">{error}</p> : null}
         {ids.length ? <div className="plan-columns" aria-hidden="true"><span>5 hours</span><span>Week</span></div> : null}
-        <div className="plan-list">{ids.map((id) => { const data = usage[id] || {}; const active = current === id; const notice = loginNotice(data.login); return <article className={`plan-card${active ? ' active' : ''}`} key={id}>
+        <div className="plan-list">{ids.map((id) => { const active = current === id; const data = sessionUsage(usage[id], active ? session?.id : null) || {}; const notice = data.signedOut ? { state: 'ended', text: data.reason } : loginNotice(data.login); return <article className={`plan-card${active ? ' active' : ''}`} key={id}>
           <PlanLetter plan={profiles?.find((plan) => plan.id === id)} name={planName(profiles, id)} />
-          <header><strong>{planName(profiles, id)}<AccessMark plan={profiles?.find((plan) => plan.id === id)} /></strong><small>{active ? 'This session' : data.email || emails[id] || ''}</small></header>
+          <header><strong>{planName(profiles, id)}<AccessMark plan={profiles?.find((plan) => plan.id === id)} /></strong><small>{active ? 'This session' : data.email || emails[id]}</small>{data.pool === '3p' && <small>Partner models</small>}</header>
           {/* A plan's login end (usage-reset.cjs loginNotice, 2026-12-19): an
               ended plan's old numbers mean nothing, so only the notice shows. */}
           {notice?.state === 'ended' ? null : <>
           {/* A Codex plan can have the weekly window only. */}
-          {data.provider === 'codex' && data.fiveHourPct == null ? <span /> : <Meter label="5 hours" value={data.fiveHourPct} resetsAt={data.fiveHourResetsAt} rolled={data.fiveHourRolled} kind="fiveHour" data={data} />}
+          {['codex', 'gemini'].includes(data.provider) && data.fiveHourPct == null ? <span /> : <Meter label="5 hours" value={data.fiveHourPct} resetsAt={data.fiveHourResetsAt} rolled={data.fiveHourRolled} kind="fiveHour" data={data} />}
           <Meter label="Week" value={data.weeklyPct} resetsAt={data.weeklyResetsAt} rolled={data.weeklyRolled} kind="weekly" data={data} />
           </>}
           {notice ? <p className={`plan-login ${notice.state}`}>{notice.text}</p> : null}

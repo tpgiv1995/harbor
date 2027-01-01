@@ -30,8 +30,8 @@ fs.mkdirSync(profile, { recursive: true });
 const work = path.join(root, 'work');
 fs.mkdirSync(work, { recursive: true });
 
-const run = (args, env = {}) => execFileSync(process.execPath, [AI, ...args], {
-  cwd: work,
+const run = (args, env = {}, cwd = work) => execFileSync(process.execPath, [AI, ...args], {
+  cwd,
   env: {
     ...process.env, HARBOR_AI_DRY_RUN: '1', HARBOR_CONFIG_FILE: config, HARBOR_AGY_BIN: fakeAgy,
     USERPROFILE: profile, HOME: profile, ...env,
@@ -185,7 +185,7 @@ test('the dry run writes nothing: the per-folder settings file appears only on a
 });
 
 test('the daemon allowlist passes a Gemini pane its USERPROFILE override, no self-update and the context dir, and only to Gemini panes', () => {
-  const source = { USERPROFILE: 'D:\\other-root', HARBOR_CONTEXT_DIR: 'D:\\ctx', CLAUDE_CONFIG_DIR: 'D:\\claude', HARBOR_GEMINI_PERMISSION: 'ask' };
+  const source = { USERPROFILE: 'D:\\other-root', HARBOR_CONTEXT_DIR: 'D:\\ctx', CLAUDE_CONFIG_DIR: 'D:\\claude', HARBOR_GEMINI_PERMISSION: 'ask', HARBOR_GEMINI_LAUNCH_ID: 'unique' };
   const gemini = sessiondChildEnv(source, { agent: 'gemini' });
   assert.equal(gemini.USERPROFILE, 'D:\\other-root');
   assert.equal(gemini.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
@@ -194,6 +194,8 @@ test('the daemon allowlist passes a Gemini pane its USERPROFILE override, no sel
   const claude = sessiondChildEnv(source, { agent: 'claude' });
   assert.equal(claude.AGY_CLI_DISABLE_AUTO_UPDATE, undefined, 'the allowlist keeps other variables out of every other child');
   assert.equal(claude.HARBOR_CONTEXT_DIR, undefined);
+  assert.equal(gemini.HARBOR_GEMINI_LAUNCH_ID, 'unique');
+  assert.equal(claude.HARBOR_GEMINI_LAUNCH_ID, undefined);
   assert.equal(gemini.HOME, claude.HOME, 'HOME is untouched: agy ignores it, so a Gemini pane never moves it');
   assert.notEqual(claude.USERPROFILE, 'D:\\other-root', 'another provider\'s child never follows a Gemini root');
   // Another Google account travels to the pane whole: its folder, and what makes agy read the sign-in in it.
@@ -265,4 +267,62 @@ test('a server-capable pin runs standalone for both new and resumed panes', () =
     assert.ok(args.includes('--no-server'));
     assert.notEqual(args[args.indexOf('--settings') + 1], SETTINGS(work), 'older panes need a compatible file');
   }
+});
+
+test('resume maps the status label through the selected account in the configured cache', () => {
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const { folderKey } = require('../../src/main/providers/gemini-config.js');
+  const label = 'Orchestrator (Neon)';
+  seedRecord(id, { home: profile, conversation_id: id, model: { display_name: label } });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.writeFileSync(path.join(cacheDir, 'gemini-models.json'), JSON.stringify({ rows: [],
+    accounts: { [folderKey(profile)]: [{ label, id: 'gemini-pro-orchestrator-neon' }] } }));
+  assert.deepEqual(words(run(['--provider', 'gemini', '--resume-id', id])).slice(-2), ['--model', 'gemini-pro-orchestrator-neon']);
+});
+
+test('a reopen restores approved folders only where allowed, with replacement and removal', () => {
+  const id = '44444444-3333-4444-8555-666666666666';
+  const contextDir = path.join(profile, '.cache', 'harbor', 'context');
+  const { keepPermissionOfPane } = require('../../src/main/providers/gemini-launch.js');
+  keepPermissionOfPane(id, modern(['--permission', 'auto', '--add-dir', root]), { contextDir });
+  const dirs = (...args) => {
+    const argv = modern(['--resume-id', id, ...args]);
+    return argv.filter((_, i) => argv[i - 1] === '--add-dir');
+  };
+  assert.deepEqual(dirs(), [root]);
+  assert.deepEqual(dirs('--permission', 'ask'), [root]);
+  assert.deepEqual(dirs('--permission', 'plan'), []);
+  assert.deepEqual(dirs('--permission', 'full'), []);
+  assert.deepEqual(dirs('--add-dir', profile), [profile]);
+  assert.deepEqual(dirs('--clear-dirs'), []);
+});
+
+test('outside Gemini owner must release this exact conversation before resume', () => {
+  const { assertGeminiIdle } = require('../../../bin/harbor-bin.cjs');
+  const listing = 'Saved conversations: 2\n' + CONV + '  512.0 KB  2026-12-31 17:35  active  idle';
+  assert.throws(() => assertGeminiIdle(CONV, listing), /running elsewhere/);
+  assert.doesNotThrow(() => assertGeminiIdle(CONV, listing.replace('active  idle', 'idle  active')));
+  assert.doesNotThrow(() => assertGeminiIdle(CONV, ''), 'no word of it is no reason to keep a person out of their own chat');
+});
+
+test('pasting a Gemini resume runs the selected launcher under PowerShell, including spaces and apostrophes', {
+  skip: process.platform !== 'win32',
+}, () => {
+  const { resumeCommandForProfile } = require('../../src/renderer/profiles.cjs');
+  const cwd = path.join(root, "one's project");
+  const configHome = path.join(root, "team's home");
+  fs.mkdirSync(cwd);
+  fs.mkdirSync(configHome);
+  seedRecord(CONV, { permission: 'plan' });
+  const invocation = require('../../src/main/script-exec.js').scriptInvocation(AI);
+  const line = resumeCommandForProfile(null, [], CONV, undefined, { platform: 'win32', configHome, invocation, cwd }, 'gemini');
+  const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    "$env:PATH = ''; $env:ELECTRON_RUN_AS_NODE = 'prior'; " + line + "; if ($env:ELECTRON_RUN_AS_NODE -ne 'prior') { exit 2 }"], {
+    cwd: root, encoding: 'utf8', windowsHide: true, env: {
+      ...process.env, HARBOR_AI_DRY_RUN: '1', HARBOR_CONFIG_FILE: config, HARBOR_AGY_BIN: agy16,
+      USERPROFILE: profile, HOME: profile,
+    },
+  });
+  assert.equal(output.trim(), run(['--provider', 'gemini', '--here', '--resume-id', CONV, '--home', configHome], { HARBOR_AGY_BIN: agy16 }, cwd));
+  assert.ok(output.includes(settingsPathFor(cwd, cacheDir, true, 'plan')));
 });

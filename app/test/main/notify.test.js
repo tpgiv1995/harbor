@@ -374,3 +374,21 @@ test('a finish notification never quotes the latest progress', () => {
   assert.doesNotMatch(JSON.stringify(calls), /Thinking/);
   notifier.destroy();
 });
+
+test('a Gemini finish belongs to the same conversation as its work, even when scanning delays it', () => {
+  let sessionId = 'old';
+  const notices = [];
+  const n = createNotifier({ getPaneState: () => ({ sessionId }), notify: (_title, body) => notices.push(body) });
+  const tell = (state, id = sessionId) => n.onAgentStatusChanged(agentStatusEvent('same', state, { sessionId: id }));
+  tell('working');
+  sessionId = 'next';
+  tell('idle', 'old');
+  tell('idle');
+  n._flushNow();
+  assert.deepEqual(notices, []);
+  tell('working');
+  tell('idle');
+  n._flushNow();
+  assert.equal(notices.length, 1);
+  n.destroy();
+});

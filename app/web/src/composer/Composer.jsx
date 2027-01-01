@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useRpc } from '../rpc/rpc-context.jsx';
 import { useSend } from './use-send.js';
 import { AttachChips } from '../attach/AttachChips.jsx';
@@ -10,10 +11,12 @@ import { LiveVoiceBar } from '../voice/LiveVoiceBar.jsx';
 import { SlashPalette, useSlashState } from '../slash/SlashPalette.jsx';
 import { useComposerLiveVoice } from './use-composer-live-voice.js';
 import { composerActions, hasDraft } from './composer-actions.cjs';
-import { readPlain, setSelectionOffsets, writePlain } from './plain-text.cjs';
+import onTheirWay from './on-their-way.cjs';
+import { getSelectionOffsets, readPlain, setSelectionOffsets, writePlain } from './plain-text.cjs';
 import './composer.css';
 import { replyStore, useQuestionReply } from '../../../src/renderer/stage/use-question-reply.js';
 import { askerOf } from '../../../src/renderer/stage/question-reply.cjs';
+import draftStore from '../../../src/renderer/draft-store.cjs';
 import '../slash/slash.css';
 import '../voice/voice.css';
 
@@ -60,12 +63,14 @@ export function Composer({
   currentSession.current = sessionId;
   const [text, setText] = useState(() => readDraft(sessionId));
   const draftSession = useRef(sessionId);
-  useEffect(() => {
-    // A different session in the same mount starts from that session's draft.
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useLayoutEffect(() => {
+    // The same box under another session is a Gemini window that went on to another conversation, one without a draft of its own
+    // (session-follow.cjs chatMount): what stands in the box goes along. Every other switch builds a new box.
     if (draftSession.current !== sessionId) {
+      writeDraft(draftSession.current, '');
       draftSession.current = sessionId;
-      setText(readDraft(sessionId));
-      return;
     }
     writeDraft(sessionId, text);
   }, [sessionId, text]);
@@ -79,6 +84,16 @@ export function Composer({
   // The message box is a plain-text editable element, not a textarea: Safari's
   // AutoFill offers contact details only in input/textarea/select (plain-text.cjs).
   const boxRef = useRef(null);
+  const [following, setFollowing] = useState(false); // a message sent from this conversation's box before this one is still on its way
+  const onItsWay = useRef(null); // the message on its way out of this box, with the box as it changes since (draft-store watchSent)
+  useLayoutEffect(() => {
+    const left = onTheirWay.take(currentSession.current);
+    if (left) { left.box = setText; left.over = () => setFollowing(false); onItsWay.current = left; setFollowing(true); }
+    return () => {
+      const own = onItsWay.current;
+      if (own && !own.done) { own.box = null; own.over = null; onTheirWay.leave(currentSession.current, own); }
+    };
+  }, []);
   // Where the caret goes after code (not typing) changes the draft.
   const pendingCaret = useRef(null);
   useEffect(() => { const focus = () => boxRef.current?.focus(); window.addEventListener('harbor-focus-composer',focus); return () => window.removeEventListener('harbor-focus-composer',focus); }, []);
@@ -88,11 +103,12 @@ export function Composer({
     sessionId ? { id: sessionId, paneId, provider, home } : null,
   );
   const { addFiles, attachments, clearPaths, error: attachmentError, remove, uploading } = useAttachments();
-  const { cancel, interrupt, queue, send, sending, status } = useSend({
+  const { cancel, interrupt, queue, send, sending: sendingHere, status } = useSend({
     sessionId,
     paneId,
     onSent,
   });
+  const sending = sendingHere || following; // its words stand in the box until the answer comes: a second Send would take them along
 
   const commands = capabilities?.commands || [];
   const slash = useSlashState(text, commands);
@@ -109,6 +125,7 @@ export function Composer({
     onTranscribed: (append, transcription) => onTranscribed(append, transcription),
   });
   const liveVoice = useComposerLiveVoice();
+  useLayoutEffect(() => { onItsWay.current?.watch.see(text); }, [text]);
 
   // The box shows the draft. Typing flows the other way (onInput reads the box),
   // so this writes only when the draft changed somewhere else: a saved draft, a
@@ -118,7 +135,14 @@ export function Composer({
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    if (readPlain(box) !== text) writePlain(box, text);
+    const shown = readPlain(box);
+    if (shown !== text) {
+      // Somebody is writing behind words that just went out: the caret keeps its place, counted from the end. At the start, the
+      // rest of the sentence landed in front of its beginning (2026-12-31).
+      const at = !pendingCaret.current && document.activeElement === box ? getSelectionOffsets(box) : null;
+      writePlain(box, text);
+      if (at) pendingCaret.current = { start: Math.max(0, at.start + text.length - shown.length), end: Math.max(0, at.end + text.length - shown.length) };
+    }
     const caret = pendingCaret.current;
     if (caret) {
       pendingCaret.current = null;
@@ -182,15 +206,25 @@ export function Composer({
   const submit = async () => {
     if (disabled || offline || sending || uploading || !actions.sendReady) return;
     const images = attachments.map((attachment) => attachment.path);
-    const sentSessionId = sessionId;
-    const sentText = text;
+    const own = { watch: draftStore.watchSent(sessionId, text), box: setText, over: null, done: false };
+    onItsWay.current = own;
     const result = await send(text, images);
-    if (currentSession.current !== sentSessionId) return;
-    if (result.ok) {
-      // Clear only what was sent: anything typed while the send was in flight
-      // is a new draft, and wiping it (and its saved copy) lost words that
-      // were never sent (2026-10-21, second review).
-      setText((current) => (current === sentText ? '' : current));
+    // Clear only what was sent: anything typed while the send was in flight
+    // is a new draft, and wiping it (and its saved copy) lost words that
+    // were never sent (2026-10-21, second review).
+    // At once: a key pressed before the next draw would put the sent words back (src/renderer/index.jsx onDraftClear).
+    // That draw can take this box down, and put another one up that has the message now.
+    for (let cleared = null; result.ok && own.box && own.box !== cleared;) {
+      cleared = own.box;
+      flushSync(() => cleared(own.watch.left));
+    }
+    own.done = true;
+    own.over?.();
+    if (onItsWay.current === own) onItsWay.current = null;
+    // No box of this conversation is open: the sent words leave its saved draft, or they would stand in the next one again.
+    const at = onTheirWay.end(own);
+    if (at && result.ok) writeDraft(at, own.watch.left(readDraft(at)));
+    if (result.ok && mounted.current) {
       clearPaths(images);
       setSlashDismissed(false);
     }
@@ -354,6 +388,8 @@ export function Composer({
             autoCorrect="on"
             autoCapitalize="sentences"
             inputMode="text"
+            onBeforeInputCapture={(event) => onItsWay.current?.watch.over(event.currentTarget)}
+            onPasteCapture={(event) => onItsWay.current?.watch.over(event.currentTarget)}
             onInput={(event) => {
               // Typing owns the caret: a pick that left the draft unchanged must
               // not move it on the next keystroke.

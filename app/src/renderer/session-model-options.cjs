@@ -63,4 +63,16 @@ function sessionEffortOptions({ providerOptions, model, effort }) {
   return { levels, effort: levels.includes(effort) ? effort : (fallback || 'default') };
 }
 
-module.exports = { optionsForPlan, effortLabel, sessionModelOptions, sessionEffortOptions };
+// A Gemini window names its model with the effort at its end (gemini-4-neon-high); the menus list families.
+const geminiFamily = (id) => (/^gemini-/.test(id || '') ? id.replace(/-(?:none|low|medium|high|xhigh|max)$/, '') : id);
+
+// Gemini's one command for both: the model's id with the effort at its end. `current` is the effort the session has: it
+// goes along when the model is changed alone and the new one has it. A model without levels takes none.
+function geminiSwitchCommand({ providerOptions, model, effort, current }) {
+  if (!model) return effort ? `/effort ${effort}` : null;
+  const levels = (providerOptions?.effortsByModel?.[model] || []).filter((value) => value !== 'default');
+  const level = [effort, current].find((value) => levels.includes(value));
+  return `/model ${model}${level ? `-${level}` : ''}`;
+}
+
+module.exports = { geminiFamily, geminiSwitchCommand, optionsForPlan, effortLabel, sessionModelOptions, sessionEffortOptions };

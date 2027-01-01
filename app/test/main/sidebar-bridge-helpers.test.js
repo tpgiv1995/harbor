@@ -424,3 +424,16 @@ test('two actions that wait for one answer go in the order they came', async (t)
   await Promise.all([first, second, third]);
   assert.deepEqual(order, [['a', true], ['b', true], ['c', true]]);
 });
+
+test('a provisional fold cannot unlink or reassign a saved helper', async t => {
+  let answer = linked;
+  const bridge = await setup(t, async () => answer);
+  for (const delegatedBy of [{}, { [HELPER]: 'other' }]) {
+    answer = { provisional: true, parents: [], built: { groups: [], dispatches: [{ resumeId: HELPER }], delegatedBy } };
+    await bridge.refreshDelegations();
+    assert.equal(bridge.getHistoryRow(HELPER).delegatedBy, LEAD);
+  }
+  answer = { ...answer, provisional: false };
+  await bridge.refreshDelegations();
+  assert.equal(bridge.getHistoryRow(HELPER).delegatedBy, 'other');
+});

@@ -203,7 +203,8 @@ function Content({ panel, session, data, onSend, pane, onQuote }) {
     <div hidden={Boolean(stack.length)} className="sp-base">
       {panel.tab === 'Artifacts' && <Address go={(url) => props.open(url)} />}
       {panel.tab === 'Artifacts' && <Artifacts {...props} refresh={props.refresh + '/' + made} visible={!stack.length} />}
-      {panel.tab === 'Changes' && <Changes {...props} key={Boolean(data?.header) ? 'ready' : 'opening'} />}
+      {panel.tab === 'Changes' && <Changes {...props}
+        refresh={[props.refresh, data?.header?.reviewRevision, data?.header?.rewindWarning].join('/')} key={Boolean(data?.header) ? 'ready' : 'opening'} />}
       {panel.tab === 'Files' && <Files {...props} />}
       {panel.tab === 'Ask' && <Side {...{ session, pane, onQuote }} onClose={panel.close} />}
       {panel.tab === 'Activity' && <Activity {...props} session={session} working={working} />}

@@ -615,18 +615,20 @@ test('setup accepts discovered Codex Ultra and rejects it for a model without it
 
 const GEMINI_BIN = '/opt/agy/agy';
 function withGemini(state, patch = {}) {
-  return { ...state, gemini: { ...state.gemini, enabled: true, bin: GEMINI_BIN, home: '', ...patch } };
+  const { home, ...rest } = patch;
+  const accounts = [{ ...state.gemini.accounts[0], configHome: home ?? state.gemini.userProfile }];
+  return { ...state, gemini: { ...state.gemini, enabled: true, bin: GEMINI_BIN, accounts, ...rest } };
 }
 
 test('the providers step is named for all three optional CLIs', () => {
   assert.equal(model.STEPS.find((step) => step.id === 'providers').title, 'Codex, Cursor and Gemini');
 });
 
-test('Gemini opens on only when agy was found, with the found path and no home named', () => {
+test('Gemini opens on only when agy was found, with the found path and the user profile', () => {
   const absent = model.initialState(detectedLinux());
   assert.equal(absent.gemini.enabled, false);
   assert.equal(absent.gemini.bin, '');
-  assert.equal(absent.gemini.home, '', 'empty means: your own profile folder');
+  assert.equal(absent.gemini.accounts[0].configHome, '/home/tester');
   assert.equal(absent.gemini.userProfile, '/home/tester');
 
   const found = model.initialState(detectedLinux({
@@ -669,12 +671,12 @@ test('an enabled Gemini needs a binary, and a named home must be an absolute fol
   assert.deepEqual(noBin.errors.map((e) => e.field), ['gemini.bin']);
   assert.match(noBin.errors[0].message, /agy binary path, or turn Gemini off/);
   const relative = model.stepValidation('providers', withGemini(base, { home: 'agy-root' }));
-  assert.deepEqual(relative.errors.map((e) => e.field), ['gemini.home']);
+  assert.deepEqual(relative.errors.map((e) => e.field), ['gemini.accounts.0.configHome']);
   assert.equal(model.canAdvance('providers', withGemini(base, { home: '/srv/agy-root' })), true);
   assert.equal(model.canAdvance('providers', withGemini(base, { home: 'D:\\agy-root' })), true);
   // No profile folder known and no home named: nothing to write for configHome.
   const lost = model.stepValidation('providers', withGemini({ ...base, gemini: { ...base.gemini, userProfile: '' } }));
-  assert.deepEqual(lost.errors.map((e) => e.field), ['gemini.home']);
+  assert.deepEqual(lost.errors.map((e) => e.field), ['gemini.accounts.0.configHome']);
   // Off, none of it matters.
   assert.equal(model.canAdvance('providers', { ...base, gemini: { ...base.gemini, enabled: false, bin: '', home: 'relative' } }), true);
 });
@@ -724,7 +726,7 @@ test('Finish writes the Gemini provider and a Gemini profile that holds no crede
   assert.equal(profile.label, 'Gemini');
   assert.equal(profile.email, null);
   assert.equal(profile.isDefault, false);
-  // No home named: the folder is the user's own profile, the one agy already uses.
+  // The initial home is the profile agy already uses.
   assert.equal(profile.configHome, '/home/tester');
   assert.ok(!/token|secret|password|api[-_]?key|credential/i.test(JSON.stringify(config.providers.gemini) + JSON.stringify(profile)));
   const derived = deriveDefaults(config, runtime());
@@ -738,10 +740,10 @@ test('running the wizard again keeps every Gemini account, and edits the one on 
   const own = { id: 'gemini', label: 'Gemini', letter: 'G', color: '#8ab4f8', provider: 'gemini', configHome: '/home/tester', email: null, isDefault: false };
   const saved = { setup: { completed: true }, profiles: [second, own], providers: { gemini: { enabled: true, bin: GEMINI_BIN } } };
   const state = model.initialState(detectedLinux(), saved);
-  assert.equal(state.gemini.home, '');
+  assert.equal(state.gemini.accounts[1].configHome, '/home/tester');
   const geminis = model.configFromWizard(state, saved).profiles.filter((p) => p.provider === 'gemini');
-  assert.deepEqual(geminis.map((p) => [p.id, p.configHome]), [['gemini', '/home/tester'], ['gemini-second', '/home/tester/.gemini-second']]);
-  assert.deepEqual(geminis[1], second);
+  assert.deepEqual(geminis.map((p) => [p.id, p.configHome]), [['gemini-second', '/home/tester/.gemini-second'], ['gemini', '/home/tester']]);
+  assert.deepEqual(geminis[0], second);
 });
 
 test('a named Gemini home becomes the profile’s configHome', () => {
@@ -774,13 +776,13 @@ test('a re-run opens on what was saved: Gemini’s answer, binary and home survi
   const reopened = model.initialState(detectedLinux(), saved);
   assert.equal(reopened.gemini.enabled, true);
   assert.equal(reopened.gemini.bin, GEMINI_BIN);
-  assert.equal(reopened.gemini.home, '/srv/agy-root');
+  assert.equal(reopened.gemini.accounts[0].configHome, '/srv/agy-root');
 
-  // A profile whose home IS the user's profile folder reads back as "no home named", in any spelling.
+  // Preserve the entered path, including case on a POSIX file system.
   const plain = { ...model.configFromWizard(withGemini(model.initialState(detectedLinux())), {}), setup: { completed: true } };
-  assert.equal(model.initialState(detectedLinux(), plain).gemini.home, '');
+  assert.equal(model.initialState(detectedLinux(), plain).gemini.accounts[0].configHome, '/home/tester');
   const shouty = { ...plain, profiles: plain.profiles.map((p) => (p.provider === 'gemini' ? { ...p, configHome: '/HOME/tester/' } : p)) };
-  assert.equal(model.initialState(detectedLinux(), shouty).gemini.home, '');
+  assert.equal(model.initialState(detectedLinux(), shouty).gemini.accounts[0].configHome, '/HOME/tester/');
 
   // Turned off on purpose while the binary is still installed: stays off.
   const off = { ...saved, providers: { ...saved.providers, gemini: { enabled: false, bin: GEMINI_BIN } } };
@@ -879,4 +881,46 @@ test('providers: the badge letter stays distinct past the tenth codex account', 
   for (let i = 0; i < 16; i += 1) accounts.push(model.seedCodexAccount({}, accounts.length, accounts));
   assert.equal(new Set(accounts.map((a) => a.letter)).size, 16);
   assert.ok(accounts.every((a) => a.letter.length === 1));
+});
+
+test('Gemini preserves a custom primary and separate POSIX homes, and rejects a duplicate', () => {
+  const first = { provider: 'gemini', id: 'sky', configHome: '/home/tester', label: 'Sky', color: '#102030', textColor: '#ffffff', letter: 'S', email: null, isDefault: true };
+  const second = { ...first, id: 'night', configHome: '/home/Tester', label: 'Night', isDefault: false };
+  const saved = { setup: { completed: true }, profiles: [first, second], providers: { gemini: { enabled: true, bin: GEMINI_BIN } } };
+  const state = model.initialState(detectedLinux(), saved);
+  assert.deepEqual(model.configFromWizard(state, saved).profiles.filter(p => p.provider === 'gemini'), saved.profiles);
+  assert.equal(model.canAdvance('providers', state), true);
+  state.gemini.accounts[1].configHome = '/home/other/../tester/.';
+  assert.equal(model.canAdvance('providers', state), false);
+  const next = model.seedGeminiAccount(state);
+  assert.ok(!saved.profiles.some(p => p.id === next.id));
+});
+
+test('Setup adds a separate Google home, edits its identity, selects its default, and signs in there', async t => {
+  const { component, named, nodes, text } = require('../support/jsx-component.js');
+  const view = component(path.resolve(__dirname, '../../src/renderer/setup/steps/ProvidersStep.jsx'), 'ProvidersStep');
+  const original = global.window;
+  const calls = [];
+  global.window = { harbor: { setup: { login: async payload => { calls.push(payload); return { launched: true }; } } } };
+  t.after(() => { view.unmount(); global.window = original; });
+  let state = withGemini(model.initialState(detectedLinux()));
+  const patch = change => { state = change(state); };
+  const card = () => {
+    const child = named(view.render({ state, patch, errors: [] }), 'GeminiCard')[0];
+    return child.type(child.props);
+  };
+  nodes(card()).find(n => n.type === 'button' && text(n) === 'Add another Gemini account').props.onClick();
+  const second = state.gemini.accounts[1];
+  assert.notEqual(second.configHome, state.gemini.accounts[0].configHome);
+  const row = () => nodes(card()).filter(n => n.props?.className === 'setup-subcard')[1];
+  named(row(), 'TextInput')[0].props.onChange('Night');
+  nodes(row()).find(n => n.props?.type === 'color').props.onChange({ target: { value: '#123456' } });
+  nodes(row()).find(n => n.props?.type === 'radio').props.onChange();
+  await named(row(), 'GeminiAccount')[0].props.onSignIn();
+  assert.deepEqual(calls, [{ provider: 'gemini', configHome: second.configHome, bin: GEMINI_BIN }]);
+  const saved = model.configFromWizard(state);
+  const preferred = saved.profiles.find(p => p.provider === 'gemini' && p.isDefault);
+  assert.deepEqual([preferred.id, preferred.label, preferred.color], [second.id, 'Night', '#123456']);
+  nodes(row()).find(n => n.type === 'button' && text(n) === 'Remove').props.onClick();
+  assert.equal(state.gemini.accounts.length, 1);
 });

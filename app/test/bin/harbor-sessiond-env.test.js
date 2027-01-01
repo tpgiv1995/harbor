@@ -55,3 +55,13 @@ test('every dormancy override the policy reads reaches a daemon started from the
   const env = cleanDaemonEnv();
   DORMANCY_ENV.forEach((n, i) => assert.equal(env[n], String(i + 1), n));
 });
+
+test('startup and recovery keep the exact context and Gemini roots', (t) => {
+  const { cleanDaemonEnv } = require('../../../bin/harbor-sessiond');
+  for (const name of ['HARBOR_GEMINI_STATE_ROOTS', 'HARBOR_CONTEXT_DIR']) {
+    const saved = process.env[name];
+    t.after(() => { if (saved === undefined) delete process.env[name]; else process.env[name] = saved; });
+    process.env[name] = path.join(__dirname, 'own folder', name);
+    assert.equal(cleanDaemonEnv()[name], process.env[name]);
+  }
+});

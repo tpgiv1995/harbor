@@ -24,7 +24,7 @@ for (const viewport of [844, 400]) for (const extras of [0, 100]) test(`composer
     const code = buildSync({ entryPoints: [entry], bundle: true, external: ['*'], write: false, platform: 'node', format: 'cjs' }).outputFiles[0].text;
     const module = { exports: {} };
     const stubs = { useRpc: () => ({}), useSend: () => ({ queue: { count: 0 } }), useAttachments: () => ({ attachments: [] }), useCapabilities: () => ({ capabilities: {} }), useVoiceDraft: () => ({ voiceState: {} }), useSlashState: () => ({ chrome: {} }), useComposerLiveVoice: () => null, useQuestionReply: () => null,
-      composerActions: () => ({ stop: false, sendReady: false }), hasDraft: () => false,
+      take: () => null, leave() {}, composerActions: () => ({ stop: false, sendReady: false }), hasDraft: () => false,
       readPlain: () => '', writePlain() {}, setSelectionOffsets() {} };
     new Function('require', 'module', 'exports', code)(id => id === 'react' ? react : stubs, module, module.exports);
     // The box ref is the first one that starts empty (the caret ref after it

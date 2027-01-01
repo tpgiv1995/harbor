@@ -5,8 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { cursorAuthFile } = require('../../shared/cursor-auth.cjs');
-const { resolveGeminiConfig, folderKey, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('./gemini-config.js');
-const { QUOTA_WINDOWS, contextDirFromEnv } = require('./gemini-status-tee.cjs');
+const { nativeAgy, resolveGeminiConfig, folderKey, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('./gemini-config.js');
+const { contextDirFromEnv } = require('./gemini-status-tee.cjs');
 // The rail's own wording for a plan's login end (usage-reset.cjs), so the
 // title-bar menu, the rail and the phone say it the same way.
 const { loginNotice } = require('../../renderer/sidebar/usage-reset.cjs');
@@ -294,54 +294,78 @@ function createRequestCache(now) {
 
 // Gemini (Google's Antigravity CLI, `agy`): `agy -p /usage --output-format json` is answered by the CLI itself (no
 // model turn, no tokens) with the account's quota groups, each a weekly and a 5-hour bucket of `remaining_fraction`
-// and `reset_time` (measured on agy 1.5.14, 2026-11-23). Harbor runs it only when the dropdown opens or refreshes,
+// and `reset_time` (measured on agy 1.5.14, 2026-11-23). Harbor runs it on demand,
 // through the shared one-minute cooldown, bounded to 10 seconds, with the CLI's self-updater switched off, and never
 // reads or passes the CLI's credentials. The window kinds match the Claude rows.
 const GEMINI_WINDOWS = { '5h': ['fiveHour', 300], weekly: ['weekly', 10080] };
-function geminiWindows(body) {
+function geminiBuckets(body, pool) {
   const groups = body?.command?.data?.groups;
   if (!Array.isArray(groups)) return null;
-  // The group the Gemini models share (Neon, Hydrogen, Flash); not the separate Claude/GPT or Argon groups.
-  // agy 1.6.4 dropped the 4 from the names it shows ("Gemini Neon"); the ids kept it.
-  const group = groups.find((g) => /^gemini models$/i.test(String(g?.name || '')))
-    || groups.find((g) => /gemini (?:4 )?neon/i.test(String(g?.description || '')));
-  if (!group || !Array.isArray(group.buckets)) return null;
-  const windows = [];
-  for (const b of group.buckets) {
-    const kind = GEMINI_WINDOWS[b?.window];
-    if (!kind || !finite(b.remaining_fraction)) continue;
-    const reset = stamp(b.reset_time);
-    windows.push({ kind: kind[0], windowMinutes: kind[1], usedPct: Math.max(0, Math.min(100, (1 - b.remaining_fraction) * 100)),
-      resetsAt: reset > 0 ? Math.floor(reset / 1000) : null, rolled: false });
-  }
+  // agy 1.6.4 dropped the 4 from the displayed names. Prefer the bucket id.
+  const group = groups.find(g => Array.isArray(g?.buckets) && g.buckets.some(b => b?.id === pool + '-' + b?.window))
+    || (pool === 'gemini' && groups.find(g => /^gemini models$/i.test(g?.name) || /gemini (?:4 )?neon/i.test(g?.description)));
+  return Array.isArray(group?.buckets) ? group.buckets : [];
+}
+
+function geminiWindow(suffix, bucket) {
+  const kind = GEMINI_WINDOWS[suffix];
+  if (!kind || bucket?.disabled || !finite(bucket?.remaining_fraction)) return null;
+  const reset = stamp(bucket.reset_time);
+  return { kind: kind[0], windowMinutes: kind[1], usedPct: Math.max(0, Math.min(100, (1 - bucket.remaining_fraction) * 100)),
+    resetsAt: reset > 0 ? Math.floor(reset / 1000) : null, rolled: false };
+}
+
+function geminiWindows(body, pool = 'gemini') {
+  const windows = (geminiBuckets(body, pool) || []).map(b => geminiWindow(b?.window, b)).filter(Boolean);
   return windows.length ? windows.sort((a, b) => a.windowMinutes - b.windowMinutes) : null;
 }
 
-// The same two windows from the status lines of the sessions in use (gemini-status-tee.cjs), the newest of each account,
-// so a look at the usage starts no process while one was used in the last minutes. An account that is absent: ask the CLI.
+// A redraw dates the session, never its allowances. Two sessions may each
+// have the newest reading for a different window of the same account.
 const STATUS_LINE_MS = 3 * 60_000;
-async function statusLineUsage(contextDir, nowMs, io) {
-  const newest = new Map();
-  for (const name of await io.readdir(contextDir).catch(() => [])) {
+// A look nobody asked for (the rail's refresh, once a minute) starts agy for an account no more often than Harbor renews an
+// idle Claude plan (usage.js). Between two, what was last read stays up with its time.
+const GEMINI_QUIET_MS = 30 * 60_000;
+async function statusLineUsage(contextDir, nowMs, io, platform, identities) {
+  const accounts = new Map();
+  const files = new Set(await io.readdir(contextDir).catch(() => []));
+  for (const name of identities.keys()) if (!files.has(name)) identities.delete(name);
+  for (const name of files) {
     if (!/^gemini-[0-9a-f-]{36}\.json$/i.test(name)) continue;
     const file = path.join(contextDir, name);
     try {
-      if (nowMs - (await io.stat(file)).mtimeMs > STATUS_LINE_MS) continue;
-      const record = JSON.parse(await io.readFile(file, 'utf8'));
-      const age = nowMs - record.quotaAtMs;
-      const key = record.home && folderKey(record.home);
-      if (record.quota && key && age >= 0 && age <= STATUS_LINE_MS && !(newest.get(key)?.quotaAtMs > record.quotaAtMs)) newest.set(key, record);
+      // An idle chat still owns its cost and pool. Keep only those facts for an
+      // unchanged old file, never its allowances. The tee replaces files by rename.
+      const stat = await io.stat(file);
+      const stamp = [stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join(':');
+      const fresh = nowMs - stat.mtimeMs <= STATUS_LINE_MS;
+      let identity = identities.get(name);
+      let record;
+      if (fresh || identity?.stamp !== stamp) {
+        record = JSON.parse(await io.readFile(file, 'utf8'));
+        if (!record.home) continue;
+        const pool = /^([a-z0-9-]+)-(5h|weekly)$/.exec(record.quotaBucket)?.[1] || null;
+        identity = { stamp, key: folderKey(record.home, platform), pool, cost: finite(record.cost) ? record.cost : null };
+        identities.set(name, identity);
+      }
+      const { key, pool, cost } = identity;
+      const seen = accounts.get(key) || { buckets: new Map(), sessions: {} };
+      accounts.set(key, seen);
+      seen.sessions[name.slice(7, -5)] = { pool, cost };
+      if (!fresh) continue;
+      const written = record.writtenAtMs ?? record.quotaAtMs;
+      if (written <= nowMs && nowMs - written <= STATUS_LINE_MS && written >= (seen.written || 0)) {
+        Object.assign(seen, { written, pool, planType: record.planType, cost });
+      }
+      for (const [id, bucket] of Object.entries(record.quota || {})) {
+        const atMs = record.bucketTimes?.[id] ?? record.quotaAtMs;
+        if (atMs <= nowMs && nowMs - atMs <= STATUS_LINE_MS && atMs > (seen.buckets.get(id)?.atMs || 0)) {
+          seen.buckets.set(id, { bucket, atMs });
+        }
+      }
     } catch { /* being replaced: the next look has it */ }
   }
-  const usage = new Map();
-  for (const [key, record] of newest) {
-    const buckets = QUOTA_WINDOWS.filter((id) => record.quota[id]).map((id) => ({ ...record.quota[id], window: id.slice('gemini-'.length) }));
-    const windows = geminiWindows({ command: { data: { groups: [{ name: 'Gemini Models', buckets }] } } });
-    // Enough by itself only when it knows both windows and neither has begun anew since.
-    const whole = QUOTA_WINDOWS.every((id) => Date.parse(record.quota[id]?.reset_time) > nowMs);
-    if (windows) usage.set(key, { windows, atMs: record.quotaAtMs, whole });
-  }
-  return usage;
+  return accounts;
 }
 
 function runAgyUsage(bin, agyHome, account = null) {
@@ -349,11 +373,12 @@ function runAgyUsage(bin, agyHome, account = null) {
     const { execFile } = require('node:child_process');
     const root = account ? null : agyHome;
     let signedOut = false;
-    const child = execFile(bin, [...geminiAccountArgs(account), '-p', '/usage', '--output-format', 'json', '--settings', '{"disableSlashCommands":false}'], {
+    const args = [...geminiAccountArgs(account), '-p', '/usage', '--output-format', 'json', '--settings', '{"disableSlashCommands":false}'];
+    const child = execFile(bin, args, {
       cwd: account || root || undefined,
       env: { ...geminiChildEnv(process.env, { root, account }), ...(root ? { HOME: root } : {}) },
       windowsHide: true, timeout: 10_000, maxBuffer: 1 << 20, encoding: 'utf8',
-    }, (error, stdout) => resolve({ error, stdout: String(stdout || ''), signedOut }));
+    }, (error, stdout, stderr) => resolve({ error, stderr, stdout: String(stdout || ''), signedOut }));
     // Signed out, agy prints a sign-in link and waits for a code nobody will type, so that is the answer.
     let said = '';
     child.stderr?.on('data', (text) => {
@@ -377,7 +402,7 @@ function createPlanUsageProvider({
   fetchImpl = globalThis.fetch,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
-  runGeminiUsage = runAgyUsage,
+  configuredBin, onGeminiPlans, runGeminiUsage = runAgyUsage,
 } = {}) {
   let flight;
   const cachedRequest = createRequestCache(now);
@@ -729,64 +754,107 @@ function createPlanUsageProvider({
   }
   // Where Gemini's CLI is: the one shared resolver (gemini-config.js); no CLI found means no Gemini row at all.
   function geminiConfig() {
-    return resolveGeminiConfig({ env, home, platform, io });
+    return resolveGeminiConfig({ env, home, platform, io, configuredBin });
   }
 
   // One row for the sign-in this Windows user has and one for each profile that is an account of its own. A single profile
   // on another folder is the only account there is, so the first row then stands for nobody and is left out.
-  async function geminiPlans({ manual = false } = {}) {
-    const cfg = await geminiConfig();
-    if (!cfg) return [];
-    const named = profiles.filter((p) => p?.provider === 'gemini' && p.configHome).map((p) => ({ ...p, account: geminiAccountRoot(p.configHome, { home }) }));
-    const first = named.find((p) => !p.account);
-    const seen = offline ? new Map() : await statusLineUsage(contextDirFromEnv(env), now(), io);
-    return Promise.all([
-      ...(first || !named.length ? [geminiPlan(cfg, { manual, seen: seen.get(folderKey(home)), id: 'gemini:default', label: first?.label || 'Gemini', email: first?.email || null })] : []),
-      ...named.filter((p) => p.account).map((p) => geminiPlan(cfg, { manual, seen: seen.get(folderKey(p.account)), id: `gemini:${p.id}`, label: p.label || p.id, email: p.email || null, account: p.account })),
-    ]);
+  const identities = new Map();
+  let geminiFlight;
+  function geminiPlans({ manual = false, quiet = false } = {}) {
+    if (manual || quiet) return readGeminiPlans(manual, quiet);
+    geminiFlight ??= readGeminiPlans(false).finally(() => { geminiFlight = null; });
+    return geminiFlight;
   }
 
-  // Two can answer: the CLI, asked at most once a minute, and the status line of a session in use. What is known is kept
-  // for each window by itself, and only a newer reading replaces it, so neither can take the other back in time.
-  const geminiKnown = new Map(); // account -> { windows: kind -> { window, atMs }, signedOutMs }
-  async function geminiPlan(cfg, { id, label, email, seen, account = null, manual = false }) {
-    const key = account || cfg.bin;
-    if (!geminiKnown.has(key)) geminiKnown.set(key, { windows: new Map(), signedOutMs: 0 });
+  async function readGeminiPlans(manual, quiet = false) {
+    const cfg = await geminiConfig();
+    if (!cfg) return [];
+    const named = profiles.filter(p => p?.provider === 'gemini');
+    const seen = offline ? new Map() : await statusLineUsage(contextDirFromEnv(env), now(), io, platform, identities);
+    return Promise.all((named.length ? named : [{}]).map(profile => {
+      const account = geminiAccountRoot(profile.configHome, { home, platform });
+      return geminiPlan(cfg, { manual, quiet, seen: seen.get(folderKey(account || home, platform)), profile, account });
+    }));
+  }
+
+  const meterId = (profile, account) => account ? 'gemini:' + profile.id : 'gemini:default';
+  const geminiKnown = new Map();
+  async function geminiPlan(cfg, { profile, seen, account, manual, quiet }) {
+    const id = meterId(profile, account);
+    const label = profile.label || profile.id || 'Gemini';
+    const key = folderKey(account || home, platform);
+    if (!geminiKnown.has(key)) geminiKnown.set(key, { windows: new Map(), signedOutMs: 0, askedMs: -Infinity });
     const known = geminiKnown.get(key);
-    const observe = ({ windows, atMs }) => { for (const window of windows) if (!(known.windows.get(window.kind)?.atMs > atMs)) known.windows.set(window.kind, { window, atMs }); };
-    const newestMs = () => Math.max(0, ...[...known.windows.values()].map((reading) => reading.atMs));
+    const current = seen?.pool || 'gemini';
+    const pools = new Set([current, ...Object.values(seen?.sessions || {}).map(s => s.pool).filter(Boolean)]);
+    const observe = (pool, suffix, bucket, atMs) => {
+      if (!GEMINI_WINDOWS[suffix] || (!bucket?.disabled && !finite(bucket?.remaining_fraction))) return;
+      const name = pool + '-' + suffix;
+      if (atMs > known.signedOutMs && !(known.windows.get(name)?.atMs > atMs)) {
+        known.windows.set(name, { window: geminiWindow(suffix, bucket), atMs });
+      }
+    };
+    const reading = (pool, suffix) => {
+      const row = known.windows.get(pool + '-' + suffix);
+      return row && (quiet || now() - row.atMs <= STATUS_LINE_MS) && row.atMs > known.signedOutMs ? row : null;
+    };
+    const suffixes = Object.keys(GEMINI_WINDOWS);
+    const sample = (pool, allowOld = false) => {
+      const fresh = suffixes.map(suffix => reading(pool, suffix)).filter(row => row?.window && (allowOld || now() - row.atMs <= STATUS_LINE_MS));
+      const windows = fresh.map(({ window }) => window.resetsAt && window.resetsAt * 1000 <= now()
+        ? { ...window, usedPct: 0, resetsAt: null, rolled: true } : window);
+      return { windows, unavailable: !windows.length,
+        updatedAt: fresh.length ? new Date(Math.min(...fresh.map(r => r.atMs))).toISOString() : null };
+    };
     const shape = (reason, signedOut = false) => {
-      const good = !reason;
+      const samples = Object.fromEntries([...pools].map(pool => [pool, sample(pool)]));
+      const main = quiet ? sample(current, true) : samples[current];
       return {
-        provider: 'gemini', id, label, email, planType: null,
-        // A window whose time has passed since it was read has begun anew.
-        windows: good ? [...known.windows.values()].map(({ window }) => (window.resetsAt && window.resetsAt * 1000 <= now() ? { ...window, usedPct: 0, resetsAt: null, rolled: true } : window))
-          .sort((a, b) => a.windowMinutes - b.windowMinutes) : [],
-        resets: null, source: good ? 'cli' : null, updatedAt: good ? new Date(newestMs()).toISOString() : null,
-        unavailable: !good, reason: reason || null, ...(signedOut ? { signedOut: true } : {}),
+        provider: 'gemini', id, account: profile.id || null, label, email: profile.email || null,
+        planType: signedOut ? null : seen?.planType || null, pool: current,
+        ...(finite(seen?.cost) && !signedOut ? { cost: seen.cost } : {}),
+        ...(!signedOut && seen?.sessions ? { sessions: seen.sessions, pools: samples } : {}),
+        ...main, resets: null, source: main.unavailable ? null : 'cli',
+        reason: main.unavailable ? reason : null, ...(signedOut ? { signedOut: true } : {}),
       };
     };
     if (offline) return shape('Online usage checks are disabled.');
-    if (seen) observe(seen);
-    const lineIsEnough = seen?.whole && seen.atMs >= newestMs() && seen.atMs > known.signedOutMs;
-    if (!manual && lineIsEnough) return shape(null);
-    const signedOut = `${label} is signed out: start a Gemini session on this plan and sign in with Google there.`;
+    try { nativeAgy(cfg.bin, platform); } catch (error) { return shape(error.message); }
+    for (const pool of pools) for (const suffix of suffixes) {
+      const row = seen?.buckets.get(pool + '-' + suffix);
+      if (row) observe(pool, suffix, row.bucket, row.atMs);
+    }
+    const complete = [...pools].every(pool => suffixes.every(suffix => {
+      const row = reading(pool, suffix);
+      return row && now() - row.atMs <= STATUS_LINE_MS && (!row.window || row.window.resetsAt * 1000 > now());
+    }));
+    if (!manual && complete) return shape('No enabled Gemini usage windows.');
+    const signedOut = `${label} is signed out. Open Setup and sign in with Google for this plan.`;
+    if (quiet && now() - known.askedMs < GEMINI_QUIET_MS) {
+      const out = known.signedOutMs && [...pools].every(pool => sample(pool).unavailable);
+      return shape(out ? signedOut : 'No reading yet. Open the plans to read it now.', Boolean(out));
+    }
+    known.askedMs = now();
     const result = await cachedRequest(`gemini:${key}`, `${cfg.bin}\0${account || cfg.agyHome || ''}`, async () => {
       const run = await runGeminiUsage(cfg.bin, cfg.agyHome, account);
       if (run.signedOut) return { signedOut: true, atMs: now() };
       let body = null;
       try { body = JSON.parse(run.stdout); } catch { body = null; }
-      const windows = body ? geminiWindows(body) : null;
-      if (windows) return { windows, atMs: now() };
+      const failure = [run.stderr, run.error?.message, body ? JSON.stringify(body.error) : run.stdout].join(' ');
+      if (/sign(?:ed)? (?:in|out)|unauthenticated|authentication (?:required|failed)|invalid_grant|(?:token|login|credential|session).*expired|\b401\b/i.test(failure)) {
+        return { signedOut: true, atMs: now() };
+      }
+      if (body?.command?.data?.groups) return { body, atMs: now() };
       if (run.error?.killed) return { reason: 'Gemini usage read timed out after 10 seconds.' };
-      if (body?.error) return /sign in|authenticat/i.test(body.error) ? { signedOut: true, atMs: now() } : { reason: 'Gemini CLI could not read its usage.' };
       return { reason: 'Gemini CLI reported no usage windows.' };
     });
-    if (result.windows) observe(result);
     if (result.signedOut) known.signedOutMs = result.atMs;
-    if (known.signedOutMs && known.signedOutMs >= newestMs()) return shape(signedOut, true);
-    // A CLI that gave no answer does not hide a reading of the last minutes.
-    return now() - newestMs() <= STATUS_LINE_MS ? shape(null) : shape(result.reason);
+    for (const pool of pools) for (const bucket of geminiBuckets(result.body, pool) || []) {
+      observe(pool, bucket?.window, bucket, result.atMs);
+    }
+    if (known.signedOutMs && !(result.atMs > known.signedOutMs) && [...pools].every(pool => sample(pool).unavailable)) return shape(signedOut, true);
+    return shape(result.reason || 'Gemini CLI reported no usage windows.');
   }
 
   async function collect({ manual = false } = {}) {
@@ -796,6 +864,11 @@ function createPlanUsageProvider({
         && typeof p.id === 'string' && typeof p.label === 'string' && Array.isArray(p.windows)
         && p.windows.every((w) => w && typeof w.kind === 'string' && (w.usedPct == null || finite(w.usedPct))))) {
         throw new Error('Plan usage fixture is unreadable or invalid.');
+      }
+      for (const profile of profiles.filter(p => p.provider === 'gemini')) {
+        const id = meterId(profile, geminiAccountRoot(profile.configHome, { home, platform }));
+        const row = fixture.plans.find(plan => plan.provider === 'gemini' && plan.id === id);
+        if (row) row.account = profile.id;
       }
       return fixture;
     }
@@ -856,6 +929,7 @@ function createPlanUsageProvider({
       };
     }));
     const [claudePlans, codexPlans, cursor, gemini] = await Promise.all([plans, allCodexPlans(time), cursorPlan(), geminiPlans({ manual })]);
+    onGeminiPlans?.(gemini);
     return { generatedAt: new Date(now()).toISOString(), plans: [...claudePlans, ...codexPlans, cursor, ...gemini] };
   }
 
@@ -903,6 +977,10 @@ function createPlanUsageProvider({
     async getCodexPlans() {
       if (env.HARBOR_PLAN_USAGE_FIXTURE) return (await collect()).plans.filter((p) => p.provider === 'codex');
       return allCodexPlans(now(), true);
+    },
+    // Gemini's accounts alone, for the team chart, each with the profile it belongs to.
+    async getGeminiPlans(options) {
+      return env.HARBOR_PLAN_USAGE_FIXTURE ? (await collect()).plans.filter(p => p.provider === 'gemini') : geminiPlans(options);
     },
     // Cursor alone, for bin/harbor-lean's mechanical-work route: one read-only
     // request to Cursor's own usage endpoint, no Claude or Codex reads.

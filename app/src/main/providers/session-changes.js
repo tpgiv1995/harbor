@@ -21,6 +21,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { answerIndex, geminiFile, geminiEdits, geminiWrite, geminiResult } = require('./gemini-turns.js');
 const { openRolloutTail } = require('./rollout-reader.js');
 const { isApiRequestRecordBytes } = require('./claude-request-records.js');
 
@@ -52,6 +53,7 @@ const SAY = {
   unnumbered: 'The record does not give line numbers for these edits.',
   later: 'This file was changed again later. Line numbers are from the end of that turn.',
   unchecked: 'This file is too large to check. Each edit is shown as it was made.',
+  append: 'These lines were appended to the file.',
   overwritten: 'This file was written over, and the record does not show what changed.',
 };
 
@@ -399,56 +401,79 @@ function codexReader(state) {
   };
 }
 
-const unquoted = (value) => (typeof value === 'string' ? value.replace(/^"+|"+$/g, '') : null);
 const GEMINI_EDITS = new Set(['edit_file', 'replace_file_content', 'multi_replace_file_content', 'write_file', 'write_to_file']);
 
 // An edit result says "... starting at line 68 (+20/-0 lines)." The number is
 // used only when the old and new text give those same counts.
 function geminiEdit(args, result) {
-  const chunks = Array.isArray(args.ReplacementChunks) ? args.ReplacementChunks
-    : [{ TargetContent: args.Target ?? args.TargetContent ?? args.OldString ?? args.old_string, ReplacementContent: args.Replacement ?? args.ReplacementContent ?? args.NewString ?? args.new_string }];
+  const chunks = geminiEdits(args);
   const said = /Made 1 replacement\b[^\n]*starting at line (\d+) \(\+(\d+)\/-(\d+) lines\)/.exec(result);
   if (chunks.length === 1 && said) {
-    const lines = lineDiff(splitContent(unquoted(chunks[0]?.TargetContent)), splitContent(unquoted(chunks[0]?.ReplacementContent)));
+    const lines = lineDiff(splitContent(chunks[0].old_string), splitContent(chunks[0].new_string));
     const added = lines.filter((l) => l[0] === '+').length;
     const removed = lines.filter((l) => l[0] === '-').length;
     if (added === Number(said[2]) && removed === Number(said[3])) return [patched([{ oldStart: Number(said[1]), newStart: Number(said[1]), lines }])];
   }
-  return chunks.map((chunk) => loose(chunk?.TargetContent ?? '', chunk?.ReplacementContent ?? '')).reverse();
+  return chunks.map((chunk) => loose(chunk.old_string, chunk.new_string)).reverse();
 }
 
 function geminiReader(state) {
   const { store } = state;
-  let results = []; // newest first, until the response that asked for them
+  // Consume matched pairs as we read. Only an out-of-order or unanswered
+  // call holds up earlier changes, and only as far as the prompt.
+  const results = new Map();
+  const pending = [];
+  let boundary = Infinity;
+  function flush(final = false) {
+    let used = 0;
+    for (const { name, args, at, index } of pending) {
+      const result = results.get(index);
+      if (!result && !final) break;
+      used++;
+      if (!result) { state.unseen = true; continue; }
+      results.delete(index);
+      if (result.failed) continue;
+      const file = geminiFile(args);
+      if (!file) continue;
+      if (name.startsWith('write')) {
+        const content = args.Content ?? args.CodeContent ?? '';
+        const kind = geminiWrite(args, result.text);
+        if (kind === 'create') store.add(file, created(content), at);
+        else if (kind === 'append') store.add(file, { ...loose('', content), kind }, at);
+        else store.add(file, { ...writtenWhole(content), kind: 'overwrite' }, at);
+      } else for (const edit of geminiEdit(args, result.text)) store.add(file, edit, at);
+    }
+    if (used) pending.splice(0, used);
+    if (final) results.clear();
+  }
   return {
     line(line) {
       const o = parse(line);
-      if (!o) return;
-      if (state.older(timeOf(o.created_at))) return;
-      if (o.type === 'GENERIC') { results.push(o); return; }
-      if (o.type === 'USER_INPUT') { results = []; state.prompt(timeOf(o.created_at)); return; }
-      if (o.type !== 'PLANNER_RESPONSE') return;
-      const calls = Array.isArray(o.tool_calls) ? o.tool_calls : [];
-      const answers = results.reverse();
-      results = [];
-      for (let i = calls.length - 1; i >= 0; i -= 1) {
-        const name = String(calls[i]?.name || '');
-        const args = calls[i]?.args || {};
-        const answer = answers[i];
-        if (name === 'run_command') { if (writesFiles(args.CommandLine ?? args.command)) state.commands = true; continue; }
-        if (name === 'invoke_subagent') { state.helpers = true; continue; }
-        if (!GEMINI_EDITS.has(name) || !answer) continue;
-        const text = String(answer.content || '');
-        if (answer.status !== 'DONE' || answer.error || /Encountered error|Error invalid/.test(text.slice(0, 400))) continue;
-        const file = unquoted(args.Path ?? args.TargetFile ?? args.AbsolutePath ?? args.FilePath ?? args.file_path ?? args.path);
-        if (!file) continue;
-        if (name.startsWith('write')) {
-          const content = args.Content ?? args.CodeContent ?? '';
-          store.add(file, /Created file/.test(text) ? created(content) : writtenWhole(content), o.created_at);
-        } else for (const edit of geminiEdit(args, text)) store.add(file, edit, o.created_at);
+      if (!o || state.older(timeOf(o.created_at))) return;
+      // Windows agy 1.6.7 leaves the log intact on rewind. Its next prompt reuses the old step number.
+      if (Number.isInteger(o.step_index) && o.step_index >= boundary) { state.rewound = true; return; }
+      if (o.type === 'USER_INPUT') {
+        flush(true);
+        state.prompt(timeOf(o.created_at));
+        if (Number.isInteger(o.step_index)) boundary = o.step_index;
+      } else if (o.type === 'GENERIC' && Number.isInteger(o.step_index)) {
+        if (!results.has(o.step_index)) results.set(o.step_index, {
+          failed: o.status !== 'DONE' || geminiResult(o).failed,
+          // Copy the small receipt so a substring cannot keep a whole read_file result alive.
+          text: Buffer.from(String(o.content || '').slice(0, 1000)).toString(),
+        });
+        if (pending[0]?.index === o.step_index) flush();
+      } else if (o.type === 'PLANNER_RESPONSE' && Array.isArray(o.tool_calls)) {
+        for (let i = o.tool_calls.length - 1; i >= 0; i--) {
+          const { name, args = {} } = o.tool_calls[i] || {};
+          if (name === 'run_command' && writesFiles(args?.CommandLine ?? args?.command)) state.commands = true;
+          if (name === 'invoke_subagent') state.helpers = true;
+          if (GEMINI_EDITS.has(name) && args) pending.push({ name, args, at: o.created_at, index: answerIndex(o, i) });
+        }
+        flush();
       }
     },
-    end() {},
+    end() { flush(true); },
   };
 }
 
@@ -667,7 +692,8 @@ async function buildFile(entry, budget, limits) {
     removed,
     hunks: shown,
     truncated,
-    note: combined.why ? SAY[combined.why] : null,
+    note: own.some(edit => edit.kind === 'overwrite') ? SAY.overwritten
+      : own.every(edit => edit.kind === 'append') ? SAY.append : combined.why ? SAY[combined.why] : null,
     first: oldest.seq,
   };
 }
@@ -678,7 +704,7 @@ const failed = (reason) => ({ ok: false, reason, root: null, files: [], missing:
 
 // `sinceKey` is the time stamp of the prompt that began one turn (the `ts` its
 // conversation block carries); only that turn's changes are returned.
-async function sessionChanges({ file, provider = 'claude', sinceKey = null, limits: override } = {}) {
+async function sessionChanges({ file, provider = 'claude', root = null, sinceKey = null, limits: override } = {}) {
   if (provider === 'cursor') return { ok: true, root: null, files: [], missing: [SAY.cursor], tooBig: false };
   if (!Object.hasOwn(READERS, provider)) return { ok: true, root: null, files: [], missing: [SAY.unknown], tooBig: false };
   if (!file) return failed('gone');
@@ -689,7 +715,7 @@ async function sessionChanges({ file, provider = 'claude', sinceKey = null, limi
   const store = createStore(limits);
   const marks = []; // the prompts seen, newest first, with how much came after each
   const state = {
-    limits, store, root: null, reachedStart: false, turns: 0,
+    limits, store, root, reachedStart: false, turns: 0,
     commands: false, helpers: false, notebooks: false, rewound: false, unseen: false, cutShort: 0,
     prompt(ms, seq = store.seq) { state.turns += 1; marks.push({ ms, seq }); },
     older(ms) {

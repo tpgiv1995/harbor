@@ -13,7 +13,7 @@ const { subagentLabel } = turnMeta;
 // happened, and behind it the whole command and what came back. Loaded on demand.
 //
 // The value is { load(stepId) } where the session's file keeps each step
-// (Claude, Codex) and null where it does not, which leaves the rows as plain text.
+// (Claude, Codex, and Gemini) and null where it does not, which leaves the rows as plain text.
 export const StepSource = createContext(null);
 
 // Keep the existing status mark beside the verb.
@@ -37,7 +37,7 @@ export function StepDetail({ stepId, status }) {
     <div className="conv-step">
       {asked?.text ? <StepText label={asked.label} text={asked.text} cut={asked.cut} /> : null}
       {link ? <a className="conv-step-link" href={asked.url} target="_blank" rel="noopener noreferrer">Open this page</a> : null}
-      {answer?.text ? <StepText label={answer.refused ? 'Why it did not run' : 'Output'} text={answer.text} cut={answer.cut} failed={answer.failed && !answer.refused} /> : null}
+      {answer?.text ? <StepText label={answer.refused ? 'Why it did not run' : answer.label || 'Output'} text={answer.text} cut={answer.cut} failed={answer.failed && !answer.refused} /> : null}
       {answer?.pictures ? <p className="conv-step-note">{answer.pictures === 1 ? 'Its picture is in the conversation.' : `Its ${answer.pictures} pictures are in the conversation.`}</p> : null}
       {answer && !answer.text && !answer.pictures ? <p className="conv-step-note">No output.</p> : null}
       {!answer ? <p className="conv-step-note">{status === 'run' ? 'Still running. Its output shows here when it is done.' : 'No output was saved for this step.'}</p> : null}

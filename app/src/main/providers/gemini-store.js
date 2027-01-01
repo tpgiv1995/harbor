@@ -63,7 +63,7 @@ function geminiStoresFor({ homedir, profiles = [], roots = null } = {}) {
   };
   if (homedir) {
     const first = (profiles || []).find((profile) => profile?.provider === 'gemini' && profile.configHome && !geminiAccountRoot(profile.configHome, { home: homedir }));
-    add(geminiStoreRoot(homedir), first?.id ?? null, first?.configHome ?? null);
+    add(geminiStoreRoot(homedir), first?.id ?? null, first?.configHome ?? homedir);
   }
   for (const profile of profiles || []) {
     if (profile?.provider !== 'gemini' || !profile.configHome) continue;
@@ -174,6 +174,21 @@ function parseLastConversations(text) {
   return out;
 }
 
+// What a session calls a helper agent it started, and whether it stopped it: agy keeps one small file of each beside the
+// session's own record. "ALIVE" there says only that nobody stopped it. Null when there is none, or it will not be read.
+const helperPath = (root, parentId, id) => path.join(root, 'brain', String(parentId).toLowerCase(), '.system_generated',
+  'subagents', String(id).toLowerCase() + '.json');
+async function readHelper(storeRoot, parentId, id, onMissing) {
+  try {
+    const helper = JSON.parse(await fsp.readFile(helperPath(storeRoot, parentId, id), 'utf8'));
+    const { role, typeName } = helper.subagentDescriptor || {};
+    return { role: String(role || typeName || '').replace(/\s+/g, ' ').trim().slice(0, 200) || null, stopped: helper.state === 'SUBAGENT_STATE_KILLED' };
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') onMissing?.();
+    return null;
+  }
+}
+
 function sig(stat) { return stat ? `${stat.size}:${stat.mtimeMs}` : ''; }
 
 // Everything about one store that is not in its transcripts, re-read only when
@@ -234,6 +249,28 @@ function createStoreMeta({ root, minIntervalMs = 2000, now = Date.now, sqlite } 
     return state;
   }
 
+  // A role is written once, when the helper starts.
+  const roles = new Map();
+  const roleKey = (parent, child) => (parent + '/' + child).toLowerCase();
+  function invalidateRole(parent, child) { roles.delete(roleKey(parent, child)); }
+  async function roleOf(parentId, id, listing = false) {
+    const key = roleKey(parentId, id);
+    const held = roles.get(key);
+    if (held && !held.retry) return held.value;
+    if (held && now() < held.retry) {
+      // The list has a watcher. A direct lookup can run without one.
+      if (listing || !await fsp.stat(helperPath(root, parentId, id)).catch(() => null)) return null;
+      if (roles.get(key) !== held) return roleOf(parentId, id, listing);
+    }
+    const entry = {};
+    roles.set(key, entry);
+    entry.value = readHelper(root, parentId, id, () => { entry.retry = now() + 60_000; }).then(helper => {
+      if (!helper && !entry.retry && roles.get(key) === entry) roles.delete(key);
+      return helper?.role || null;
+    });
+    return entry.value;
+  }
+
   // The facts for one conversation id (any case), from every source there is.
   function factsFor(id) {
     const key = String(id).toLowerCase();
@@ -252,10 +289,10 @@ function createStoreMeta({ root, minIntervalMs = 2000, now = Date.now, sqlite } 
     };
   }
 
-  return { refresh, factsFor, state, files: [dbFile, walFile, historyFile, lastFile, annotationsDir], paths: { dbFile, historyFile, lastFile, annotationsDir } };
+  return { refresh, factsFor, roleOf, invalidateRole, state, files: [dbFile, walFile, historyFile, lastFile, annotationsDir], paths: { dbFile, historyFile, lastFile, annotationsDir } };
 }
 
 module.exports = {
   UUID_RE, geminiStoreRoot, geminiTranscriptPath, geminiStoresFor, unwrapUserRequest, workspaceFromUri,
-  loadSqlite, readSummaries, parseHistory, parseLastConversations, createStoreMeta,
+  loadSqlite, readHelper, readSummaries, parseHistory, parseLastConversations, createStoreMeta,
 };

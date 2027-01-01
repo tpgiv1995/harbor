@@ -79,15 +79,16 @@ test('a Gemini conversation lists in the same row shape as the other providers',
   const row = rows[0];
   assert.equal(row.id, IDS.typed);
   assert.equal(row.provider, 'gemini');
+  assert.equal(row.lineage?.startedMs, OLD.getTime(), 'the first step, independent of later edits and replies');
   assert.equal(row.path, file);
   // The typed words, out of <USER_REQUEST>, not agy's metadata blocks.
   assert.equal(row.title, 'Add a pricing page to the site.');
   assert.equal(row.firstPrompt, 'Add a pricing page to the site.');
   assert.match(row.lastActive, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   assert.equal(row.profileId, null);
-  assert.equal(row.configHome, null, 'the real profile needs no USERPROFILE override');
+  assert.equal(row.configHome, f.home, 'the original store names its owner without a configured profile');
   assert.equal(row.headless, false, 'an annotations file names it as typed');
-  assert.deepEqual(history.metaFor(IDS.typed), { provider: 'gemini', cwd: null, path: file });
+  assert.deepEqual(history.metaFor(IDS.typed), { provider: 'gemini', cwd: null, path: file, configHome: f.home });
 });
 
 test('no Gemini store at all lists nothing, raises nothing and does not force full walks', async (t) => {
@@ -382,4 +383,55 @@ test('a Gemini store that appears while Harbor runs is walked by itself', async 
   assert.ok(rows.some((row) => row.id === IDS.typed));
   assert.deepEqual(stat.mock.calls.map((call) => String(call.arguments[0])).filter((name) => /rollout-/.test(name)), []);
   assert.ok(stat.mock.calls.some((call) => String(call.arguments[0]) === file));
+});
+
+test('missing helper roles are read in batches once, then retried on a later listing', { skip: !sqlite }, async t => {
+  const f = await fixture(t);
+  let now = Date.now(), active = 0, peak = 0, reads = 0;
+  const ids = Array.from({ length: 24 }, (_, i) => IDS.child.slice(0, -3) + String(i + 100));
+  for (const id of ids) await f.write(id, 'work');
+  f.track(summariesDb(path.join(f.store, 'conversation_summaries.db'), ids.map(id => ({ id, parent: IDS.typed }))));
+  const history = f.track(make(f, { now: () => now }));
+  const read = fs.readFile;
+  t.mock.method(fs, 'readFile', async (file, ...args) => {
+    if (!String(file).includes('subagents')) return read(file, ...args);
+    reads++;
+    peak = Math.max(peak, ++active);
+    try { return await read(file, ...args); } finally { active--; }
+  });
+  for (let i = 0; i < 3; i++) await history.listSessions();
+  assert.equal(reads, ids.length);
+  assert.ok(peak > 1 && peak <= 8);
+  const folder = path.join(f.store, 'brain', IDS.typed, '.system_generated', 'subagents');
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(folder, ids[0] + '.json'), JSON.stringify({ subagentDescriptor: { role: 'Painter' } }));
+  now += 61_000;
+  assert.equal((await history.listSessions()).find(r => r.id === ids[0]).title, 'Painter');
+});
+
+test('old Gemini facts get start times behind the first list even when the common reader is aliased', async t => {
+  const f = await fixture(t);
+  const file = await f.write(IDS.print, 'old');
+  const saved = savedRows(path.join(f.dir, 'catalog.db'));
+  const { size, mtimeMs } = await fs.stat(file);
+  const { FACTS_FORMAT } = require('../../src/main/providers/provider-history.js');
+  saved.save({ put: [{ provider: 'gemini', id: IDS.print, path: file, size, mtimeMs, format: FACTS_FORMAT,
+    facts: { firstUser: 'cached', lineage: null } }], gone: [] });
+  const history = f.track(make(f, { saved }));
+  assert.equal((await history.listSessions())[0].title, 'cached');
+  assert.equal((await history.migrateEntries()).changed, 1);
+  assert.equal((await history.listSessions())[0].lineage.startedMs, OLD.getTime());
+  const next = f.track(make(f, { saved }));
+  await next.listSessions();
+  assert.equal((await next.migrateEntries()).changed, 0);
+});
+
+test('a remembered profile cannot move an original-store conversation to another account', async t => {
+  const f = await fixture(t);
+  const second = path.join(f.dir, 'second');
+  await f.write(IDS.typed, 'Original account');
+  const history = f.track(make(f, { profiles: [{ provider: 'gemini', id: 'other', configHome: second }] }));
+  await history.rememberKeeperIdentity({ id: IDS.typed, provider: 'gemini', cwd: WORK, profileId: 'other', configHome: second });
+  const [row] = await history.listSessions();
+  assert.deepEqual([row.profileId, row.configHome, row.cwd], [null, f.home, WORK]);
 });

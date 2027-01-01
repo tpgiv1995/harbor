@@ -11,7 +11,7 @@
 //   <contextDir>/gemini-<conversation_id>.json   written atomically (temp file then rename)
 //
 // Rules this script keeps, each pinned by test/providers/gemini-status-tee.test.js:
-//   - Before the first prompt there is no conversation id: it writes NOTHING.
+//   - An empty id clears only the launch binding. Rewinding to the first prompt does this on 1.6.7.
 //   - What still runs and how much of the plan is left are kept too (2026-12-31). agy says nothing of when a task began, so
 //     the record carries that forward from the one it replaces.
 //   - The payload's `email` (and every other field it does not name here) is never copied: the account is not
@@ -22,7 +22,7 @@
 //     USERPROFILE.
 //   - `ownerPid` is NOT recorded: agy is this process's GRANDPARENT (through cmd.exe) and Node cannot read that
 //     without a process query that costs seconds on Windows, which would run three times a second per pane. The
-//     linker matches a pane by its folder and start time instead (provider-session-link.js).
+//     keeper and this command inherit the same random launch id.
 //   - It prints one short plain line, which agy shows as its status row, and never fails loudly: a thrown error would
 //     draw agy's "Statusline Error" banner and 30 failures disable the status line for the session.
 
@@ -41,13 +41,14 @@ function stateDirOf(home) {
   return path.join(home, '.gemini', 'antigravity-cli');
 }
 
-// The windows the Gemini models share. The other buckets (3p-*) are the Claude and GPT models agy also sells.
-const QUOTA_WINDOWS = ['gemini-5h', 'gemini-weekly'];
-function quotaOf(payload) {
-  const kept = {};
-  for (const id of QUOTA_WINDOWS) {
-    const bucket = payload.quota?.[id];
-    if (num(bucket?.remaining_fraction) !== null) kept[id] = { remaining_fraction: bucket.remaining_fraction, reset_time: str(bucket.reset_time) };
+// agy names the tightest bucket for the selected model. Keep the other windows too:
+// a switch to a partner model must not reset the age of the Gemini readings.
+function quotaOf(payload, previous) {
+  const kept = { ...previous?.quota };
+  for (const [id, bucket] of Object.entries(payload.quota || {})) {
+    if (!/^[a-z0-9-]+-(5h|weekly)$/.test(id)) continue;
+    if (bucket?.disabled) kept[id] = { disabled: true };
+    else if (num(bucket?.remaining_fraction) !== null) kept[id] = { remaining_fraction: bucket.remaining_fraction, reset_time: str(bucket.reset_time) };
   }
   return Object.keys(kept).length ? kept : null;
 }
@@ -80,27 +81,32 @@ function runningOf(payload, previous, now) {
 
 // Since when these figures are known. The line is drawn again about three times a second with the figures it has, and
 // old ones must not pass for new, so only other figures count as a new reading.
-function quotaTime(quota, previous, now) {
-  if (!quota) return null;
-  return JSON.stringify(quota) === JSON.stringify(previous?.quota) ? (num(previous.quotaAtMs) ?? now) : now;
+function quotaTimes(quota, previous, now) {
+  return Object.fromEntries(Object.entries(quota || {}).map(([id, value]) => [id,
+    JSON.stringify(value) === JSON.stringify(previous?.quota?.[id])
+      ? previous.bucketTimes?.[id] ?? previous.quotaAtMs ?? now : now]));
 }
 
 // The record for one payload, or null when the payload has no conversation yet. Pure: tests drive it directly.
-function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previous = null, launchMs = null, permission = null } = {}) {
+function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previous = null, launchId = null, launchMs = null, permission = null } = {}) {
   if (!payload || typeof payload !== 'object') return null;
   const id = str(payload.conversation_id);
   if (!id || !CONVERSATION_ID_RE.test(id)) return null;
+  if (previous?.home && previous.home !== home) previous = null;
   const stateDir = stateDirOf(home);
   const model = payload.model && typeof payload.model === 'object' ? payload.model : null;
   const windowInfo = payload.context_window && typeof payload.context_window === 'object' ? payload.context_window : null;
   const usage = windowInfo?.current_usage && typeof windowInfo.current_usage === 'object' ? windowInfo.current_usage : null;
   // A line that says nothing about the plan does not unsay what an earlier one did.
-  const quota = quotaOf(payload) || previous?.quota || null;
+  const quota = quotaOf(payload, previous);
+  const bucketTimes = quotaTimes(quota, previous, now);
   const state = AGENT_STATES.has(payload.agent_state) ? payload.agent_state : str(payload.agent_state);
   return {
     provider: 'gemini',
     conversation_id: id,
     agent_state: state,
+    pending_input_count: Math.max(0, num(payload.pending_input_count) || 0),
+    launchId,
     tool_confirmation_pending: payload.tool_confirmation_pending === true,
     // The mode a resume brings back (shared/gemini-permission.cjs). A start outside Harbor names none and unsays none.
     permission: geminiPermissionNow(permission, payload.cycle_mode) ?? previous?.permission ?? null,
@@ -120,9 +126,13 @@ function buildTeeRecord(payload, { now = Date.now(), home = os.homedir(), previo
       } : null,
     } : null,
     quota,
-    quotaAtMs: quotaTime(quota, previous, now),
+    bucketTimes,
+    quotaAtMs: quota ? Math.max(...Object.values(bucketTimes)) : null,
+    quotaBucket: str(model?.quota_bucket),
+    planType: str(payload.plan_tier),
+    cost: num(payload.cost?.total_usd),
     // What ran in an earlier launch of this conversation ended with it, so its start times are nobody's now.
-    running: runningOf(payload, (previous?.launchMs ?? null) === launchMs ? previous?.running : null, now),
+    running: runningOf(payload, (previous?.launchId ?? null) === launchId && (previous?.launchMs ?? null) === launchMs ? previous?.running : null, now),
     launchMs,
     version: str(payload.version),
     home,
@@ -138,9 +148,29 @@ function teePathFor(contextDir, conversationId) {
 }
 
 // Atomic: a reader never sees half a record. The temp name carries the pid so two panes never share one.
-function writeTeeRecord(contextDir, record, { fsImpl = fs, pid = process.pid } = {}) {
+function writeTeeRecord(contextDir, record, { fsImpl = fs, pid = process.pid, previous } = {}) {
   fsImpl.mkdirSync(contextDir, { recursive: true });
   const target = teePathFor(contextDir, record.conversation_id);
+  const first = noteConversation(contextDir, record.launchId, record.home, record.conversation_id, fsImpl, pid);
+  if (first && first !== record.conversation_id) {
+    if (previous === undefined) {
+      try { previous = JSON.parse(fsImpl.readFileSync(target, 'utf8')); } catch { previous = null; }
+    }
+    // Live controls need this pane's mode. A later launch needs the mode the other conversation last had on its own. One that
+    // was born here (/clear, /fork) has had no other: the pane's is its own, or it would come back with the default, Full access.
+    if (!previous) {
+      // Harbor started it before, and agy has not reported it since (gemini-launch.js launchedFile).
+      try { previous = JSON.parse(fsImpl.readFileSync(path.join(contextDir, `gemini-mode-${record.conversation_id}.json`), 'utf8')); } catch { /* born here */ }
+    }
+    if (previous && (previous.resumeMode || previous.launchId !== record.launchId)) {
+      const { permission, launchId, launchMs } = previous.resumeMode || previous;
+      record = { ...record, resumeMode: { permission, launchId, launchMs } };
+    }
+  }
+  return atomicRecord(target, record, fsImpl, pid);
+}
+
+function atomicRecord(target, record, fsImpl = fs, pid = process.pid) {
   const temp = `${target}.tmp-${pid}`;
   fsImpl.writeFileSync(temp, JSON.stringify(record));
   try {
@@ -170,6 +200,50 @@ function contextDirFromEnv(env = process.env) {
 
 const teeHome = (env = process.env) => env.HARBOR_GEMINI_HOME || env.USERPROFILE || os.homedir();
 
+// One small pointer per launch, shared by the keeper, both clients, and commands run inside agy.
+// It changes only on a switch, even if no transcript exists. An empty string is a verified empty
+// composer. Null means there is no evidence yet. The next status refresh rebuilds a missing pointer.
+const launchFile = (dir, id) => path.join(dir, `gemini-launch-${id}.json`);
+function launchBinding(dir, launchId, home, fsImpl = fs) {
+  if (!CONVERSATION_ID_RE.test(launchId)) return null;
+  try {
+    const binding = JSON.parse(fsImpl.readFileSync(launchFile(dir, launchId), 'utf8'));
+    const key = require('./gemini-config.js').folderKey;
+    if (binding.launchId !== launchId || !binding.home || (home && key(binding.home) !== key(home))) return null;
+    return binding.conversation_id === '' || CONVERSATION_ID_RE.test(binding.conversation_id) ? binding : null;
+  } catch { return null; }
+}
+
+function launchConversation(dir, launchId, home) {
+  return home ? launchBinding(dir, launchId, home)?.conversation_id ?? null : null;
+}
+
+// The conversations this window has held, in order, and the one it holds now ('' is an empty composer, null no word yet). What
+// /clear or /fork made is the next one here, however late anybody looks.
+function launchTrail(dir, launchId, home) {
+  const held = home ? launchBinding(dir, launchId, home) : null;
+  return { now: held?.conversation_id ?? null, trail: held?.trail || [] };
+}
+
+function noteConversation(dir, launchId, home, id, fsImpl = fs, pid = process.pid) {
+  if (!CONVERSATION_ID_RE.test(launchId)) return null;
+  const held = launchBinding(dir, launchId, home, fsImpl);
+  const firstId = held?.firstId || held?.conversation_id || id;
+  if (held?.conversation_id !== id || held.firstId !== firstId) {
+    const trail = held?.trail || (held?.conversation_id ? [held.conversation_id] : []);
+    atomicRecord(launchFile(dir, launchId), { launchId, home, firstId, conversation_id: id, trail: id && trail.at(-1) !== id ? [...trail, id] : trail }, fsImpl, pid);
+  }
+  return firstId;
+}
+
+function geminiToolSession(env) {
+  return launchConversation(contextDirFromEnv(env), env.HARBOR_GEMINI_LAUNCH_ID, teeHome(env));
+}
+
+function geminiForeground(record) {
+  return record?.agent_state === 'working' || record?.agent_state === 'tool_use' || record?.pending_input_count > 0;
+}
+
 function main() {
   let text = '';
   process.stdin.setEncoding('utf8');
@@ -183,8 +257,17 @@ function main() {
       if (CONVERSATION_ID_RE.test(String(payload.conversation_id))) {
         try { previous = JSON.parse(fs.readFileSync(teePathFor(contextDir, payload.conversation_id), 'utf8')); } catch { /* the first record */ }
       }
-      const record = buildTeeRecord(payload, { home: teeHome(), previous, launchMs: Number(process.env.HARBOR_LAUNCH_MS) || null, permission: process.env.HARBOR_GEMINI_PERMISSION || null });
-      if (record) writeTeeRecord(contextDir, record);
+      const launchId = process.env.HARBOR_GEMINI_LAUNCH_ID || null;
+      const home = teeHome();
+      const record = buildTeeRecord(payload, { home, launchId, previous, launchMs: Number(process.env.HARBOR_LAUNCH_MS) || null, permission: process.env.HARBOR_GEMINI_PERMISSION || null });
+      if (payload.conversation_id === '' && CONVERSATION_ID_RE.test(launchId)) {
+        fs.mkdirSync(contextDir, { recursive: true });
+        noteConversation(contextDir, launchId, home, '');
+      }
+      if (record) {
+        if (previous?.launchMs > record.launchMs) noteConversation(contextDir, launchId, home, record.conversation_id);
+        else writeTeeRecord(contextDir, record, { previous });
+      }
       line = statusLine(payload);
     } catch { /* never draw an error banner in the user's pane */ }
     process.stdout.write(`${line}\n`);
@@ -205,8 +288,9 @@ function geminiBackground(record) {
   for (let i = 0; i < (running.tasks || 0); i += 1) outstanding.push({ id: `task#${i + 1}`, kind: 'command', description: '', startedMs: running.tasksSince, blocking: true, status: 'running', standing: true });
   // The line is drawn for as long as the session lives. In steps of ten minutes, or the same row would be sent to the
   // screen again for every drawing.
+  const working = geminiForeground(record);
   const lastSignalMs = Math.floor((record.writtenAtMs || 0) / 600_000) * 600_000;
-  return { tasks: [], outstanding, working: false, awaitingFinal: false, lastInTurnMs: 0, lastTurnEndMs: 0, lastSignalMs };
+  return { tasks: [], outstanding, working, awaitingFinal: false, lastInTurnMs: working ? record.writtenAtMs : 0, lastTurnEndMs: 0, lastSignalMs };
 }
 
-module.exports = { geminiBackground, QUOTA_WINDOWS, buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, teeHome, CONVERSATION_ID_RE };
+module.exports = { launchBinding, launchConversation, launchTrail, geminiToolSession, geminiForeground, geminiBackground, buildTeeRecord, writeTeeRecord, teePathFor, statusLine, contextDirFromEnv, stateDirOf, teeHome, CONVERSATION_ID_RE };

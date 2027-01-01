@@ -242,7 +242,7 @@ test('the phone hands the real bridge every provider option the desktop hands it
     'every configured Codex home reaches provider history and the linker',
   );
   assert.ok(phone.history.providerHistory, 'the other providers come out of the same catalog');
-  assert.equal(phone.delegationScanCacheFile, path.join(cacheDir, 'background-fold-2.json'),
+  assert.equal(phone.delegationScanCacheFile, path.join(cacheDir, 'background-fold-3.json'),
     'the background-task scan resumes from disk');
   // The desktop composition root is the reference. Source-level on purpose:
   // main/index.js cannot be required without starting Electron.

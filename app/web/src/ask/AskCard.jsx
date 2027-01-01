@@ -3,6 +3,7 @@ import './ask.css';
 import { Arrow, Chevron } from '../marks.jsx';
 import { CheckMark } from '../../../src/renderer/Marks.jsx';
 import { CONNECTION } from '../rpc/client.js';
+import { rawNote } from '../../../src/renderer/stage/ask-sheet.cjs';
 import { ModelSwitchCard } from '../../../src/renderer/stage/ModelSwitchCard.jsx';
 import { GeminiSetupCard } from '../../../src/renderer/stage/GeminiSetupCard.jsx';
 import { ScrapedPermissionCard, PermissionFeedbackFailure } from '../../../src/renderer/stage/PermissionCard.jsx';
@@ -101,6 +102,9 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
     await refresh().catch(() => {});
   };
 
+  // Words of one's own, with the choices that stood ticked beside them.
+  const ownWords = (option) => ({ type: 'text', index: option.index, text: draft.trim(),
+    ...(menu.multiSelect ? { indexes: menu.options.filter((item) => item.checked).map((item) => item.index) } : {}) });
   const answer = async (action) => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -159,7 +163,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
     setBusy(true);
     setAnswerError(null);
     try {
-      const expect = menu?.codex?.sign;
+      const expect = (menu?.codex || menu?.gemini)?.sign;
       const res = await client.call('session:menu-answer', { pane, sessionId, action: expect ? { ...action, expect } : action });
       if (res?.ok === false) setAnswerError(res.reason || 'that key did not land');
       else if (action.type === 'raw') setDraft('');
@@ -209,6 +213,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
             ? 'Codex cut this request short to fit its window. Read all of it in its terminal on the desktop and answer there, or decline it here.'
             : menu.codex
               ? 'This is Codex\'s own screen. The keys below drive it directly.'
+              : menu.gemini ? rawNote(menu.gemini)
               : 'Harbor does not recognize this prompt\'s shape yet (a copy was saved so it can learn it). The live screen below is driven directly by these keys.'}
         </p>
         <pre className="ask-screen">{menu.screen.join('\n')}</pre>
@@ -278,6 +283,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
             {answered ? `${answered} of ${questionTabs.length} answered` : `${questionTabs.length} questions`}
           </span>
         ) : null}
+        {menu.gemini?.of > 1 ? <span className="ask-count">{menu.header}</span> : null}
         {multi ? <span className="ask-count">{`pick any (${ticked} selected)`}</span> : null}
         <button
           type="button"
@@ -349,7 +355,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && draft.trim()) {
                         e.preventDefault();
-                        answer({ type: 'text', index: option.index, text: draft.trim() });
+                        answer(ownWords(option));
                       }
                     }}
                   />
@@ -359,7 +365,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                     disabled={busy || !draft.trim()}
                     aria-label="Send this answer"
                     title="Send this answer"
-                    onClick={() => answer({ type: 'text', index: option.index, text: draft.trim() })}
+                    onClick={() => answer(ownWords(option))}
                   >
                     <Arrow dir="up" size={16} />
                   </button>
@@ -380,7 +386,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
                   ? `Option ${option.index} is above the terminal's visible area; Harbor scrolls the highlight to it and confirms before choosing.`
                   : undefined}
                 onClick={() => answer(multi
-                  ? { type: 'toggle', index: option.index }
+                  ? { type: 'toggle', index: option.index, want: !option.checked }
                   : { type: 'select', index: option.index })}
               >
                 <span className={`ask-num${multi ? ' box' : ''}`} aria-hidden="true">
@@ -448,7 +454,7 @@ export function AskCard({ client, pane, sessionId, provider = 'claude', blockedH
               className="ask-key primary"
               disabled={busy}
               title="Confirm the selected options (Enter)"
-              onClick={() => answer({ type: 'submit' })}
+              onClick={() => answer({ type: 'submit', indexes: menu.options.filter((option) => option.checked).map((option) => option.index) })}
             >
               {`Submit ${ticked || 'no'} selected`}
             </button>

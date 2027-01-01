@@ -60,6 +60,10 @@ test('an earlier launch says nothing, a failed read changes nothing, and a windo
   fs.writeFileSync(file, JSON.stringify({ writtenAtMs: now - 8e6, running }));
   assert.deepEqual(await look(now - 7e6), [null, null], 'written before this window began');
   assert.deepEqual(await look(now - 9e6), [1, 10_000]);
+  const later = { since: now - 9e6, launchId: 'new' };
+  assert.equal((await look(later))[0], null, 'even a late write needs the current launch id');
+  fs.writeFileSync(file, JSON.stringify({ writtenAtMs: now - 8e6, running, launchId: 'new' }));
+  assert.equal((await look(later))[0], 1);
   fs.rmSync(file); fs.mkdirSync(file); // a read that fails, and not because it is absent
   assert.deepEqual(await look(now - 9e6), [1, 10_000]);
   assert.deepEqual(await look(now - 7e6), [null, 10_000], 'what an earlier launch ran is not brought back by a failed read');
@@ -68,4 +72,41 @@ test('an earlier launch says nothing, a failed read changes nothing, and a windo
   assert.deepEqual(await look(now - 9e6), [null, 10_000], 'gone while it ran: once more');
   assert.deepEqual(await look(now - 9e6), [null, null]);
   assert.deepEqual(await look(now - 1000), [null, 10_000], 'a window that was just opened on an old conversation');
+});
+
+test('Gemini shell dispatches reach the chart without a native helper or an open pane', async t => {
+  const dir = fs.mkdtempSync(path.join(realTmpDir(), 'gemini-shell-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = Date.now(), created_at = new Date(now).toISOString();
+  const id = '30000000-0000-4000-8000-000000000009';
+  const row = (key, steps) => {
+    const file = path.join(dir, key);
+    fs.writeFileSync(file, steps.map((step, step_index) => JSON.stringify({ step_index, created_at, ...step })).join('\n') + '\n');
+    return { id: key, provider: 'gemini', path: file, lastWriteMs: now, cwd: dir };
+  };
+  const parent = row('parent', [
+    { type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'run_command', args: { CommandLine: 'agy -p go --output-format json' } }] },
+    { type: 'GENERIC', exit_code: 0, content: 'Command output:\n' + JSON.stringify({ conversation_id: id, status: 'success', response: 'ok' }) },
+    { type: 'PLANNER_RESPONSE', content: 'ok' },
+  ]);
+  const child = { ...row(id, [{ type: 'USER_INPUT' }, { type: 'PLANNER_RESPONSE', content: 'ok' }]), headless: true };
+  const { built } = await scanRows([parent, child], [], now, { homes: [] });
+  assert.deepEqual(built.delegatedBy, { [id]: 'parent' });
+  assert.equal(built.groups[0].agents[0].sessionId, id);
+  assert.equal(built.groups[0].agents[0].state, 'done');
+});
+
+test('a pending print resume followed by failure never claims a worker', async t => {
+  const dir = fs.mkdtempSync(path.join(realTmpDir(), 'gemini-attempt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = Date.now(), id = '30000000-0000-4000-8000-000000000009';
+  const rows = ['parent', id].map(key => ({ id: key, path: path.join(dir, key), provider: 'gemini', lastWriteMs: now, headless: key === id }));
+  fs.writeFileSync(rows[1].path, '{}\n');
+  const feed = async event => {
+    fs.appendFileSync(rows[0].path, JSON.stringify({ created_at: new Date(now).toISOString(), ...event }) + '\n');
+    return (await scanRows(rows, [], now, { homes: [] })).built.delegatedBy;
+  };
+  assert.deepEqual(await feed({ type: 'PLANNER_RESPONSE', step_index: 1,
+    tool_calls: [{ name: 'run_command', args: { CommandLine: 'agy -p next --conversation=' + id } }] }), {});
+  assert.deepEqual(await feed({ type: 'GENERIC', step_index: 2, status: 'DONE', content: 'Command exited with code 1' }), {});
 });

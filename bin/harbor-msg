@@ -78,7 +78,7 @@ function configHome(dir) {
 // The sender's own session, for the reply line: --reply-to, else the Claude or
 // Codex session harbor-msg is running inside.
 function senderSession(replyTo, env = process.env) {
-  for (const id of [replyTo, env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID]) {
+  for (const id of [replyTo, require('../app/src/main/providers/gemini-status-tee.cjs').geminiToolSession(env), env.CLAUDE_CODE_SESSION_ID, env.CODEX_THREAD_ID]) {
     if (SESSION_RE.test(String(id || ''))) return String(id).toLowerCase();
   }
   return null;

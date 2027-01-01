@@ -1,7 +1,8 @@
 import plans from './plan-review.cjs';
 import { PlanReview } from './PlanReview.jsx';
 import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { CheckMark } from '../Marks.jsx';
+import { CheckMark, DotMark } from '../Marks.jsx';
+import { PencilIcon } from '../RenameField.jsx';
 import { ModelSwitchCard } from './ModelSwitchCard.jsx';
 import { GeminiSetupCard } from './GeminiSetupCard.jsx';
 import { ScrapedPermissionCard, PermissionFeedbackFailure } from './PermissionCard.jsx';
@@ -21,6 +22,7 @@ import {
   deliveryAnswers,
   keyHints,
   sheetKeyAction,
+  rawNote,
 } from './ask-sheet.cjs';
 
 // The in-window question card, rebuilt as an ANSWER SHEET (2026-09-03).
@@ -440,13 +442,14 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
         <div className="ask-head">
           <span className="ask-dot" aria-hidden="true" />
           <span className="ask-eyebrow">Needs your answer</span>
-          {menu.codex ? null : <span className="ask-count">unrecognized prompt</span>}
+          {menu.codex || menu.gemini ? null : <span className="ask-count">unrecognized prompt</span>}
         </div>
         <p className="ask-note">
           {menu.codex?.cut
             ? 'Codex cut this request short to fit its window. Open the >_ terminal to read all of it and answer there, or decline it here.'
             : menu.codex
               ? 'This is Codex\'s own screen. The keys below drive it directly.'
+              : menu.gemini ? rawNote(menu.gemini)
               : 'Harbor does not know this prompt\'s shape yet (a copy was saved so it can learn it). The keys below drive the live screen directly.'}
         </p>
         <FallbackScreen lines={menu.screen} />
@@ -524,6 +527,7 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
         <span className="ask-dot" aria-hidden="true" />
         <span className="ask-eyebrow">{eyebrow}</span>
         {total > 1 ? <span className="ask-count">{`${done} of ${total} answered`}</span> : null}
+        {total === 1 && menu.gemini?.of > 1 ? <span className="ask-count">{menu.header}</span> : null}
         {total === 1 && question?.multiSelect ? <span className="ask-count">pick any</span> : null}
         {sheet.clipped ? <span className="ask-count ask-count-warn" title="The terminal is drawing this dialog partly above its own viewport.">partly off screen</span> : null}
         <button
@@ -633,7 +637,7 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
                           }}
                         >
                           <span className="ask-key" aria-hidden="true">
-                            {q.multiSelect ? (picked ? '☑' : '☐') : (picked ? '●' : option.index)}
+                            {q.multiSelect ? (picked ? <CheckMark size={12} /> : null) : (picked ? <DotMark size={12} /> : option.index)}
                           </span>
                           <span className="ask-body-col">
                             <span className="ask-label">
@@ -679,7 +683,7 @@ export function AskCard({ blocks = [], onTerminal, pane, sessionId, blockedHint,
                   </div>
                   {q.acceptsText ? (
                     <div className={`ask-text${textActive ? ' hl' : ''}${textStaged ? ' picked' : ''}`}>
-                      <span className="ask-key" aria-hidden="true">{textStaged ? '●' : '✎'}</span>
+                      <span className="ask-key" aria-hidden="true">{textStaged ? (q.multiSelect ? <CheckMark size={12} /> : <DotMark size={12} />) : <PencilIcon size={11} />}</span>
                       <input
                         className="ask-input"
                         type="text"

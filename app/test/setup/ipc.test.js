@@ -734,3 +734,68 @@ test('a re-check of another program\'s home is refused, never answered from Clau
   assert.equal((await ipc.invoke('setup:read-home', { home, provider: 'claude' })).home.email, 't@example.com');
   await fsp.rm(dir, { recursive: true, force: true });
 });
+
+test('Gemini status checks one selected home, with unknown distinct from signed out', async t => {
+  let code = 0;
+  const calls = [];
+  const { dir, ipc } = await harness({ platform: 'win32', execFile: async (file, args, options) => {
+    calls.push({ file, args, options });
+    if (code) throw Object.assign(new Error('failed'), { code, stderr: code === 1 ? 'not signed in' : '' });
+    return { stdout: 'signed in' };
+  } });
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'custom.exe');
+  await fsp.writeFile(bin, '');
+  const home = path.join(dir, 'second');
+  for (const expected of ['signedIn', 'signedOut', 'unknown']) {
+    const result = await ipc.invoke('setup:read-home', { provider: 'gemini', home, bin });
+    assert.equal(result.status, expected);
+    code++;
+  }
+  assert.deepEqual(calls[0].args, ['--gemini_dir=' + path.join(home, '.gemini'), 'login', '--status']);
+  assert.ok(calls[0].options.env.SSH_CONNECTION);
+  assert.equal(calls[0].options.windowsHide, true);
+});
+
+test('Setup can show Gemini commands from one selected account without any Claude home', async t => {
+  const { dir, ipc } = await harness();
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const home = path.join(dir, 'blue');
+  const skill = path.join(home, '.gemini', 'config', 'skills', 'blue-task');
+  await fsp.mkdir(skill, { recursive: true });
+  await fsp.writeFile(path.join(skill, 'SKILL.md'), '---\nname: blue-task\ndescription: Blue task\n---\n');
+  const catalog = root => ipc.invoke('setup:catalog', { provider: 'gemini', homes: [root] });
+  assert.ok((await catalog(home)).commands.some(c => c.name.includes('blue-task')));
+  assert.ok(!(await catalog(dir)).commands.some(c => c.name.includes('blue-task')));
+});
+
+test('Setup says how a Gemini account hands its questions over, adds the hook, and leaves another entry alone', async t => {
+  const { dir, ipc } = await harness();
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const { geminiHookState } = require('../../src/main/providers/gemini-hook-install.js');
+  const before = process.env.HARBOR_HOOK_DIR;
+  process.env.HARBOR_HOOK_DIR = path.join(dir, 'hooks');
+  t.after(() => { if (before === undefined) delete process.env.HARBOR_HOOK_DIR; else process.env.HARBOR_HOOK_DIR = before; });
+  const home = path.join(dir, 'blue');
+  const file = path.join(home, '.gemini', 'config', 'hooks.json');
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const add = (root = home) => ipc.invoke('setup:gemini-hook', { home: root });
+  assert.equal(geminiHookState(home), 'missing');
+  await fsp.writeFile(file, JSON.stringify({ gate: { PreToolUse: [] } }));
+  assert.deepEqual(await add(), { ok: true, hook: 'installed' });
+  const hooks = JSON.parse(await fsp.readFile(file, 'utf8'));
+  assert.deepEqual(Object.keys(hooks), ['gate', 'harbor']);
+  delete hooks.harbor.Stop;
+  await fsp.writeFile(file, JSON.stringify(hooks));
+  assert.equal(geminiHookState(home), 'old');
+  assert.equal((await add()).hook, 'installed');
+  for (const text of ['{broken', JSON.stringify({ harbor: { PreToolUse: [{ matcher: 'x', hooks: [{ command: 'mine' }] }] } })]) {
+    await fsp.writeFile(file, text);
+    assert.equal(geminiHookState(home), 'other');
+    assert.equal((await add()).ok, false);
+    assert.equal(await fsp.readFile(file, 'utf8'), text);
+  }
+  assert.equal((await add(path.join(dir, 'nobody'))).ok, false);
+  assert.equal((await add('')).ok, false);
+  assert.equal((await add(path.parse(dir).root)).ok, false);
+});

@@ -56,7 +56,7 @@ async function fixture(t, { fakeLaunch = true } = {}) {
         ],
       },
     }),
-    getSessionMeta: async () => ({ cwd: recent }),
+    getSessionMeta: async id => ({ cwd: recent, ...(['gemini', 'codex'].includes(id) ? { provider: id } : {}) }),
   };
   const env = {
     ...process.env,
@@ -174,4 +174,23 @@ test('a non-default profile still refuses a real launch, while fake launch accep
     allowed.composed.router.call('new-session', { folder: allowed.recent, provider: 'claude' }),
   );
   assert.equal(allowed.launches.length, 1);
+});
+
+test('phone access settings survive the authenticated socket and reach bin/ai on launch and resume', async t => {
+  const h = await fixture(t);
+  const url = h.url + '?token=' + h.composed.token;
+  for (const provider of ['gemini', 'codex']) {
+    const payload = { provider, folder: h.recent, permission: 'ask', addDirs: [h.older], search: provider === 'codex' };
+    const launched = await call(url, 'new-session', payload);
+    assert.deepEqual(launched.result?.argv, ['--provider', provider, '--permission', 'ask',
+      ...(provider === 'codex' ? ['--search'] : []), '--add-dir', h.older]);
+    const invalid = await call(url, 'new-session', { ...payload, permission: 'unknown' });
+    assert.match(invalid.error, /permission mode/);
+    const reopened = await call(url, 'resume-session', { id: provider, overrides: {
+      permission: 'auto', model: 'selected', effort: 'low', ...(provider === 'gemini' ? { addDirs: [h.older] } : {}),
+    } });
+    assert.deepEqual(reopened.result?.argv, ['--provider', provider, '--resume-id', provider, '--model', 'selected',
+      '--effort', 'low', '--permission', 'auto', ...(provider === 'gemini' ? ['--add-dir', h.older] : [])]);
+  }
+  assert.equal(h.launches.length, 4);
 });

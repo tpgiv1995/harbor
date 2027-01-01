@@ -100,5 +100,30 @@ function exitReview(menu, provider) {
 function pendingPlan(blocks) {
   return blocks.findLast((row) => row.verb === 'Proposed plan' && row.status === 'run')?.toolId || null;
 }
+// Gemini ends its turn with the plan and waits for a message (wantsReview, gemini-turns.js). It waits until somebody writes.
+function waitingPlan(blocks, header) {
+  if (!header || header.working || ['error', 'aborted'].includes(header.turnEnd)) return null;
+  const stepOf = (row) => row.planStep || (row.forReview && row.status !== 'err' ? row.stepId : null);
+  const at = (blocks || []).findLastIndex(stepOf);
+  return at < 0 || blocks.slice(at + 1).some((row) => row.kind === 'user') ? null : stepOf(blocks[at]);
+}
+
+const APPROVED = 'I approve this plan. Carry it out.';
+const ACCEPTS = 'Accept edits';
+// The go-ahead. In plan mode agy asks before every file it writes, so the second way goes to "Accept edits" first. Full
+// access asks nothing whatever its mode says, and there is no mode to change. `changed` looks at the plan once more, before the
+// mode and before the words: a go-ahead names no plan, so it is given only while the one that was read still waits.
+async function approvePlan({ accept = false, cycle, send, stepId = null, changed = async () => null }) {
+  const before = await changed();
+  if (before) return { ok: false, reason: before };
+  for (let press = 0; accept && press < 4; press += 1) {
+    const now = await cycle();
+    if (now?.mode === ACCEPTS || /Full access is set/.test(now?.reason || '')) break;
+    if (!now?.ok || press === 3) return { ok: false, reason: now?.reason || 'Gemini did not go to Accept edits, so the plan is not approved yet' };
+  }
+  const after = accept ? await changed() : null;
+  return after ? { ok: false, reason: after } : send(APPROVED, { planStep: stepId });
+}
+
 const terminalHint = 'Read only. Open the >_ terminal to answer this plan.';
-module.exports = { exitReview, pendingPlan, terminalHint, planSteps, notesMessage, noteCount };
+module.exports = { APPROVED, approvePlan, waitingPlan, exitReview, pendingPlan, terminalHint, planSteps, notesMessage, noteCount };

@@ -228,6 +228,7 @@ function paneFor(session) {
     argv: Array.isArray(session.argv) ? session.argv : [],
     agent: session.agent ?? null,
     ...(session.provider_home ? { provider_home: session.provider_home } : {}),
+    ...(session.gemini_launch_id ? { gemini_launch_id: session.gemini_launch_id, gemini_launch_ms: session.gemini_launch_ms } : {}),
     ...(session.codex_title ? { codex_title: session.codex_title } : {}),
     agent_session: session.agent_session
       ? { kind: 'id', value: session.agent_session }

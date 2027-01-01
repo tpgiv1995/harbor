@@ -120,3 +120,15 @@ test('the Plans sheet names each card from the plan list', async () => {
   assert.deepEqual(titles, ['Pine C', 'Elm Two']);
   assert.match(text(c.tree), /Pine C.*This session/);
 });
+
+test('the phone shows the selected Gemini pool separately from the session label', async () => {
+  const usage = { blue: { provider: 'gemini', pool: 'gemini', weeklyPct: 25,
+    sessions: { idle: { pool: '3p', cost: 2 } }, pools: { '3p': { weeklyPct: 75 } } } };
+  const client = { call: async method => method === 'usage:get-all' ? usage : {} };
+  const props = { open: true, client, session: { id: 'idle', home: 'blue' }, profiles: [{ id: 'blue', label: 'Blue', provider: 'gemini' }] };
+  const c = await mount('plan/PlanSheet.jsx', 'PlanSheet', props);
+  const card = nodes(c.tree).find(n => n.type === 'article');
+  assert.deepEqual(nodes(card).filter(n => n.type === 'small').map(text), ['This session', 'Partner models']);
+  const meter = nodes(card).find(n => n.props?.kind === 'weekly');
+  assert.match(text(meter.type(meter.props)), /75%/);
+});

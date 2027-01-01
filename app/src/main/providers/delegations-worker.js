@@ -8,22 +8,20 @@ const { readSessionOwner, buildBeaconIndex } = require('./session-owner.js');
 const { rolloutStream } = require('./rollout-reader.js');
 const { codexCommandText } = require('./codex-command.js');
 const { geminiBackground, teePathFor } = require('./gemini-status-tee.cjs');
+const { geminiTurn, geminiResult } = require('./gemini-turns.js');
+const { readHelper } = require('./gemini-store.js');
+const { geminiRunId, dispatchFor, linkDispatches, buildDelegationGroups, createDispatchPass, nativeParentOf } = require('./delegations.js');
 const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
-// A Codex parent's shell commands are evidence only when they can launch an
+// Shell commands are evidence only when they can launch an
 // agent; everything else (ls, grep, the test run) is not inventory. The word
 // test is only a cheap prefilter: `sed ... codex-screen.js`, `cat
 // ~/.claude/settings.json` and `rg claude` all pass it, so every candidate is
 // then parsed by the dispatch grammar and only a real dispatch is kept. A
 // lookalike that reached the capped list would evict the real dispatches.
-const DISPATCH_WORDS = /\b(codex|claude|cursor-agent|astra-run)\b/;
-let dispatchGrammar = null;
+const DISPATCH_WORDS = /\b(agy|codex|claude|cursor-agent|astra-run)\b/i;
 function isDispatch(text, cwd) {
   if (!DISPATCH_WORDS.test(text)) return false;
-  // Required lazily: delegations.js is the grammar's one home. It is not
-  // hashed into FOLD_FORMAT: codexBackground re-reads every kept command
-  // through the same grammar, so a grammar change cannot surface a stale one.
-  dispatchGrammar ||= require('./delegations.js').dispatchFor;
-  return Boolean(dispatchGrammar({ command: text, cwd: cwd || null }, cwd || null));
+  return Boolean(dispatchFor({ command: text, cwd: cwd || null }, cwd || null));
 }
 const COMMANDS_MAX = 50;
 
@@ -65,9 +63,51 @@ function applyCodexSignal(signal, row) {
     status: item.status === 'failed' || (exitCode != null && exitCode !== 0) ? 'failed' : 'completed',
     startedMs: Math.max(0, Math.round(ms - durationMs(item.duration))), endedMs: ms, lastSignalMs: ms, blocking: false,
     description: text.replace(/\s+/g, ' ').trim().slice(0, 120),
+    conversationId: geminiRunId(text, item.aggregated_output ?? item.stdout),
     threadId: text.includes('--json') ? startedThreadId(item.aggregated_output ?? item.stdout) : null,
   });
   if (commands.length > COMMANDS_MAX) commands.splice(0, commands.length - COMMANDS_MAX);
+}
+
+function geminiDispatch(signal, step, ms) {
+  if (!Number.isInteger(step.step_index)) return;
+  if (step.type === 'PLANNER_RESPONSE' && Array.isArray(step.tool_calls)) {
+    step.tool_calls.forEach((call, index) => {
+      const text = call?.args?.CommandLine;
+      const cwd = call?.args?.Cwd || null;
+      if (call?.name !== 'run_command' || typeof text !== 'string' || !isDispatch(text, cwd)) return;
+      const answer = step.step_index + 1 + index;
+      const commands = signal.commands ||= [];
+      commands.push({ id: 'cmd:' + answer, kind: 'command', command: text, cwd, startedMs: ms, lastSignalMs: ms,
+        status: 'running', blocking: false, description: call.args.toolSummary || text.slice(0, 120) });
+      if (commands.length > COMMANDS_MAX) commands.shift();
+    });
+  } else if (step.type === 'GENERIC') {
+    const task = signal.commands?.find(item => item.id === 'cmd:' + step.step_index);
+    if (!task) return;
+    const output = String(step.content || '');
+    task.threadId = startedThreadId(output);
+    task.conversationId = geminiRunId(task.command, output);
+    task.lastSignalMs = ms;
+    if (step.status !== 'RUNNING') {
+      task.endedMs = ms;
+      task.status = geminiResult(step, 'run_command').failed || step.exit_code ? 'failed' : 'completed';
+    }
+  }
+}
+
+// The same three values from a Gemini record. A helper that was stopped in the middle ends without a word; its session's
+// file says so (scanGemini).
+function applyGeminiSignal(signal, step) {
+  const ms = Date.parse(step.created_at) || 0;
+  signal.lastSignalMs = Math.max(signal.lastSignalMs || 0, ms);
+  if (step.type === 'PLANNER_RESPONSE' && step.model) signal.model = step.model;
+  geminiDispatch(signal, step, ms);
+  const turn = geminiTurn(step);
+  if (turn === 'working') Object.assign(signal, signal.working ? null : { working: true, startedMs: ms });
+  else if (turn && (signal.working || turn === 'stopped')) {
+    Object.assign(signal, { working: false, endedMs: ms, outcome: turn === 'idle' ? 'done' : turn });
+  }
 }
 
 // Splits byte chunks into lines and applies the interesting ones. The final
@@ -75,9 +115,10 @@ function applyCodexSignal(signal, row) {
 function createLineApplier(entry, provider) {
   let carry = []; let carryBytes = 0;
   const apply = (line) => {
-    if (provider === 'claude' ? !interestingLine(line) : !line.includes('event_msg') && !line.includes('turn_context')) return;
+    if (provider === 'claude' ? !interestingLine(line) : provider === 'codex' && !line.includes('event_msg') && !line.includes('turn_context')) return;
     let row; try { row = JSON.parse(line); } catch { return; }
     if (provider === 'claude') applyBackgroundLine(entry.state, row);
+    else if (provider === 'gemini') applyGeminiSignal(entry.signal, row);
     else applyCodexSignal(entry.signal, row);
   };
   return {
@@ -133,20 +174,18 @@ const FOLD_FORMAT = (() => {
   const digest = hash.digest('hex').slice(0, 16);
   return require('./delegation-fold-formats.js')[digest] || digest;
 })();
-// These releases used the identical Claude fold; only worker IPC changed.
-// Include LF/CRLF checkout combinations. Retire these aliases if fold rules change.
-// The codex fold did change after them (failed and stopped turn ends, shell
-// dispatches, compressed rollouts), so a codex entry saved by one is `old`: the
-// passes read those files again from byte 0 a little at a time and use what was
-// saved until then, because the rail waits for a pass and 48 hours of logs took
-// 136 s from a cold disk.
+// Older Claude and Codex folds missed Gemini print launches. Show what was saved at startup,
+// then replace each fold only after the entire log has been read successfully.
 const REREAD_MS_PER_PASS = 2000;
 const COMPATIBLE_FOLDS = new Set(['da8a47743f347015', 'b7d5c8c82fa4a0d8', '3bacf1adab371f28', 'b6ab383315834542',
   '772090574c4aa232', '095de10019fae719', 'fa5791d81001f1bc', '98053b8e3ca2e151',
   // 2026-11-01: the beacon lookup moved to one listing per pass; the fold is unchanged.
   'edac2ffdfbfcb8c3', '898e84a73e350754', '140424c8e7ee8d85', '268dc9637646bb64',
   // 2026-12-25: the last format before codex sessions could be parents.
-  'db4abacd852d7248', '473c7f170658110b']);
+  'db4abacd852d7248', '473c7f170658110b',
+  // Pre-Gemini dispatch readers, LF/CRLF combinations. Reuse their links during backfill only.
+  '62ccac7f8434610a', 'ac0a1ec2d6e46670', '677bec954772a007', 'b5e9eaa1c17542b8',
+  'f5ba303d907a2dc3', '70808e354fa0b9a1', 'fe2e588300d2283c', 'af5c13ddab938827']);
 
 // EVERY FILE IS STILL ASKED, BUT CHEAPLY (2026-12-26). A pass asked "did you change?" of
 // every transcript of the last 48 hours through fs.promises: 9,366 files, 1.5 s of
@@ -181,6 +220,7 @@ function createScanner({ clock = Date.now, stat: ask = fs.statSync } = {}) {
   const asked = new Map(); // file -> { at, mark, open }: when it last answered, and for which row
   let dirty = false;
   let lastSaveAt = -Infinity;
+  let seeded = false, provisional = false;
   let rereadMs = 0; // none in the first pass, which the launch waits for
   let nextMs = Infinity;
   let writing = Promise.resolve();
@@ -195,6 +235,7 @@ function createScanner({ clock = Date.now, stat: ask = fs.statSync } = {}) {
     // session would leave the rail for a pass. It is asked again soon.
     const kept = (error) => {
       if (GONE.has(error?.code)) { refused.delete(file); throw error; }
+      if (entry?.old || (seeded && !entry && provider === 'gemini')) provisional = true;
       const times = (refused.get(file) || 0) + 1;
       refused.set(file, times);
       nextMs = Math.min(nextMs, REREAD_AGAIN_MS * 2 ** Math.min(times - 1, 7)); // 5 s, up to 11 minutes
@@ -203,8 +244,16 @@ function createScanner({ clock = Date.now, stat: ask = fs.statSync } = {}) {
     };
     let stat;
     try { stat = ask(file); } catch (error) { return kept(error); }
-    const again = Boolean(entry?.old && rereadMs > 0);
-    if (entry?.old && !again) nextMs = REREAD_AGAIN_MS;
+    // A saved list can predate all Gemini folds. Keep the metadata available for linking
+    // while the new logs wait their turn behind the same budget as the old folds.
+    const backfill = entry?.old || (!entry && seeded && provider === 'gemini');
+    const again = backfill && rereadMs > 0;
+    if (backfill && !again) {
+      provisional = true;
+      nextMs = Math.min(nextMs, REREAD_AGAIN_MS);
+      if (!entry) return { signal: {}, mtimeMs: stat.mtimeMs };
+      if (stat.size <= entry.size || stat.ino !== entry.ino) return entry;
+    }
     if (!entry || again || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs) {
       const started = performance.now();
       try { entry = await read(file, provider, stat, again ? null : entry); } catch (error) { return kept(error); } finally { if (again) rereadMs -= performance.now() - started; }
@@ -256,10 +305,11 @@ function createScanner({ clock = Date.now, stat: ask = fs.statSync } = {}) {
       const parsed = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
       if ((parsed?.format !== FOLD_FORMAT && !COMPATIBLE_FOLDS.has(parsed?.format)) || !parsed.files || typeof parsed.files !== 'object') return false;
       const alias = parsed.format !== FOLD_FORMAT;
+      seeded = true;
       if (alias) dirty = true;
       for (const [file, entry] of Object.entries(parsed.files)) {
         if (!entry || !Number.isFinite(entry.offset) || !entry.state || !entry.signal) continue;
-        if (alias && (file.endsWith('.zst') || Object.keys(entry.signal).length)) entry.old = true;
+        if (alias) entry.old = true;
         files.set(file, entry);
       }
       return true;
@@ -304,18 +354,19 @@ function createScanner({ clock = Date.now, stat: ask = fs.statSync } = {}) {
       return false;
     }
   };
-  scan.endPass = () => { touched.clear(); rereadMs = REREAD_MS_PER_PASS; nextMs = Infinity; };
+  scan.provisional = () => provisional;
+  scan.endPass = () => { provisional = false; touched.clear(); rereadMs = REREAD_MS_PER_PASS; nextMs = Infinity; };
   scan.writtenAt = (file) => files.get(file)?.mtimeMs || 0;
   scan.nextMs = () => (Number.isFinite(nextMs) ? nextMs : null);
   return scan;
 }
 const scan = createScanner();
 let loadedCacheFile = null;
-// A Codex session is a parent when it dispatched agents through its shell or
+// A Codex or Gemini session is a parent when it dispatched agents through its shell or
 // spawned subagents/guardians of its own. It is never a parent when it is
 // itself somebody's child (lineage or a dispatch link), which keeps one family
 // from being drawn twice.
-function codexBackground(row, commands) {
+function shellBackground(row, commands) {
   const signal = row.signal || {};
   return { tasks: (signal.commands || []).filter((task) => commands(task, row.cwd).length),
     working: Boolean(signal.working), awaitingFinal: false,
@@ -335,7 +386,7 @@ async function geminiRecord(id, contextDir, since) {
 }
 async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, liveSince = {}) {
   const live = new Set(liveIds); for (const id of geminiKnown.keys()) if (!live.has(id)) geminiKnown.delete(id);
-  const claudeParents = []; const providers = []; const geminiParents = []; let nextMs = Infinity;
+  const claudeParents = []; const providers = []; const geminiParents = []; const geminiRows = []; let nextMs = Infinity;
   // One listing of each home's beacon folder for the whole pass (session-owner.js).
   let beaconIndex = null;
   const ownerFor = async (id) => {
@@ -351,17 +402,21 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, live
     if (row.provider === 'codex') {
       providers.push({ ...row, signal: {} });
     } else if (row.provider === 'gemini') {
+      geminiRows.push(row);
       // Its own status line says what still runs, and only while its pane is open.
       if (!live.has(row.id)) continue;
       const ranBefore = Boolean(geminiKnown.get(row.id)?.running);
-      const record = await geminiRecord(row.id, ownerOptions?.contextCacheDir, liveSince[row.id]);
+      const launch = liveSince[row.id];
+      const since = launch?.since ?? launch ?? 0;
+      const seen = await geminiRecord(row.id, ownerOptions?.contextCacheDir, since);
+      const record = launch?.launchId && seen?.launchId !== launch.launchId ? null : seen;
       const background = geminiBackground(record);
       if (background) geminiParents.push({ id: row.id, background });
       // Nothing tells this pass that a job began or ended: agy writes no transcript line for it, and no file here is
       // followed. So a window that did something in the last minute (opening counts), or that waits for an agent, is
       // looked at again, and once more when the record of running work is suddenly gone.
       if (ranBefore && !record) nextMs = Math.min(nextMs, GEMINI_ASK_MS);
-      if (now - Math.max(record?.writtenAtMs || 0, liveSince[row.id] || 0, row.lastWriteMs || 0, Date.parse(row.lastActive) || 0) < GEMINI_STIR_MS) nextMs = Math.min(nextMs, GEMINI_ASK_MS);
+      if (now - Math.max(record?.writtenAtMs || 0, since, row.lastWriteMs || 0, Date.parse(row.lastActive) || 0) < GEMINI_STIR_MS) nextMs = Math.min(nextMs, GEMINI_ASK_MS);
       for (const job of background?.outstanding || []) nextMs = Math.min(nextMs, job.standing ? REST_ASK_MS : GEMINI_ASK_MS);
     } else if (!row.provider || row.provider === 'claude') {
       // Judged by what was last read of it too: a writer no watcher hears leaves the row's
@@ -391,9 +446,10 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, live
   // The window limits discovery, never evidence for an established link.
   // Resolve against metadata first, then include every linked descendant,
   // even when rows arrive in child-before-parent order or the root is absent.
-  const { linkDispatches, buildDelegationGroups, createDispatchPass } = require('./delegations.js');
-  const pass = createDispatchPass(providers);
-  const link = parents => linkDispatches(parents, providers, pass);
+  const families = await scanGemini(geminiRows, { live, now, hint });
+  const allRows = [...providers, ...families.rows];
+  const pass = createDispatchPass(allRows);
+  const link = parents => linkDispatches(parents, allRows, pass);
   const children = new Map();
   for (const row of providers) {
     const parentId = row.lineage?.parentThreadId || row.delegatedBy;
@@ -402,29 +458,60 @@ async function scanRows(rows, liveIds = [], now = Date.now(), ownerOptions, live
     children.get(parentId).push(row.id);
   }
   const spawners = new Set(providers.map((row) => row.lineage?.parentThreadId).filter(Boolean));
-  const codexParentsExcept = (claimed) => providers.filter((row) => scanned.has(row.id)
-    && !row.lineage?.parentThreadId && !row.delegatedBy && !claimed[row.id] && row.lineage?.kind !== 'guardian')
-    .map((row) => ({ ...row, isLive: live.has(row.id), ownerEvidence: { lastWriteMs: row.lastWriteMs || 0 }, background: codexBackground(row, pass.commands) }))
-    .filter((row) => row.background.tasks.length || spawners.has(row.id));
-  // A Codex session a Claude parent dispatched is that parent's child, never
-  // a parent of its own; and one a Codex parent dispatched is the same.
-  let codexParents = codexParentsExcept(link(claudeParents).delegatedBy);
-  let links = link([...claudeParents, ...codexParents]);
-  const stillParents = codexParents.filter((row) => !links.delegatedBy[row.id]);
-  if (stillParents.length !== codexParents.length) {
-    codexParents = stillParents;
-    links = link([...claudeParents, ...codexParents]);
+  const roots = [...providers.filter(row => scanned.has(row.id)), ...families.rows];
+  const fromClaude = link(claudeParents).delegatedBy;
+  const shellParents = roots.filter(row => !nativeParentOf(row) && !row.delegatedBy && !fromClaude[row.id] && row.lineage?.kind !== 'guardian')
+    .map(row => ({ ...row, isLive: live.has(row.id), ownerEvidence: { lastWriteMs: row.lastWriteMs || 0 }, background: shellBackground(row, pass.commands) }))
+    .filter(row => row.background.tasks.length || spawners.has(row.id) || families.starts.has(row.id));
+  // Resolve both providers together so a dispatched child cannot also appear as a second root.
+  let parents = [...claudeParents, ...shellParents];
+  let links = link(parents);
+  if (shellParents.some(row => links.delegatedBy[row.id])) {
+    parents = [...claudeParents, ...shellParents.filter(row => !links.delegatedBy[row.id])];
+    links = link(parents);
   }
-  const parents = [...claudeParents, ...codexParents];
   const linked = new Set([...parents.map(p => p.id), ...Object.keys(links.delegatedBy)]);
   const pending = [...linked];
   for (let i = 0; i < pending.length; i++) for (const id of children.get(pending[i]) || []) {
     if (!linked.has(id)) { linked.add(id); pending.push(id); }
   }
   for (const row of providers) if (linked.has(row.id)) await scanProvider(row);
-  const built = buildDelegationGroups(parents, providers, now, links);
-  return { parents: [...parents, ...geminiParents], providers, built, nextMs: Number.isFinite(nextMs) ? nextMs : null };
+  const built = buildDelegationGroups(parents, allRows, now, links);
+  return { parents: [...parents.filter(row => row.provider !== 'gemini'), ...geminiParents], providers, built, nextMs: Number.isFinite(nextMs) ? nextMs : null };
 }
+// Whether agy's own file says that a helper was stopped. A helper without that file is not looked for again for a minute: 100 of
+// them cost 100 failed reads, one after the other, on every listing.
+const noFile = new Map(); // parent/helper -> when to look again
+async function helperStopped(row, now) {
+  const key = `${row.nativeParent}/${row.id}`;
+  if (noFile.get(key) > now) return false;
+  noFile.delete(key);
+  if (noFile.size > 2000) noFile.clear();
+  return Boolean((await readHelper(storeOf(row.path), row.nativeParent, row.id, () => noFile.set(key, now + 60_000)))?.stopped);
+}
+// Gemini roots may run a shell command or start native helpers. Read both in the same pass.
+async function scanGemini(rows, { live, now, hint }) {
+  const recent = (row) => live.has(row.id) || (row.lastWriteMs || Date.parse(row.lastActive) || 0) >= now - RECENT_WINDOW_MS;
+  const helpers = rows.filter((row) => row.nativeParent && recent(row));
+  const starts = new Set(helpers.map((row) => row.nativeParent));
+  // Any recent Gemini root can have run a command, even without native helpers.
+  const family = rows.filter(row => starts.has(row.id) || recent(row));
+  const read = [];
+  for (const row of family) {
+    try {
+      const entry = await scan(row.path, 'gemini', hint(row));
+      const signal = { ...entry.signal };
+      // Read only while its record leaves the turn open: one that ended well and was put away later is done, not stopped.
+      if (row.nativeParent && signal.working && await helperStopped(row, now)) {
+        Object.assign(signal, { working: false, endedMs: signal.lastSignalMs, outcome: 'stopped' });
+      }
+      read.push({ ...row, signal, lastWriteMs: entry.mtimeMs });
+    } catch { /* an unreadable record is tried again by the next pass */ }
+  }
+  return { rows: read, starts };
+}
+// <store>/brain/<id>/.system_generated/logs/transcript_full.jsonl
+const storeOf = (file) => path.resolve(file, '..', '..', '..', '..', '..');
 let residentRows = []; let residentById = new Map();
 let pass = Promise.resolve();
 if (parentPort) parentPort.on('message', (message) => {
@@ -439,16 +526,17 @@ async function answer({ rows, linkUpdates, liveIds, liveSince, ownerOptions, cac
       const row = residentById.get(id); if (row) row.delegatedBy = row.lineage?.parentThreadId || parent || null;
     }
     if (cacheFile && loadedCacheFile !== cacheFile) {
-      // Until 2026-12-26 the list had this other name. The versions from before cannot read
-      // what this one writes, and one that is put back would read 38 GB of transcripts
-      // before its window opens. So its file stays as it is, and the first start reads it.
-      if (!scan.load(cacheFile)) scan.load(path.join(path.dirname(cacheFile), 'background-fold.json'));
+      // Keep older snapshots intact for rollback. A cold start used to read 38 GB.
+      const dir = path.dirname(cacheFile);
+      if (!scan.load(cacheFile) && !scan.load(path.join(dir, 'background-fold-2.json'))) {
+        scan.load(path.join(dir, 'background-fold.json'));
+      }
       loadedCacheFile = cacheFile;
     }
     const result = await scanRows(residentRows, liveIds, Date.now(), ownerOptions, liveSince);
     // Providers are the resident input, not a result. Returning them cloned
     // every historical rollout back into main on every idle notification.
-    parentPort.postMessage({ parents: result.parents.map(({ id, background, ownerEvidence }) => ({ id, background, ownerEvidence })), built: result.built, nextMs: soonest(scan.nextMs(), result.nextMs) });
+    parentPort.postMessage({ parents: result.parents.map(({ id, background, ownerEvidence }) => ({ id, background, ownerEvidence })), built: result.built, provisional: scan.provisional(), nextMs: soonest(scan.nextMs(), result.nextMs) });
     if (cacheFile) await scan.save(cacheFile, { everyMs: SAVE_EVERY_MS });
     else scan.endPass();
   } catch (error) { parentPort.postMessage({ error: error.message }); }

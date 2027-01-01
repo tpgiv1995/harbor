@@ -27,6 +27,27 @@ function idFor(command, taken) {
   return `${base}-${Date.now()}`;
 }
 
+// Workflows run in the current session. Preview each account's own commands
+// here without turning a private skill into a shortcut on every provider.
+function GeminiCommands({ account }) {
+  const [commands, setCommands] = useState(null);
+  const load = async event => {
+    if (!event.currentTarget.open || commands) return;
+    const result = await window.harbor.setup.catalog({ provider: 'gemini', homes: [account.configHome] }).catch(() => null);
+    setCommands(result?.ok ? result.commands : []);
+  };
+  return <details className="setup-card" onToggle={load}>
+    <summary>{account.label} · Gemini commands</summary>
+    <ul className="setup-catalog">
+      {commands?.map(command => <li key={command.name} className="setup-cat-row">
+        <span className="setup-cat-name">{command.name}</span>
+        <span className="setup-cat-desc">{command.description}</span>
+      </li>)}
+    </ul>
+    {!commands?.length && <p>{commands ? 'Commands unavailable.' : 'Reading commands…'}</p>}
+  </details>;
+}
+
 export function CatalogStep({ state, patch, errors, showErrors }) {
   const shown = showErrors ? errors : [];
   const [catalog, setCatalog] = useState(null);
@@ -99,18 +120,14 @@ export function CatalogStep({ state, patch, errors, showErrors }) {
   return (
     <div className="setup-pane">
       <p className="setup-lede">
-        These are the slash commands and skills Harbor found in the config homes you picked. Choose
-        the ones you want as quick commands. Picking none is fine.
+        {homes.length ? 'Choose quick commands from your Claude homes.' : 'Quick commands are optional.'}
+        {state.gemini?.enabled && ' Each Gemini session lists its own commands and skills in the command menu.'}
       </p>
+      {state.gemini?.enabled && state.gemini.accounts.map(account => <GeminiCommands key={account.id} account={account} />)}
 
       {loadError ? <div className="setup-note warn">{loadError}</div> : null}
 
-      {!homes.length ? (
-        <div className="setup-note">
-          No Claude config home was configured, so there is no command catalogue to read. Codex,
-          Cursor and Gemini sessions do not expose one to Harbor.
-        </div>
-      ) : (
+      {homes.length === 0 ? null : (
         <div className="setup-card">
           <h2 className="setup-card-title">
             Your commands

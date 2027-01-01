@@ -53,7 +53,7 @@ function parseTerms(lines) {
   let focus = null;
   // Only a complete Terms page may represent a missing choice. Never infer consent from a torn repaint.
   if (!boxMatch) {
-    const complete = links.length || lines.some(line => /Navigate .*enter Confirm/.test(line));
+    const complete = links.length || lines.some(line => /Navigate .*enter Confirm/i.test(line));
     const pointed = /^\s*(?:>\s+Previous\s+\[Done\]|\[Previous\]\s+>\s+Done)\s*$/.test(buttons);
     const body = lines.slice(rule + 1, lines.indexOf(buttons));
     if (rule < 0 || !warning || !complete || !pointed) return null;

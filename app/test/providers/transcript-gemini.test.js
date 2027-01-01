@@ -29,11 +29,12 @@ const ID = '4f6a8d10-2b3c-4d5e-8f70-123456789abc';
 
 function parse(lines) {
   const parser = new TranscriptParser('gemini');
-  for (const line of lines) parser.applyLine(typeof line === 'string' ? JSON.parse(line) : line);
+  // agy numbers its steps in order, and an answer is the step after its call.
+  lines.forEach((line, index) => parser.applyLine(typeof line === 'string' ? JSON.parse(line) : { step_index: index, ...line }));
   return parser;
 }
 const fixtureLines = () => fs.readFileSync(FIXTURE, 'utf8').trim().split('\n');
-const step = (type, extra) => ({ step_index: 0, source: type === 'USER_INPUT' ? 'USER_EXPLICIT' : 'MODEL', type, status: 'DONE', created_at: '2026-11-24T02:00:00Z', ...extra });
+const step = (type, extra) => ({ source: type === 'USER_INPUT' ? 'USER_EXPLICIT' : 'MODEL', type, status: 'DONE', created_at: '2026-11-24T02:00:00Z', ...extra });
 
 test('a real-shaped Gemini transcript maps to prompt, action rows, results and the answer', () => {
   const p = parse(fixtureLines());
@@ -46,8 +47,8 @@ test('a real-shaped Gemini transcript maps to prompt, action rows, results and t
   assert.deepEqual(p.blocks.slice(2, 5).map((block) => block.verb), ['Read', 'Ran', 'Wrote']);
   assert.equal(p.blocks[2].chip, 'notes.txt', 'a Path wrapped in extra quotes still names the file');
   assert.equal(p.blocks[3].chip, 'npm test');
-  assert.equal(p.blocks[3].said, 'Ran the test suite');
-  assert.equal(p.blocks[4].pill.text, '3 lines');
+  assert.equal(p.blocks[3].said, 'Failed to run the test suite');
+  assert.equal(p.blocks[4].pill.text, 'not run');
   assert.equal(p.blocks[5].text, 'One test failed: the suite reported 1 failing. I could not write the report.');
   assert.equal(p.pendingTools.size, 0);
 });
@@ -116,7 +117,8 @@ test('a SYSTEM_MESSAGE that says the work was stopped by a restart fails the cal
   const p = parse(lines.slice(0, 2));
   p.applyLine(step('SYSTEM_MESSAGE', { source: 'SYSTEM', content: '<SYSTEM_MESSAGE>\n[Notice] All your subagents and background tasks have been stopped due to server restart.\n</SYSTEM_MESSAGE>' }));
   assert.equal(p.pendingTools.size, 0);
-  assert.deepEqual(p.blocks.slice(2).map((block) => block.status), ['err', 'err']);
+  assert.deepEqual(p.blocks.slice(2, 4).map((block) => block.status), ['err', 'err']);
+  assert.equal(p.blocks.at(-1).text, 'Interrupted');
   // Any other system message changes nothing.
   const q = parse(lines.slice(0, 2));
   q.applyLine(step('SYSTEM_MESSAGE', { source: 'SYSTEM', content: 'something else' }));
@@ -227,6 +229,60 @@ test('a command that went to the background is settled but does not read as fini
   assert.equal(row.status, 'ok');
   assert.equal(p.pendingTools.size, 0, 'the model goes on, so the call waits for nothing');
   assert.notEqual(row.said, 'Ran the test suite');
+});
+
+// Shapes of agy 1.6.4's own messages; ids and words are invented.
+const HELPER = '1acd2941-7fda-4104-8524-6b50705354c3';
+const told = (sender, content, extra) => step('SYSTEM_MESSAGE', { source: 'SYSTEM', content: `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-24T02:05:00Z sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${content}\n</SYSTEM_MESSAGE>`, ...extra });
+
+test('a background command\'s row takes its end when agy reports it', () => {
+  const run = (command) => ({ name: 'run_command', args: { CommandLine: command } });
+  const behind = (number) => step('GENERIC', { step_index: number, status: 'RUNNING', content: `Tool is running as a background task with task id: ${ID}/task-${number}` });
+  const start = [step('USER_INPUT', { content: 'go' }), step('PLANNER_RESPONSE', { tool_calls: [run('npm test'), run('npm run slow'), run('npm run lint')] }), behind(2), behind(3), behind(4),
+    step('PLANNER_RESPONSE', { content: 'They run.' })];
+  const rows = (p) => p.blocks.filter((block) => block.kind === 'action').map((row) => [row.chip, row.status, row.pill?.text ?? null]);
+  const open = parse(start);
+  assert.deepEqual(rows(open), [['npm test', 'ok', 'in the background'], ['npm run slow', 'ok', 'in the background'], ['npm run lint', 'ok', 'in the background']]);
+  const p = parse([...start,
+    told(`${ID}/task-3`, 'Background command is still running after 60s: npm run slow', { step_index: 6 }),
+    told(`${ID}/task-4`, `Task id "${ID}/task-4" finished with result:\nCommand exited with code 1.\n\n2 problems`, { step_index: 7, created_at: '2026-11-24T02:05:00Z' }),
+    told(`${ID}/task-2`, `Task id "${ID}/task-2" finished with result:\nCommand exited with code 0.\n\nall passed`, { step_index: 8 }),
+    told(`${ID}/task-3`, `Task id "${ID}/task-3" was canceled with result:\nTool execution was canceled`, { step_index: 9 })]);
+  const [passed, stopped, failed] = p.blocks.filter((block) => block.kind === 'action');
+  assert.notEqual(passed.pill?.text, 'in the background');
+  assert.deepEqual([passed.status, stopped.status, failed.status], ['ok', 'err', 'err']);
+  assert.equal(stopped.pill.text, 'stopped');
+  assert.equal(failed.endTs, '2026-11-24T02:05:00Z');
+  assert.equal(p.header.lastSignal, 'user-turn', 'the model reads it next');
+  assert.equal(p.blocks.filter((block) => block.kind === 'user').length, 1, 'a command\'s report is no message');
+});
+
+test('what a helper agent says is a message with its name; its own record opens with its order', () => {
+  const p = parse([step('USER_INPUT', { content: 'go' }),
+    step('PLANNER_RESPONSE', { tool_calls: [{ name: 'invoke_subagent', args: { Role: 'Harbor painter', TypeName: 'self', Prompt: 'Paint' } }] }),
+    step('GENERIC', { content: `Created the following subagent:\n{\n  "conversationId": "${HELPER}",\n  "workspaceUris": []\n}` }),
+    step('PLANNER_RESPONSE', { content: 'It paints.' }),
+    told(HELPER, 'The boat is blue.\n\nIt took two coats.'),
+    told('9acd2941-7fda-4104-8524-6b50705354c3', 'Who are you?')]);
+  const [, , , named, stranger] = p.blocks;
+  assert.deepEqual([named.kind, named.peer, named.peerFrom, named.text], ['user', true, 'Harbor painter', 'The boat is blue.\n\nIt took two coats.']);
+  assert.equal(stranger.peerFrom, 'Another agent');
+  assert.equal(p.header.lastSignal, 'user-turn');
+  const child = parse([told(ID, 'You paint the boat.'), step('PLANNER_RESPONSE', { content: 'Done.' })]);
+  assert.deepEqual([child.blocks[0].peerFrom, child.blocks[0].text], ['The agent that started it', 'You paint the boat.']);
+});
+
+test('answers go to their own calls, whatever order they stand in', () => {
+  const read = (name) => ({ name: 'read_file', args: { Path: `/w/${name}` } });
+  const p = parse([
+    step('PLANNER_RESPONSE', { step_index: 1, tool_calls: [read('a'), read('b')] }),
+    step('GENERIC', { step_index: 3, status: 'ERROR', error: 'file does not exist' }),
+    step('GENERIC', { step_index: 2, content: 'ok' }),
+    step('GENERIC', { step_index: 5, status: 'INVALID', content: 'Error invalid tool call' }),
+    step('PLANNER_RESPONSE', { step_index: 4, tool_calls: [read('c')] }),
+  ]);
+  assert.deepEqual(p.blocks.map((row) => row.status), ['ok', 'err', 'err']);
+  assert.equal(p.pendingTools.size, 0);
 });
 
 test('a question answered on the card is no failure; a call another hook refused is', () => {
@@ -404,4 +460,26 @@ test('a picture alone keeps its user turn and its local artifact, with text kept
   const other = parse([{ ...row, media: [{ mime_type: 'audio/wav', uri: 'sample.wav' }] }]);
   assert.equal(other.blocks[0].text, '(attached media)');
   assert.equal(parse([{ ...row, media: [] }]).blocks.length, 0);
+});
+
+test('a quiet Gemini command stays working only while the current pane says so', async t => {
+  const dir = fs.mkdtempSync(path.join(realTmpDir(), 'gemini-quiet-'));
+  const file = path.join(dir, 'transcript_full.jsonl');
+  fs.writeFileSync(file, fixtureLines().slice(0, 2).join('\n') + '\n');
+  const old = Date.now() - 3_600_000;
+  fs.utimesSync(file, new Date(old), new Date(old));
+  let status = { working: true, atMs: old + 5 };
+  const provider = createTranscriptProvider({ contextCacheDir: dir, geminiModelsFile: path.join(dir, 'models'),
+    getSessionMeta: async () => ({ path: file, provider: 'gemini' }), geminiPaneStatus: () => status,
+    watchFactory: () => ({ on() {}, close() {} }) });
+  t.after(async () => { provider.closeAll(); await fsp.rm(dir, { recursive: true, force: true }); });
+  const headers = [];
+  provider.emitter.on('update', event => headers.push(event.header));
+  await provider.open(ID);
+  assert.equal(headers.at(-1).working, true);
+  for (const state of [{ idle: true, atMs: Date.now() }, { working: true, atMs: old + 10 }, null]) {
+    status = state;
+    await provider.refresh(ID);
+    assert.equal(headers.at(-1).working, Boolean(state?.working));
+  }
 });

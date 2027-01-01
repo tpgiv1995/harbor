@@ -7,6 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { realTmpDir } = require('../support/real-tmpdir.js');
 const os = require('node:os');
 const path = require('node:path');
 const {
@@ -224,4 +225,91 @@ test('a conversation of one account is never linked to a window of another, howe
     assert.equal(right.linker.get('p1'), A);
     right.linker.close();
   }
+});
+
+test('a UUID prompt is never a resume argument for agy', () => {
+  assert.equal(sessionIdFromArgv(['agy', '--settings', 'file', A], 'gemini'), null);
+  assert.equal(sessionIdFromArgv(['agy', '--conversation=' + B, A], 'gemini'), B);
+});
+
+test('identical launches follow their own writer through fork, resume, and rewind before any log exists', async (t) => {
+  const w = world(t);
+  const panes = [A, B].map((launch, i) => pane('p' + i, { provider_home: w.profile, gemini_launch_id: launch,
+    created_at: new Date(500).toISOString(), argv: ['agy', C] }));
+  const remembered = new Map();
+  const { linker, annotated } = linkerFor(w, { panes, remember: async fact => remembered.set(fact.id, fact) });
+  const routes = require('../../src/main/session-send.js').createLinkRegistry();
+  const { publishProviderLink } = require('../../src/main/providers/provider-link-events.js');
+  linker.emitter.on('link', link => publishProviderLink(link, routes, () => {}));
+  const events = [];
+  linker.emitter.on('link', link => events.push([link.previousSessionId, link.sessionId]));
+  const write = (launchId, conversation_id, home = w.profile) => fs.writeFileSync(path.join(w.contextDir, 'gemini-launch-' + launchId + '.json'),
+    JSON.stringify({ launchId, conversation_id, home, writtenAtMs: 600 }));
+  write(A, A, w.root);
+  await linker.resolveNow();
+  assert.deepEqual(linker.all(), {}, 'missing or foreign status must wait');
+  write(A, A);
+  write(B, B);
+  await linker.resolveNow();
+  assert.deepEqual(linker.all(), { p0: A, p1: B });
+  panes[0].agent_session = { kind: 'id', value: A };
+  write(A, C);
+  await linker.resolveNow();
+  assert.equal(linker.apply(panes)[0].agent_session.value, C);
+  assert.deepEqual(events.at(-1), [A, C]);
+  assert.equal(routes.get(C).paneId, 'p0');
+  assert.equal(routes.get(A), null);
+  assert.ok(routes.all()[A]?.endedAt, 'the old chat can immediately be reopened');
+  assert.equal(remembered.get(C).transcriptPath, path.join(w.stateDir, 'brain', C, '.system_generated', 'logs', 'transcript_full.jsonl'));
+  panes[0].agent_session.value = C;
+  write(A, '');
+  await linker.resolveNow();
+  assert.equal(linker.apply(panes)[0].agent_session, null);
+  assert.deepEqual(events.at(-1), [C, 'pane:p0']);
+  write(A, A);
+  await linker.resolveNow();
+  assert.deepEqual(events.at(-1), ['pane:p0', A]);
+  assert.equal(annotated.at(-1)[1].agentSession, A);
+  await linker.close();
+});
+
+test('a named resume is tracked before its first switch even when another client annotates first', async t => {
+  const w = world(t);
+  const current = pane('p', { gemini_launch_id: C, provider_home: w.profile, agent_session: { kind: 'id', value: A } });
+  const { linker } = linkerFor(w, { panes: [current] });
+  const links = [];
+  linker.emitter.on('link', event => links.push(event));
+  const switchTo = id => {
+    current.agent_session.value = id;
+    fs.writeFileSync(path.join(w.contextDir, 'gemini-launch-' + C + '.json'),
+      JSON.stringify({ launchId: C, home: w.profile, conversation_id: id }));
+    return linker.resolveNow();
+  };
+  await switchTo(A);
+  assert.equal(linker.get('p'), A);
+  await switchTo(B);
+  assert.equal(links.at(-1).previousSessionId, A);
+  await linker.close();
+});
+
+test('a send is held only for a conversation that really changed', async (t) => {
+  const { assertGeminiTarget } = require('../../src/main/providers/provider-session-link.js');
+  const dir = fs.mkdtempSync(path.join(realTmpDir(), 'gemini-target-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const launchId = '22222222-2222-4333-8444-555555555555';
+  const [mine, other] = ['11111111-2222-4333-8444-555555555555', '33333333-2222-4333-8444-555555555555'];
+  const pane = { gemini_launch_id: launchId, provider_home: dir };
+  const says = (conversation_id) => fs.writeFileSync(path.join(dir, `gemini-launch-${launchId}.json`), JSON.stringify({ launchId, conversation_id, home: dir }));
+  const held = (id, sleep = async () => {}) => assertGeminiTarget(pane, id, dir, sleep).then(() => false, (error) => error.code);
+  assert.equal(await held(mine), false, 'nothing said yet');
+  says(mine);
+  assert.equal(await held(mine), false);
+  assert.equal(await held('pane:p'), false, 'the second message of a window that got its name a moment ago');
+  says(other);
+  assert.equal(await held(mine), 'GEMINI_CONVERSATION_CHANGED');
+  says('');
+  let looks = 0;
+  assert.equal(await held(mine, async () => { looks += 1; if (looks === 3) says(mine); }), false, 'a resume names its conversation once it is loaded');
+  says('');
+  assert.equal(await held(mine), 'GEMINI_CONVERSATION_CHANGED', 'rewound to before its first message');
 });

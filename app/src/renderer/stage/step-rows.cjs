@@ -8,6 +8,7 @@
 
 // verb on the block: [while it runs, once it is done, its plain form]
 const WORDS = {
+  Stopped: ['Stopping', 'Stopped', 'stop'],
   Ran: ['Running', 'Ran', 'run'],
   Read: ['Reading', 'Read', 'read'],
   Edited: ['Editing', 'Edited', 'edit'],
@@ -24,6 +25,7 @@ const WORDS = {
 };
 
 function stepLead(block) {
+  if (block.status === 'unknown') return 'Command';
   if (block.said) return block.status === 'run' ? block.saying || block.said : block.said;
   const words = WORDS[block.verb];
   if (!words) return block.verb;
@@ -40,7 +42,7 @@ function stepState(block) {
 }
 
 // The stores that keep each step's own output (main/providers/step-detail.js).
-const keepsSteps = (provider) => ['claude', 'codex'].includes(provider || 'claude');
+const keepsSteps = (provider) => ['claude', 'codex', 'gemini'].includes(provider || 'claude');
 
 const stepIdOf = (block) => block.stepId || block.toolId || null;
 
@@ -164,7 +166,9 @@ function foldedRun(run, rows) {
   const summary = run.lost.total ? summarizeSteps(steps, run.lost)
     : steps.length ? runLine(steps) : run.latest || 'Picture';
   const tools = toolTip(steps, run.lost);
-  return { kind: 'run', key: 'b' + run.first, summary, ...(tools ? { tools } : {}), count, turnNo: run.turnNo,
+  // A plan that waits for a go-ahead is found through the fold too (plan-review.cjs).
+  const plan = steps.findLast((row) => row.forReview && row.stepId && row.status !== 'err');
+  return { kind: 'run', key: 'b' + run.first, summary, ...(plan ? { planStep: plan.stepId } : {}), ...(tools ? { tools } : {}), count, turnNo: run.turnNo,
     failed: tally.failed + (run.lost.failed || 0), skipped: tally.skipped + (run.lost.skipped || 0),
     running: steps.some((row) => row.status === 'run') };
 }

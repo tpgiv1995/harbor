@@ -12,7 +12,7 @@ const WORDS = {
   note: 'Stays out of the conversation. The work goes on.',
   empty: 'Ask what happened, or which file something was in.',
   placeholder: 'Ask about this session',
-  unsupported: 'Side questions work in Claude sessions',
+  unsupported: 'Side questions work in Claude and Gemini sessions',
   asking: 'Asking',
   cancelled: 'Cancelled',
   cancel: 'Cancel',
@@ -26,10 +26,10 @@ const WORDS = {
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 
-// Only Claude has been measured; a session whose program is not known yet is
+// Claude and Gemini have been measured; a session whose program is not known yet is
 // left to main, which checks the running program before it types.
 function supportFor(provider) {
-  return !provider || provider === 'claude' ? { supported: true, reason: '' } : { supported: false, reason: WORDS.unsupported };
+  return !provider || provider === 'claude' || provider === 'gemini' ? { supported: true, reason: '' } : { supported: false, reason: WORDS.unsupported };
 }
 
 const threadFor = (threads, sessionId) => (threads && threads[sessionId]) || [];

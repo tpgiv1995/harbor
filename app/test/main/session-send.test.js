@@ -5275,14 +5275,14 @@ test('cyclePermissionMode sends shift+tab then re-scrapes the landed mode', asyn
 });
 
 // Shift+Tab is Claude's key. In Gemini and Cursor it does something else, and neither draws a mode.
-test('the permission mode is read and cycled in Claude only', async () => {
+test('the permission mode is cycled in Claude and Gemini only, and in Gemini not before it has named one', async () => {
   const geminiBox = fs.readFileSync(path.join(__dirname, '../fixtures/gemini-box/agy-1.5.14-idle-empty-120.txt'), 'utf8');
   for (const [agent, screen] of [['gemini', geminiBox], ['cursor', '→ Plan, search, build anything'], [null, geminiBox]]) {
     const h = makeHarness({ panes: [{ pane_id: 'pane-1', workspace_id: 'ws-1', agent }], controlled: 'pane-1' });
     h.deps.readPane = async () => screen;
     const send = createSessionSend(h.deps);
     assert.deepEqual(await send.readPermissionMode('pane-1'), { mode: null }, String(agent));
-    await assert.rejects(send.cyclePermissionMode('pane-1', 'ws-1'), /Only a Claude session/);
+    await assert.rejects(send.cyclePermissionMode('pane-1', 'ws-1'), agent === 'gemini' ? /names its mode after the first message/ : /Only a Claude or Gemini session/);
     assert.deepEqual(typed(h), [], String(agent));
   }
   const claude = makeHarness({ panes: [{ pane_id: 'pane-1', workspace_id: 'ws-1', agent: 'claude' }], controlled: 'pane-1' });

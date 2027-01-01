@@ -2,6 +2,10 @@
 
 // Asked of every session on every refresh, twice: the first letter settles nearly all of them.
 const batchTitled = (text) => Boolean(text) && (String(text).charCodeAt(0) | 32) === 98 && /^BATCH TITLE:/i.test(String(text));
+function headlessGemini(row) {
+  return row?.provider === 'gemini' && row.headless === true && !row.nativeParent && !row.railPromoted;
+}
+
 function subSessionKind(row) {
   if (!row) return null;
   // A person pinned this machine-made session to the rail (2026-10-31, for an
@@ -13,7 +17,7 @@ function subSessionKind(row) {
   // A print-mode `agy -p` run lands in the same store as a typed conversation with
   // the same records. Provider history marks it headless when none of the files only
   // the interactive TUI writes (annotations, history.jsonl, a summaries title) name it.
-  if (row.provider === 'gemini' && row.headless === true && !row.delegatedBy) return 'headless Gemini';
+  if (headlessGemini(row) && !row.delegatedBy) return 'headless Gemini';
   if (row.provider === 'codex') {
     const lineage = row.lineage || {};
     const source = row.source?.subagent;
@@ -79,4 +83,4 @@ function listSubSessions(rows, { query = '', older = false, offset = 0, limit = 
   return { groups: [...groups.values()], total: eligible.length, offset: start, nextOffset: start + count < eligible.length ? start + count : null };
 }
 
-module.exports = { subSessionKind, isSubSession, listedByDefault, railSessionVisible, subSessionReadOnly, interactiveAgentArgv, listSubSessions };
+module.exports = { headlessGemini, subSessionKind, isSubSession, listedByDefault, railSessionVisible, subSessionReadOnly, interactiveAgentArgv, listSubSessions };

@@ -28,6 +28,7 @@ test('workflow commands check the selected session and the fresh pane independen
     isDelegated: () => false, isDelegatedPane: id => deny === id,
     getSessionMeta: async () => ({ path: 'fixture' }),
   }, {
+    ...require('../../src/main/workflows.js'),
     resolveWorkflowLaunch: () => ({ cwd: 'folder' }), harborConfig: {},
     fs: { stat: async () => ({ isDirectory: () => true, size: 1 }) },
     sessionSend: { paneIdSet: () => new Set(), waitForClaudeReady: async () => true,

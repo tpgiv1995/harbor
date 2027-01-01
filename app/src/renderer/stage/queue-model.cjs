@@ -16,6 +16,12 @@ const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
 
 // The items, from what the window already holds: Harbor's `sendState.queue` and
 // the transcript's blocks.
+// Gemini's waiting messages are in no record, so its header carries them (main/providers/gemini-queue.js); the window
+// draws them as it draws Claude's.
+function withWaiting(blocks, items) {
+  return items?.length ? [...blocks, ...items.map((item) => ({ ...item, kind: 'user', queued: true, queueState: 'waiting' }))] : blocks;
+}
+
 function queueItems({ sendQueue = null, blocks = [], phase } = {}) {
   const held = (blocks || [])
     .filter((block) => block?.kind === 'user' && block.queued && block.queueState === 'waiting')
@@ -79,10 +85,12 @@ function queueView({
   const mixed = held.length > 0 && held.length < list.length;
   const described = list.map((item) => ({ item, ...describe(item) }));
   const mine = described.filter((row) => row.item.where === 'agent' && !row.peer);
-  const offerable = canTakeBack && agentName === 'Claude' && mine.length > 0;
+  // The programs that hand a waiting message back.
+  const handsBack = ['Claude', 'Gemini'].includes(agentName);
+  const offerable = canTakeBack && handsBack && mine.length > 0;
 
   const hints = [];
-  if (held.length && agentName !== 'Claude') hints.push(`To change a message ${agentName} holds, open the >_ terminal.`);
+  if (held.length && !handsBack) hints.push(`To change a message ${agentName} holds, open the >_ terminal.`);
 
   const takeBack = offerable
     ? (mine.length === 1 ? { label: 'Take back', id: mine[0].item.id } : { label: 'Take all back', id: null })
@@ -155,4 +163,4 @@ function editVerdict({ original, draft, pictures = 0 }) {
   return { action: 'save', text: draft };
 }
 
-module.exports = { queueItems, queueView, editKey, editVerdict, FOLD_AT };
+module.exports = { withWaiting, queueItems, queueView, editKey, editVerdict, FOLD_AT };

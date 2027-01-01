@@ -25,6 +25,7 @@ const { createSystemMemoryProvider } = require('./providers/system-memory.js');
 const { createAskInbox } = require('./providers/ask-inbox.js');
 const { createTitlesProvider, createDescriber, scheduleTitler: scheduleTitlesProvider } = require('./providers/titles.js');
 const { createConfigStore, resolveConfigFile } = require('./config/store.js');
+const { scriptInvocation } = require('./script-exec.js');
 const { createLaunchActions, resolveProviderProfile } = require('./actions/launch.js');
 const {
   createSessionOwnerProbe,
@@ -54,6 +55,7 @@ const { createCrashCapture } = require('./crash-capture.js');
 const { createUsageProvider } = require('./providers/usage.js');
 const { createTeamProvider } = require('./providers/team.js');
 const { createLiveSessions } = require('./providers/live-sessions.js');
+const { readGeminiStop } = require('./providers/gemini-turns.js');
 const { createGeminiWaits } = require('./providers/gemini-waits.js');
 const { normalizePreferences } = require('../shared/preferences.cjs');
 const { createPlanUsageProvider } = require('./providers/plan-usage.js');
@@ -68,18 +70,19 @@ const {
 const { compareVersionsDesc, resolveClaudeBinary } = require('./providers/model-catalog.js');
 const planModels = require('./providers/plan-models.js');
 const { createMcpConnections } = require('./providers/mcp-connections.js');
+const { createGeminiConnections } = require('./providers/gemini-mcp.js');
+const { geminiServerContext } = require('./providers/gemini-commands.js');
+const { resolveGeminiConfig, geminiAccountRoot, runAgyCommand } = require('./providers/gemini-config.js');
 const { createCliUpdateChecker } = require('./providers/cli-updates.js');
 const { createHarborRelease } = require('./providers/harbor-release.js');
-const { createDelegateProvider, deriveRun, findQueueForWorkspace, isCodexRun, queuePath, sameWorkspace } = require('./providers/delegate.js');
+const { createDelegateProvider, deriveRun, findQueueForWorkspace, isBatchRun, geminiLaneBindings, queuePath, sameWorkspace } = require('./providers/delegate.js');
 const { createTranscriptProvider, waitForHandoffPath, findProviderTranscript, readTranscriptTailSignal } = require('./providers/transcript.js');
 const { createAskTranscriptResolver } = require('./ask-transcript-path.js');
 const { createPendingAskReader } = require('./providers/pending-ask.js');
 const { lastPermissionMode, resumeModeArgs } = require('./providers/claude-resume-mode.js');
-const { geminiResumeArgs } = require('./providers/gemini-launch.js');
-const { geminiStateDir } = require('./providers/gemini-config.js');
 const { createSessionSend, createLinkRegistry } = require('./session-send.js');
 const { revealNewSessionWindow } = require('./new-session-window.cjs');
-const { resolveWorkflowLaunch } = require('./workflows.js');
+const { resolveWorkflowLaunch, checkWorkflow, waitForWorkflow } = require('./workflows.js');
 const {
   startSessionDaemon,
   parseSecondInstanceArgs,
@@ -366,6 +369,7 @@ const wayOut = createLeave({
 });
 let capabilitiesProvider = null;
 let connectionsProvider = null;
+let geminiConnections = null;
 let paneLinks = null;
 let stopMainLagMonitor = null;
 let usageTimer = null;
@@ -480,7 +484,7 @@ async function launchNewSession({
         try {
           const reason = await workflowRefusal({ sessionId, pane: fresh });
           if (reason) throw new Error(reason);
-          const ready = await sessionSend.waitForClaudeReady(fresh.paneId);
+          const ready = await waitForWorkflow(sessionSend, provider, fresh.paneId);
           if (!ready) throw new Error(`${provider} did not become ready`);
           const sent = await sessionSend.send({ sessionId, text: command, pane: fresh, provider, strictTarget: background });
           if (!sent?.ok) throw new Error(sent?.reason || `could not send ${command}`);
@@ -1275,7 +1279,9 @@ function registerIpc() {
     return takeoverHandler({ sessionId });
   });
 
-  ipcMain.handle('session:folder-facts', (_event, dir) => require('./providers/folder-facts.js').folderFacts(dir));
+  ipcMain.handle('session:folder-facts', (_event, dir, options) => options?.geminiRules
+    ? require('./providers/gemini-config.js').geminiProjectNotice(dir)
+    : require('./providers/folder-facts.js').folderFacts(dir));
   ipcMain.handle('session:preview', async (_event, { sessionId, peek }) => {
     if (peek) return transcriptProvider.preview(sessionId).catch(() => ({}));
     const text = await sidebarBridge.getSessionPreview(sessionId).catch(() => null);
@@ -1315,6 +1321,7 @@ function registerIpc() {
       return { ok: false, reason: `workflow project folder does not exist: ${launch.cwd}` };
     }
 
+    await checkWorkflow(launch, (sessionId, hints) => capabilitiesProvider.get(sessionId, hints));
     if (id === 'handoff') {
       const reason = await workflowRefusal(current);
       if (reason) return { ok: false, reason };
@@ -1363,6 +1370,7 @@ function registerIpc() {
   ipcMain.handle('transcript:open', (_event, payload) => transcriptProvider.open(payload.sessionId, payload));
   ipcMain.handle('transcript:run', (_event, payload) => transcriptProvider.run(payload));
   ipcMain.handle('transcript:step', (_event, payload) => transcriptProvider.step(payload));
+  ipcMain.handle('transcript:plan', (_event, payload) => transcriptProvider.plan(payload));
   ipcMain.handle('transcript:messages', (_event, payload) => transcriptProvider.messages(payload));
   ipcMain.handle('transcript:earlier', (_event, payload) => transcriptProvider.earlier(payload));
   ipcMain.handle('transcript:close', (_event, { sessionId }) => transcriptProvider.close(sessionId));
@@ -1434,7 +1442,11 @@ function registerIpc() {
   // rail's copied resume command; null when the launch mode is the right one.
   ipcMain.handle('session:resume-mode', async (_event, sessionId) => {
     const meta = await sidebarBridge.getSessionMeta(sessionId);
-    if (meta?.provider === 'gemini') return geminiResumeArgs({ conversationId: sessionId, cwd: meta.cwd, cacheDir: harborConfig.paths.cacheDir, contextDir: resolveContextDir(process.env), stateDir: geminiStateDir(meta.configHome || null) });
+    if (meta?.provider === 'gemini') {
+      const plan = harborConfig.profiles.find(p => p.provider === 'gemini' && p.id === (meta.profileId || meta.home));
+      if (!meta.configHome && meta.profileId && !plan) return null;
+      return { cwd: meta.cwd, invocation: scriptInvocation(launchActions.AI_BIN), platform: process.platform, configHome: meta.configHome || plan?.configHome };
+    }
     return resumeModeArgs(await lastPermissionMode(meta?.path || ''));
   });
   // Claude's live working meter for a window header (elapsed + tokens so far).
@@ -1482,14 +1494,14 @@ function registerIpc() {
     }
     return cancel ? sideQuestion.cancel({ sessionId }) : sideQuestion.ask({ sessionId, paneId, text });
   });
-  handleSurely('session:interrupt', async (_event, { paneId }) => {
+  handleSurely('session:interrupt', async (_event, { paneId, sessionId = null }) => {
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     if (!paneId) return { ok: false, reason: 'no live pane to interrupt' };
     // In a side chat with the keyboard Escape would stop the chat's answer, not the turn.
     const stuck = await sessionSend.giveBackKeyboard(paneId).then(() => null, (error) => error);
     if (stuck) return { ok: false, reason: stuck.message };
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
-    return terminalBridge.sendInput(paneId, '\x1b');
+    return sessionSend.interrupt(paneId, null, { sessionId });
   });
   // Hand the messages waiting in Claude's own queue to the running turn (the
   // CLI's ctrl+x ctrl+s chord; see sessionSend.sendNow).
@@ -1533,8 +1545,9 @@ function registerIpc() {
   // session's home and folder; see main/providers/mcp-connections.js.
   const connectionsCall = (name) => async (_event, payload) => {
     try {
-      if (!connectionsProvider) throw new Error('connections are still starting');
-      return { ok: true, ...(await connectionsProvider[name](payload || {})) };
+      const from = payload?.provider === 'gemini' ? geminiConnections : connectionsProvider;
+      if (!from) throw new Error('connections are still starting');
+      return { ok: true, ...(await from[name](payload || {})) };
     } catch (error) {
       return { ok: false, reason: error.message };
     }
@@ -1560,11 +1573,11 @@ function registerIpc() {
       return { mode: null, reason: error.message };
     }
   });
-  handleSurely('capabilities:cycle-permission-mode', async (_event, { paneId, workspaceId }) => {
+  handleSurely('capabilities:cycle-permission-mode', async (_event, { paneId, workspaceId, sessionId }) => {
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     if (!paneId) return { ok: false, reason: 'no pane to cycle' };
     try {
-      const res = await sessionSend.cyclePermissionMode(paneId, workspaceId);
+      const res = await sessionSend.cyclePermissionMode(paneId, workspaceId, { sessionId });
       return { ok: true, ...res };
     } catch (error) {
       return { ok: false, reason: error.message };
@@ -1737,14 +1750,21 @@ function registerIpc() {
         && worktrees.some((worktree) => sameWorkspace(cwd, worktree));
     };
     const inLane = laneGate(incompleteBatches);
+    const lanes = new Set(incompleteBatches.map(batch => batch.lane).filter(Boolean));
+    const bound = lanes.size ? geminiLaneBindings() : null;
+    const boundLane = row => {
+      if (!bound || row.provider !== 'gemini' || !isBatchRun(row)) return null;
+      const binding = bound.get(row.id);
+      return binding && sameWorkspace(binding.configHome, row.configHome || os.homedir()) ? binding.lane : null;
+    };
     const titledWorker = (session) => {
       const prompt = String(session.firstPrompt || session.title || '');
-      return /^BATCH TITLE:/i.test(prompt) || (isCodexRun(session) && /BATCH TITLE:/i.test(prompt));
+      return /^BATCH TITLE:/i.test(prompt) || (isBatchRun(session) && /BATCH TITLE:/i.test(prompt));
     };
     const candidates = sidebarBridge.getHistoryRows().filter((session) => (
-      exactIds.has(session.id)
+      exactIds.has(session.id) || lanes.has(boundLane(session))
       || ((session.lastActiveMs || Date.parse(session.lastActive) || 0) >= windowFloorMs
-        && (session.isChildTask || titledWorker(session) || (isCodexRun(session) && inLane(session.cwd))))
+        && (session.isChildTask || titledWorker(session) || (isBatchRun(session) && inLane(session.cwd))))
     ));
     // `finished` is read by the join for ACTIVE batches only (delegate.js
     // joinBatchesToSessions), so only a session that can join one is read:
@@ -1758,12 +1778,12 @@ function registerIpc() {
     const activeTitleNeedles = activeBatches.filter((batch) => batch.title)
       .map((batch) => `batch title: ${String(batch.title).trim()}`.toLowerCase());
     const inActiveLane = laneGate(activeBatches);
-    const needsFinished = (session) => activeExactIds.has(session.id)
+    const needsFinished = (session) => activeExactIds.has(session.id) || lanes.has(boundLane(session))
       || activeTitleNeedles.some((needle) => {
         const prompt = String(session.firstPrompt || session.title || '').trim().toLowerCase();
-        return prompt.startsWith(needle) || (isCodexRun(session) && prompt.includes(needle));
+        return prompt.startsWith(needle) || (isBatchRun(session) && prompt.includes(needle));
       })
-      || (isCodexRun(session) && inActiveLane(session.cwd));
+      || (isBatchRun(session) && inActiveLane(session.cwd));
     // Bounded fan-out: the candidates can be every orch worker in the corpus
     // (the zero floor for an unstamped batch), and a fresh launch has no
     // cache, so one Promise.all opened and read all of them at once.
@@ -1775,10 +1795,12 @@ function registerIpc() {
       // wall clock would come back stale from a cache hit. The join derives
       // freshness from signalAt at its own read of the clock.
       let finished = null; let turnEnd = null; let turnError = null; let resultText = null;
+      const provider = meta.provider || session.provider || 'claude';
+      const stop = stat && provider === 'gemini' ? await readGeminiStop(meta.path, resolveContextDir(process.env)) : null;
       const cached = orchLivenessCache.get(meta.path);
       if (!needsFinished(session)) {
         // No active batch can join this session, so its verdict is never read.
-      } else if (cached && stat && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+      } else if (cached && stat && cached.stopAt === stop?.at && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
         ({ finished, turnEnd, turnError, resultText } = cached);
       } else {
         try {
@@ -1787,16 +1809,17 @@ function registerIpc() {
           // On 2026-10-09 that crashed two launches in a row with a main-process
           // heap OOM (the doctrine in docs/claude/views.md). The same tail says
           // how the last turn ended and what the worker last said.
-          const tail = await readTranscriptTailSignal(meta.path, meta.provider || session.provider || 'claude');
+          const tail = await readTranscriptTailSignal(meta.path, provider, undefined, stop);
           finished = tail.lastSignal === 'idle';
           ({ turnEnd, turnError, resultText } = tail);
-          if (stat) orchLivenessCache.set(meta.path, { size: stat.size, mtimeMs: stat.mtimeMs, finished, turnEnd, turnError, resultText });
+          if (stat) orchLivenessCache.set(meta.path, { stopAt: stop?.at, size: stat.size, mtimeMs: stat.mtimeMs, finished, turnEnd, turnError, resultText });
         } catch { /* The join still has identity and mtime if parsing fails. */ }
       }
       return {
         ...session,
         ...meta,
         id: session.id,
+        boundLane: boundLane(session),
         firstPrompt: session.firstPrompt || session.title,
         start: meta.start || session.startedAt || null,
         signalAt: stat?.mtimeMs || meta.mt || null,
@@ -2706,10 +2729,9 @@ app.whenReady().then(async () => {
       bin: harborConfig.providers?.cursor?.bin,
     }),
     codex: createCodexModelDiscovery({ profiles: harborConfig.profiles, bin: harborConfig.providers?.codex?.bin }),
-    // agy models -> gemini-models.json (providers/gemini-model-catalog.js). Gemini is NOT in cli-updates: its version is
-    // pinned by hand, so no install event ever feeds this catalog and the boot and interval refreshes below are its only
-    // signal.
+    // agy models -> gemini-models.json (providers/gemini-model-catalog.js).
     gemini: createGeminiModelCatalog({
+      profiles: harborConfig.profiles,
       cacheFile: path.join(harborConfig.paths.cacheDir, 'gemini-models.json'),
       bin: harborConfig.providers?.gemini?.bin,
     }),
@@ -2846,10 +2868,12 @@ app.whenReady().then(async () => {
   );
   planUsageProvider = createPlanUsageProvider({
     usageProvider, profiles: harborConfig.profiles,
+    configuredBin: harborConfig.providers?.gemini?.bin,
+    onGeminiPlans: plans => codexUsage.updateGemini(plans),
     codexLogs: () => sidebarBridge?.codexLogs() ?? null,
     livePanes: () => sidebarBridge?.getLivePanes() ?? [],
   });
-  codexUsage = createCodexUsage({ profiles: harborConfig.profiles, getPlans: () => planUsageProvider.getCodexPlans(), onChange: broadcastUsageUpdate });
+  codexUsage = createCodexUsage({ profiles: harborConfig.profiles, getPlans: () => planUsageProvider.getCodexPlans(), getGeminiPlans: () => planUsageProvider.getGeminiPlans({ quiet: true }), onChange: broadcastUsageUpdate });
   // One decision, made once, for every path that can touch state belonging to
   // processes this app did not start (see main/isolation.js): where the
   // statusline context tees are read from, whether a pid learned there may be
@@ -3041,7 +3065,7 @@ app.whenReady().then(async () => {
     profiles: harborConfig.profiles,
     // The scan of the background resumes from disk instead of starting cold on every
     // launch (2026-10-09). A harness (E2E) never persists it.
-    delegationScanCacheFile: e2eMode ? null : path.join(harborConfig.paths.cacheDir, 'background-fold-2.json'),
+    delegationScanCacheFile: e2eMode ? null : path.join(harborConfig.paths.cacheDir, 'background-fold-3.json'),
     delegationLinksFile: process.env.HARBOR_DELEGATIONS_FILE || path.join(harborConfig.paths.cacheDir, 'delegation-links.json'),
     // A person's own session names live beside config.json: state, not a cache.
     sessionNamesFile: process.env.HARBOR_SESSION_NAMES_FILE || path.join(path.dirname(resolveConfigFile({ app })), 'session-names.json'),
@@ -3101,6 +3125,7 @@ app.whenReady().then(async () => {
   // fallback used to sit.
   sidebarBridge.emitter.on('provider-session-linked', link => {
     require('./providers/provider-link-events.js').publishProviderLink(link, paneLinks, sendToRenderer);
+    if (link.provider === 'gemini') noteStatuses([link.sessionId]);
   });
   sidebarBridge.emitter.on('provider-session-restored', link => {
     require('./providers/provider-link-events.js').restoreProviderLink(link, paneLinks, sendToRenderer);
@@ -3109,9 +3134,11 @@ app.whenReady().then(async () => {
   // Conversation-surface plumbing: transcript tailing, the command-bar send
   // engine, and the provisional session<->pane link registry.
   transcriptProvider = createTranscriptProvider({
+    geminiModelsFile: path.join(harborConfig.paths.cacheDir, 'gemini-models.json'),
     turnCards: () => normalizePreferences(harborConfig.preferences).turnCards,
     getSessionMeta: (id) => sidebarBridge.getSessionMeta(id),
     codexPaneSince: (id) => sidebarBridge.codexPaneSince(id),
+    geminiPaneStatus: (id) => sidebarBridge.geminiPaneStatus(id),
     contextCacheDir: contextDir,
     // Slow and failed transcript opens, with the step that took the time: the
     // evidence for the next window stuck on "No transcript yet".
@@ -3202,6 +3229,7 @@ app.whenReady().then(async () => {
   const artifactsProvider = createArtifactsProvider({
     getSessionLabel: (id) => sidebarBridge.getSessionLabel(id),
     codexLogs: () => sidebarBridge.codexLogs() ?? null,
+    geminiLogs: () => sidebarBridge.geminiLogs() ?? null,
     roots: [harborConfig.paths.projectsDir],
     cacheFile: path.join(harborConfig.paths.cacheDir, 'artifacts-index.json'),
   });
@@ -3538,6 +3566,26 @@ app.whenReady().then(async () => {
     },
     transcriptPathFor: (sessionId) => askTranscript.resolve(sessionId),
     onUpdate: (job) => sendToRenderer('connections:update', job),
+  });
+  geminiConnections = createGeminiConnections({
+    resolveContext: async ({ sessionId, cwd, home } = {}) => {
+      const resolved = await accountsProvider.resolveSession(sessionId, { provider: 'gemini', profileId: home }).catch(() => null);
+      let dir = null;
+      for (const candidate of [resolved?.meta?.cwd, cwd]) {
+        if (!dir && typeof candidate === 'string' && candidate && await fs.stat(candidate).then((info) => info.isDirectory(), () => false)) dir = candidate;
+      }
+      return geminiServerContext({ accountRoot: geminiAccountRoot(resolved?.home), cwd: dir });
+    },
+    holdPrompt: async (at, work, options) => {
+      if (!(await sidebarBridge.sure({ sessionId: at.sessionId, pane: { paneId: at.paneId } })) || sidebarBridge.isDelegated(at.sessionId)) return { ok: false, reason: 'Delegated agents are read-only' };
+      return sessionSend.holdPrompt(at, work, options);
+    },
+    run: async (ctx, args) => {
+      const policy = resolveLaunchPolicy({ userDataPath: app.getPath('userData'), defaultUserDataPath: path.join(app.getPath('appData'), app.getName()) });
+      if (!policy.allowed && !process.env.HARBOR_AGY_BIN) return { ok: false, reason: 'refusing to run the real Gemini CLI from an isolated Harbor profile' };
+      const cli = await resolveGeminiConfig({ configuredBin: harborConfig.providers?.gemini?.bin });
+      return cli?.bin ? runAgyCommand({ bin: cli.bin, account: ctx.account, args }) : { ok: false, reason: 'the Gemini CLI was not found on this machine' };
+    },
   });
 
   // Notification driver (R8): Electron supplies the native implementation. Off

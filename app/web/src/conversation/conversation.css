@@ -102,6 +102,8 @@
 
 /* When a prompt or reply was written, in the phone's own time zone (2026-11-16, as on the desktop). It stands under the
    message: at the left under what the agent wrote, at the right under the person's own. The full date is in its title. */
+.conv-user.queued-waiting { border-style: dashed; border-color: var(--sub); }
+.conv-queue-state { align-self: flex-end; margin: calc(1px - var(--conv-gap)) 17px 0 0; color: var(--sub); font-size: 12px; line-height: 1.4; }
 .conv-time-row { align-self: flex-end; height: 18px; margin: calc(1px - var(--conv-gap)) 17px 0 0; }
 .conv-time {
   display: block;
@@ -175,27 +177,26 @@ a, a:visited {
 
 .md-table tbody tr:last-child td { border-bottom: none; }
 
-.conv-assistant .md-p {
+:is(.conv-assistant, .plan-review) .md-p {
   margin: 0 0 var(--space-2);
 }
 
-.conv-assistant .md-p:last-child {
+:is(.conv-assistant, .plan-review) .md-p:last-child {
   margin-bottom: 0;
 }
 
-.conv-assistant .md-h {
+:is(.conv-assistant, .plan-review) .md-h {
   margin: var(--space-3) 0 var(--space-1);
   color: var(--tx);
   font-weight: 600;
 }
 
-.conv-assistant .md-list {
+:is(.conv-assistant, .plan-review) .md-list {
   margin: 0 0 var(--space-2);
   padding-left: 22px;
 }
 
-.conv-assistant .md-code,
-.conv-user .md-code {
+:is(.conv-assistant, .conv-user, .plan-review) .md-code {
   margin: 6px 0;
   padding: 10px 12px;
   overflow-x: auto;
@@ -222,8 +223,7 @@ a, a:visited {
   background: var(--well);
 }
 
-.conv-assistant .md-code-wrap .md-code,
-.conv-user .md-code-wrap .md-code {
+:is(.conv-assistant, .conv-user, .plan-review) .md-code-wrap .md-code {
   margin: 0;
   padding-top: 2px;
   border: 0;
@@ -251,8 +251,7 @@ a, a:visited {
   color: var(--live);
 }
 
-.conv-assistant code,
-.conv-user code {
+:is(.conv-assistant, .conv-user, .plan-review) code {
   padding: 1px 5px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.09);

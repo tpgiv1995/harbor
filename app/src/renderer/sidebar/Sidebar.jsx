@@ -12,9 +12,10 @@ import { homeLabel, projectRowFill } from '../stage/project-colors.js';
 import { ProjectIcon } from '../stage/ProjectIcon.jsx';
 import { providerIdentity, ProfileBadge, useProfiles } from '../providers.js';
 import { MeterBar, OtherPlanRow, planLevel } from './PlanRows.jsx';
+import { sessionUsage } from '../folder-summary.cjs';
 import { otherPlans, readPlans, savedOtherPlans } from '../plan-reads.js';
 import {
-  resumeCommandForProfile, canCopyResume, railLaunchPlan, railPrimaryPlan, planForKey, RAIL_DEFAULT_WIDTH, profileStyle,
+  resumeCommandForProfile, canCopyResume, canDeleteTranscript, railLaunchPlan, railPrimaryPlan, planForKey, RAIL_DEFAULT_WIDTH, profileStyle,
 } from '../profiles.cjs';
 import { appPreferences } from '../app-preferences.cjs';
 import { ViewSwitch } from '../ViewSwitch.jsx';
@@ -299,15 +300,15 @@ function useOtherPlans(open) {
 // Plan usage at the rail's foot: the plan of the window in use, or the plan "+" starts, as a ring and in words. A
 // click opens the table of every plan of every provider right above it (Claude, Codex, Gemini, Cursor), each window
 // with the instant it resets, over the rail instead of taking room from the list.
-function RailMeters({ profiles, usage = {}, planId }) {
+function RailMeters({ profiles, usage = {}, planId, selectedSessionId }) {
   const [open, setOpen] = useState(false);
   const button = useRef(null);
   const close = useCallback(() => setOpen(false), []);
-  const others = useOtherPlans(open);
+  const others = useOtherPlans(open).filter(other => !other.account || !profiles.some(p => p.id === other.account));
   if (!profiles.length) return null;
   const plan = profiles.find((profile) => profile.id === planId) || profiles[0];
-  const now = usage[plan.id];
-  const ended = loginNotice(now?.login)?.state === 'ended';
+  const now = sessionUsage(usage[plan.id], selectedSessionId);
+  const ended = now?.signedOut || loginNotice(now?.login)?.state === 'ended';
   const words = [[now?.fiveHourPct, 'in 5h'], [now?.weeklyPct, 'this week']].filter(([pct]) => Number.isFinite(pct))
     .map(([pct, when]) => `${usageText(pct, { stale: now?.stale })} ${when}`).join(' · ');
 
@@ -324,16 +325,19 @@ function RailMeters({ profiles, usage = {}, planId }) {
       <div className="rail-menu-list">
       {profiles.map((profile) => {
         const account = profile.id;
-        const data = usage[account];
+        const data = sessionUsage(usage[account], account === planId ? selectedSessionId : null);
         // A login that has ended or ends within three days (usage-reset.cjs
         // loginNotice, 2026-12-19). An ended plan's old numbers mean nothing
         // until it is signed in again, so the row says so in their place; an
         // ending one keeps its meters and gains a line under them.
-        const notice = loginNotice(data?.login);
+        const notice = data?.signedOut ? { state: 'ended', text: data.reason, short: 'Signed out' } : loginNotice(data?.login);
         const tooltip = [
           notice?.text || null,
           `${profile.label}${data?.email ? `: ${data.email}` : ''}`,
-          typeof data?.cost === 'number' ? `last session $${data.cost.toFixed(2)}` : null,
+          data?.planType,
+          data?.pool === '3p' ? 'Partner models' : null,
+          typeof data?.cost === 'number' ? (data.provider === 'gemini' ? 'Estimated session cost ' : 'last session ')
+            + data.cost.toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : null,
           data?.updatedAt ? `${data?.stale ? 'last read' : 'updated'} ${formatRelative(data.updatedAt)}` : null,
           data?.stale ? (data?.staleReason || 'no newer reading yet') : null,
           data?.unavailable ? (data?.reason || 'no data yet') : null,
@@ -887,6 +891,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
       // session left in plan with everything allowed.
       const modeArgs = provider === 'gemini' || (provider === 'claude' && preferences?.resumeKeepsMode) ? await window.harbor.session.resumeMode(session.id) : null;
       const command = resumeCommandForProfile(profile, profiles, session.id, preferences, modeArgs, provider);
+      if (!command) { setMenu(null); return; }
       await navigator.clipboard.writeText(command);
       setCopiedSessionId(session.id);
       setTimeout(() => setCopiedSessionId(null), 1600);
@@ -1462,7 +1467,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
         <p>{peek.prompt || 'No recent prompt'}</p>
         <p>{peek.reply || 'No recent reply'}</p>
       </div>, document.body)}
-      <RailMeters profiles={profiles} usage={usage} planId={selectedHome || primaryPlan?.id} />
+      <RailMeters profiles={profiles} usage={usage} selectedSessionId={selectedSessionId} planId={selectedHome || primaryPlan?.id} />
       <div
         className={`rail-resize-handle${width === MIN_RAIL_WIDTH ? ' at-min' : ''}${width === MAX_RAIL_WIDTH ? ' at-max' : ''}`}
         role="separator"
@@ -1519,7 +1524,7 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
               Move back to Orch sub-sessions
             </button>
           ) : null}
-          <button
+          {canDeleteTranscript(menu.session) && <button
             type="button"
             role="menuitem"
             className={`sr-menu-item danger${menu.armedDelete ? ' armed' : ''}`}
@@ -1532,8 +1537,8 @@ export function Sidebar({ concealed, onOpenSession, onCloseSession, onNewSession
           >
             {menu.session.isLive
               ? 'Delete (stop the live session first)'
-              : menu.armedDelete ? 'Click again to delete for good' : 'Delete…'}
-          </button>
+              : menu.armedDelete ? 'Click again to move to trash' : 'Delete…'}
+          </button>}
         </div>,
         document.body,
       ) : null}

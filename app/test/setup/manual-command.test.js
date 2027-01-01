@@ -79,7 +79,8 @@ test('every offered Windows sign-in fallback runs in hidden PowerShell', { skip:
             caseTest.diagnostic(JSON.stringify({ provider, branch, home, command: result.manualCommand, pid: run.pid, dead: !alive, status: run.status, stdout: run.stdout, stderr: run.stderr }));
             assert.equal(alive, false);
             assert.equal(run.status, 0, run.stderr);
-            assert.ok(run.stdout.includes(`STUB:${spec.defaultBin}:${spec.args.join(' ')}`), run.stdout);
+            if (provider === 'gemini') assert.match(run.stdout, /STUB:agy:.* login\r?$/m);
+            else assert.ok(run.stdout.includes(`STUB:${spec.defaultBin}:${spec.args.join(' ')}`), run.stdout);
             // Gemini's displayed fallback signs in to the named folder, never over the sign-in agy has, and pins its version.
             if (provider === 'gemini') {
               assert.ok(run.stdout.includes(`--gemini_dir=${path.join(home, '.gemini')}`), run.stdout);

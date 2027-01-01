@@ -75,3 +75,46 @@ test('the state folder follows USERPROFILE, and the child env never self-updates
   assert.equal(moved.USERPROFILE, 'D:\\other');
   assert.equal(moved.HOME, undefined, 'agy ignores HOME, so it is not set');
 });
+
+test('Setup and both runtime readers agree on a PATH name and reject folders and documents', async t => {
+  const { root, agy } = fixture(t);
+  const env = { PATH: path.dirname(agy) };
+  const custom = path.join(env.PATH, 'local-agy.exe');
+  fs.renameSync(agy, custom);
+  const doc = path.join(env.PATH, 'agy.txt');
+  fs.writeFileSync(doc, '');
+  for (const [configuredBin, expected] of [['local-agy', custom], [doc, null], [env.PATH, null]]) {
+    const opts = { configuredBin, env, home: root, platform: 'win32' };
+    assert.equal(resolveGeminiConfigSync(opts)?.bin || null, expected);
+    assert.equal((await resolveGeminiConfig(opts))?.bin || null, expected);
+  }
+});
+
+test('project guidance appears for missing or truncated rules and respects the byte boundary', async t => {
+  const { geminiProjectNotice } = require('../../src/main/providers/gemini-config.js');
+  const { root } = fixture(t);
+  fs.mkdirSync(path.join(root, '.git'));
+  const write = (file, content) => fs.writeFileSync(path.join(root, file), content);
+  assert.equal(await geminiProjectNotice(root), null);
+  write('CLAUDE.md', 'rules');
+  assert.match((await geminiProjectNotice(root)).message, /AGENTS.md.*GEMINI.md.*24,000/);
+  write('AGENTS.md', 'a'.repeat(24000));
+  assert.equal(await geminiProjectNotice(root), null);
+  write('GEMINI.md', 'a'.repeat(24001));
+  assert.match((await geminiProjectNotice(root)).message, /24,000/);
+});
+
+test('a nested workspace checks the repo and .agents instructions, stopping at a nested repository', async t => {
+  const { geminiProjectNotice } = require('../../src/main/providers/gemini-config.js');
+  const { root } = fixture(t);
+  const sub = path.join(root, 'sub');
+  for (const dir of ['.git', '.agents', 'sub']) fs.mkdirSync(path.join(root, dir));
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'rules');
+  assert.match((await geminiProjectNotice(sub)).message, /CLAUDE.md/);
+  fs.writeFileSync(path.join(root, '.agents', 'AGENTS.md'), 'rules');
+  assert.equal(await geminiProjectNotice(sub), null);
+  fs.writeFileSync(path.join(root, 'GEMINI.md'), 'a'.repeat(24001));
+  assert.match((await geminiProjectNotice(sub)).message, /24,000/);
+  fs.writeFileSync(path.join(sub, '.git'), 'worktree');
+  assert.equal(await geminiProjectNotice(sub), null);
+});

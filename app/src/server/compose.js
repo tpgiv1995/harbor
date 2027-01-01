@@ -167,6 +167,15 @@ async function candidateProjectFolders(sidebar, { sessionId } = {}) {
   return unique.filter((_folder, index) => alive[index]);
 }
 
+// The phone's folder picker is limited to projects the server offered. A folder previously
+// granted on desktop can also stay on that conversation, even if it has no rail row.
+function phoneDirs(dirs, candidates) {
+  if (!Array.isArray(dirs) || dirs.some(dir => typeof dir !== 'string' || !path.isAbsolute(dir) || !candidates.includes(path.normalize(dir)))) {
+    throw new Error('Choose a candidate project folder for each extra folder.');
+  }
+  return [...new Set(dirs.map(dir => path.normalize(dir)))];
+}
+
 async function composeServer(options = {}) {
   const env = options.env || process.env;
   const logger = options.logger || console;
@@ -253,11 +262,12 @@ async function composeServer(options = {}) {
     // every entry is validated against its file's size and time, and each write is a
     // whole file renamed into place, so the worst a race costs is a rescan.
     profiles: config.profiles,
-    delegationScanCacheFile: path.join(config.paths.cacheDir, 'background-fold-2.json'),
+    delegationScanCacheFile: path.join(config.paths.cacheDir, 'background-fold-3.json'),
   });
   const artifacts = options.artifacts || createArtifactsProvider({
     getSessionLabel: (id) => sidebar.getSessionLabel?.(id),
     codexLogs: () => sidebar.codexLogs?.() ?? null,
+    geminiLogs: () => sidebar.geminiLogs?.() ?? null,
     roots: env.HARBOR_ARTIFACTS_ROOTS
       ? env.HARBOR_ARTIFACTS_ROOTS.split(path.delimiter).filter(Boolean)
       : [config.paths.projectsDir],
@@ -280,11 +290,13 @@ async function composeServer(options = {}) {
     try { preferences = normalizePreferences(JSON.parse(await fs.readFile(configFile, 'utf8')).preferences); } catch { /* as it was */ }
   };
   const transcript = options.transcript || createTranscriptProvider({
+    geminiModelsFile: config.paths.cacheDir && path.join(config.paths.cacheDir, 'gemini-models.json'),
     // The phone draws the checklist, not the edited-files card.
     turnCards: () => preferences.turnCards,
     editsCard: false,
     getSessionMeta: (id) => sidebar.getSessionMeta(id),
     codexPaneSince: (id) => sidebar.codexPaneSince?.(id),
+    geminiPaneStatus: (id) => sidebar.geminiPaneStatus?.(id),
     contextCacheDir: contextDir,
   });
   // What each connected client has acquired, so it can be given back when that
@@ -391,17 +403,18 @@ async function composeServer(options = {}) {
   });
   const codexPlans = createPlanUsageProvider({
     usageProvider: usage, profiles: config.profiles, env,
+    configuredBin: config.providers?.gemini?.bin,
     codexLogs: () => sidebar.codexLogs?.() ?? null,
     livePanes: () => sidebar.getLivePanes?.() ?? [],
   });
-  const codexUsage = options.codexUsage || createCodexUsage({ profiles: config.profiles, getPlans: () => codexPlans.getCodexPlans() });
+  const codexUsage = options.codexUsage || createCodexUsage({ profiles: config.profiles, getPlans: () => codexPlans.getCodexPlans(), getGeminiPlans: codexPlans.getGeminiPlans });
   // No notifier here: the phone reads the meter, the desktop toasts.
   const systemMemory = options.systemMemory || createSystemMemoryProvider({ intervalMs: 60_000, log: (line) => logger?.warn?.(line) });
   const accountsProvider = options.accountsProvider || createAccountsProvider({
     history: { sessionMeta: (id) => sidebar.getSessionMeta(id) },
     profiles: config.profiles,
   });
-  const capabilities = options.capabilities || createCapabilitiesProvider({ accounts: accountsProvider });
+  const capabilities = options.capabilities || createCapabilitiesProvider({ accounts: accountsProvider, contextDir });
   const workflowRuns = options.workflowRuns || createWorkflowRuns({
     getSessionMeta: (id) => sidebar.getSessionMeta(id),
     findTranscript: findProviderTranscript,
@@ -468,7 +481,7 @@ async function composeServer(options = {}) {
     },
     'new-session:options': async () => {
       await planModels.refresh(config.profiles);
-      return newSessionOptions(config);
+      return { ...newSessionOptions(config), launchChoices: true };
     },
     'new-session:folder': (payload = {}) => candidateProjectFolders(sidebar, payload),
     'new-session': async (payload = {}) => {
@@ -483,6 +496,9 @@ async function composeServer(options = {}) {
         provider: payload.provider,
         model: payload.model,
         effort: payload.effort,
+        ...(payload.permission != null ? { permission: payload.permission } : {}),
+        ...(payload.provider === 'codex' && payload.search === true ? { search: true } : {}),
+        ...(payload.addDirs != null ? { addDirs: phoneDirs(payload.addDirs, candidates) } : {}),
       });
     },
     'pane:focus': (payload) => sidebar.focusLivePane(payload || {}),
@@ -537,6 +553,10 @@ async function composeServer(options = {}) {
       if (ctx.clientId && !clientResources.holds(ctx.clientId, 'transcript', payload.sessionId)) return { ok: false };
       return transcript.run(payload);
     },
+    'transcript:plan': (payload = {}, ctx = {}) => {
+      if (ctx.clientId && !clientResources.holds(ctx.clientId, 'transcript', payload.sessionId)) return { ok: false };
+      return transcript.plan(payload);
+    },
     'transcript:close': ({ sessionId } = {}, ctx = {}) => {
       // A caller with an identity may only close what it actually holds, so one
       // client can no longer decrement another's refcount and strand the entry.
@@ -576,13 +596,13 @@ async function composeServer(options = {}) {
     'orchestration:get-session': ({ id }) => sidebar.getSession(id),
     'session:send-queue': ({ sessionId } = {}) => sessionSend.getQueueState(sessionId),
     'session:cancel-send': ({ sessionId, sendId } = {}) => sessionSend.cancelQueued(sessionId, sendId),
-    'session:interrupt': async ({ paneId } = {}) => {
+    'session:interrupt': async ({ paneId, sessionId = null } = {}) => {
       if (sidebar.isDelegatedPane?.(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
       if (!paneId) return { ok: false, reason: 'no live pane to interrupt' };
       // In a side chat with the keyboard Escape would stop the chat's answer, not the turn.
       const stuck = await Promise.resolve(sessionSend.giveBackKeyboard?.(paneId)).then(() => null, (error) => error);
       if (sidebar.isDelegatedPane?.(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
-      return stuck ? { ok: false, reason: stuck.message } : terminalBridge.sendInput(paneId, '\x1b');
+      return stuck ? { ok: false, reason: stuck.message } : sessionSend.interrupt(paneId, null, { sessionId });
     },
     'session:send-now': ({ sessionId, paneId, workspaceId } = {}) => (
       sidebar.isDelegatedPane?.(paneId) || (sessionId && sidebar.isDelegated?.(sessionId))
@@ -613,20 +633,29 @@ async function composeServer(options = {}) {
       try { return await sessionSend.readPermissionMode(paneId, { sessionId }); }
       catch (error) { return { mode: null, reason: error.message }; }
     },
-    'capabilities:cycle-permission-mode': async ({ paneId, workspaceId } = {}) => {
+    'capabilities:cycle-permission-mode': async ({ paneId, workspaceId, sessionId } = {}) => {
       if (sidebar.isDelegatedPane?.(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
       if (!paneId) return { ok: false, reason: 'no pane to cycle' };
-      try { return { ok: true, ...await sessionSend.cyclePermissionMode(paneId, workspaceId) }; }
+      try { return { ok: true, ...await sessionSend.cyclePermissionMode(paneId, workspaceId, { sessionId }) }; }
       catch (error) { return { ok: false, reason: error.message }; }
     },
-    'resume-session': async ({ id, detectedHome, movePlan } = {}) => operationGate.run(id, async () => {
+    'resume-session': async ({ id, detectedHome, movePlan, overrides } = {}) => operationGate.run(id, async () => {
       if (sidebar.isDelegated?.(id)) return { ok: false, reason: 'Delegated agents are read-only.' };
       if (movePlan) return changePlan({ id, detectedHome, movePlan });
       const meta = await sidebar.getSessionMeta(id).catch(() => null);
       const preIds = typeof sessionSend.paneIdSet === 'function' ? await sessionSend.paneIdSet() : null;
       if (sidebar.isDelegated?.(id)) return { ok: false, reason: 'Delegated agents are read-only.' }; // since
+      if (overrides) {
+        if (!['codex', 'gemini'].includes(meta?.provider)) throw new Error('Cannot reopen this session with these settings.');
+        if (overrides.addDirs != null) {
+          if (meta.provider !== 'gemini') throw new Error('Codex keeps its original folders.');
+          const candidates = await candidateProjectFolders(sidebar, { sessionId: id });
+          candidates.push(...require('../main/providers/gemini-launch.js').lastGeminiDirs(id, { contextDir }));
+          overrides = { ...overrides, addDirs: phoneDirs(overrides.addDirs, candidates) };
+        }
+      }
       const result = meta?.provider && meta.provider !== 'claude'
-        ? await launchActions.resumeProviderSession({ provider: meta.provider, cwd: meta.cwd, id, profileId: meta.profileId, configHome: meta.configHome })
+        ? await launchActions.resumeProviderSession({ provider: meta.provider, cwd: meta.cwd, id, profileId: meta.profileId, configHome: meta.configHome, ...(overrides ? { overrides } : {}) })
         : await launchActions.resumeSession({ id, detectedHome });
       if (preIds && typeof sessionSend.findFreshPane === 'function') {
         rail.run(() => startResumeFollowup({
@@ -646,7 +675,7 @@ async function composeServer(options = {}) {
         }));
       }
       return result;
-    }, { changes: Boolean(movePlan) }),
+    }, { changes: Boolean(movePlan || overrides) }),
     'session:takeover': (payload = {}) => sidebar.isDelegated?.(payload.sessionId)
       ? { ok: false, reason: 'Delegated agents are read-only.' } : takeoverHandler(payload),
     'voice:voices': () => voice.voices(),

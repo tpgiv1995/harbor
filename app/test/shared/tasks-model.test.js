@@ -707,3 +707,10 @@ test('duplicate strips assignment breadcrumbs but keeps real notes', () => {
   const truncCopy = applyOp(truncated, { type: 'task.duplicate', taskId: id }, { now: AT });
   assert.equal(truncCopy.doc.tasks.find((t) => t.id === truncCopy.taskId).notes, 'keep me');
 });
+
+test('task assignment records the provider and the real conversation id', () => {
+  const { doc, ids } = fresh();
+  const added = add(doc, { title: 'Work' }, ids);
+  const result = applyOp(added.doc, { type: 'task.appendAssignment', taskId: added.id, provider: 'gemini', sessionId: 'real' }, { now: AT });
+  assert.match(find(result.doc, added.id).notes, /Assigned to Gemini session real/);
+});

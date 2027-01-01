@@ -110,3 +110,10 @@ test('a permission mode and more folders go along, on a launch and for a closed 
     ['--provider', 'gemini', '--resume-id', CONV, '--model', 'gemini-4-neon', '--effort', 'high', '--permission', 'plan']);
   assert.deepEqual(buildNewArgv({ provider: 'cursor', permission: 'ask' }), ['--provider', 'cursor']);
 });
+
+test('a Gemini reopen distinguishes unchanged folders from replacing or clearing them', () => {
+  const reopen = overrides => buildProviderResumeArgv({ provider: 'gemini', profiles: PROFILES, id: 'g', overrides }).slice(4);
+  assert.deepEqual(reopen({ permission: 'ask', addDirs: [ROOT_A] }), ['--permission', 'ask', '--add-dir', ROOT_A]);
+  assert.deepEqual(reopen({ addDirs: [] }), ['--clear-dirs']);
+  assert.deepEqual(reopen({}), []);
+});

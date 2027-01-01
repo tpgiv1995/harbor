@@ -57,6 +57,7 @@ const LOCAL_ONLY = new Set([
   'context-menu:replace-misspelling',
   'context-menu:spell-status',
   'setup:login',
+  'setup:gemini-hook',
   'setup:pick-folder',
   'setup:save-preferences',
   'setup:symlink-apply',
@@ -206,7 +207,7 @@ const REMOTE_SAFE = new Set([
   'sidebar:get-state', 'daemon:get-banner',
   'session:preview', 'session:send-queue',
   'session:workflow-runs', 'new-session:options', 'new-session:folder',
-  'transcript:open', 'transcript:close', 'transcript:run', 'links:get', 'usage:get-all',
+  'transcript:open', 'transcript:close', 'transcript:run', 'transcript:plan', 'links:get', 'usage:get-all',
   // The commit meter: four system-wide numbers, nothing per session.
   'system-memory:get',
   // The pending question set from the hook lane: a read of what is waiting.
@@ -300,6 +301,7 @@ const METHOD_NAMES = [
   'new-session:folder',
   'transcript:open',
   'transcript:run',
+  'transcript:plan',
   'transcript:close',
   'session:send',
   'session:menu-state',
@@ -403,6 +405,7 @@ const METHOD_NAMES = [
   'context-menu:replace-misspelling',
   'context-menu:spell-status',
   'setup:catalog',
+  'setup:gemini-hook',
   'setup:detect',
   'setup:login',
   'setup:pick-folder',

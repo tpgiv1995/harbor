@@ -199,7 +199,7 @@ function TaskRow({
       >
         ⎘
       </button>
-      <button type="button" className="task-assign-claude" title="Assign to Claude" aria-label={`Assign ${task.title} to Claude`} onClick={() => onAssign(task.id)}>Claude</button>
+      <button type="button" className="task-assign-claude" title="Assign task" aria-label={`Assign ${task.title}`} onClick={() => onAssign(task.id)}>Assign</button>
       <button
         type="button"
         className={`task-star${task.starred ? ' on' : ''}`}

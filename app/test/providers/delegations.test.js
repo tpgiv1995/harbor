@@ -638,3 +638,12 @@ test('a live cursor row does not re-send the rows on every scan', async (t) => {
   for (let i = 0; i < 3; i += 1) await index.scan(rows, ['cursor-live']);
   assert.deepEqual(sent.map((m) => m.rows?.length ?? 0), [100, 0, 0]);
 });
+
+test('a foreground Claude shell records an explicit Gemini print id without leaving a running task', () => {
+  const s = bg.createBackgroundState();
+  const id = '30000000-0000-4000-8000-000000000111';
+  tool(s, 'Bash', { command: 'agy -p go --output-format json' }, JSON.stringify({ conversation_id: id, status: 'success', response: 'ok' }));
+  const background = bg.backgroundSnapshot(s);
+  assert.deepEqual(background.outstanding, []);
+  assert.deepEqual(linkDispatches([{ id: 'parent', background }], [{ id, provider: 'gemini', headless: true }]).delegatedBy, { [id]: 'parent' });
+});

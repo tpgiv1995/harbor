@@ -8,6 +8,8 @@ const mark = (size, children, more) => <svg width={size} height={size} viewBox="
 export const CloseMark = ({ size = 12 }) => mark(size, <path d="M2 2l8 8M10 2l-8 8" />);
 
 export const PlusMark = ({ size = 10 }) => mark(size, <path d="M6 1.5v9M1.5 6h9" />);
+// A choice that is taken, where only one can be.
+export const DotMark = ({ size = 10 }) => mark(size, <circle cx="6" cy="6" r="2.6" fill="currentColor" stroke="none" />);
 export const CheckMark = ({ size = 10 }) => mark(size, <path d="M1.8 6.2 4.7 9.2l5.5-6.4" strokeWidth="1.7" />);
 export const StarMark = ({ size = 11 }) => mark(size, <path d="m6 1 1.6 3.4 3.6.5-2.6 2.6.6 3.7L6 9.4l-3.2 1.8.6-3.7L.8 4.9l3.6-.5z" fill="currentColor" stroke="none" />);
 // A plan its maker verified for security work (main/providers/plan-models.js), beside the plan's name.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRpc } from '../rpc/rpc-context.jsx';
 import { replyStore } from '../../../src/renderer/stage/use-question-reply.js';
 import { frameReply } from '../../../src/renderer/stage/question-reply.cjs';
@@ -6,15 +6,29 @@ import { deviceOf, markSentFrom } from '../../../src/shared/sent-from.cjs';
 
 const EMPTY_QUEUE = { count: 0, items: [] };
 
+// A value of one conversation. Under another it is empty from the first draw, not only once an effect has run.
+function useOwn(id, empty) {
+  const current = useRef(id);
+  current.current = id;
+  const [held, setHeld] = useState({ id, value: empty });
+  const set = useCallback((next) => {
+    const at = current.current;
+    setHeld((now) => ({ id: at, value: typeof next === 'function' ? next(now.id === at ? now.value : empty) : next }));
+  }, [empty]);
+  return [held.id === id ? held.value : empty, set];
+}
+
 function reasonFrom(error) {
   return String(error?.message || error || 'send failed');
 }
 
 export function useSend({ sessionId, paneId, onSent }) {
   const client = useRpc();
-  const [queue, setQueue] = useState(EMPTY_QUEUE);
-  const [status, setStatus] = useState(null);
+  const [queue, setQueue] = useOwn(sessionId, EMPTY_QUEUE);
+  const [status, setStatus] = useOwn(sessionId, null);
   const [sending, setSending] = useState(false);
+  const shown = useRef(sessionId); // an answer about the conversation before this one comes too late
+  shown.current = sessionId;
 
   const showResult = useCallback((result, fallback) => {
     if (result?.ok === false) {
@@ -37,11 +51,12 @@ export function useSend({ sessionId, paneId, onSent }) {
     if (client.getState?.() !== 'connected') return;
     try {
       const next = await client.call('session:send-queue', { sessionId });
+      if (shown.current !== sessionId) return;
       setQueue(next || EMPTY_QUEUE);
       setStatus((current) => (current?.fromQueueRead ? null : current));
     } catch (error) {
       const reason = reasonFrom(error);
-      if (/not connected|connection dropped/.test(reason)) return;
+      if (shown.current !== sessionId || /not connected|connection dropped/.test(reason)) return;
       setStatus({ phase: 'error', detail: reason, fromQueueRead: true });
     }
   }, [client, sessionId]);
@@ -53,7 +68,9 @@ export function useSend({ sessionId, paneId, onSent }) {
     const unsubscribe = client.onChannel('send:status', (next) => {
       if (next?.sessionId !== sessionId) return;
       setStatus(next);
-      if (next.queue) setQueue(next.queue);
+      // The one that just went in, or failed, still stands in this list; the desktop leaves it out the same way (queue-model.cjs).
+      const waiting = (next.queue?.items || []).filter((item) => item.status !== 'sending' || !['sent', 'error'].includes(next.phase));
+      if (next.queue) setQueue({ count: waiting.length, items: waiting });
       else refreshQueue();
     });
     // THE QUEUE ROW IS ONLY EVER AS FRESH AS THE LAST PUSH THAT LANDED, and a
@@ -113,7 +130,7 @@ export function useSend({ sessionId, paneId, onSent }) {
 
   const interrupt = useCallback(async () => {
     try {
-      const result = await client.call('session:interrupt', { paneId });
+      const result = await client.call('session:interrupt', { paneId, sessionId });
       showResult(result, 'interrupt failed');
       return result;
     } catch (error) {

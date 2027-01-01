@@ -4,14 +4,15 @@
 
 ![Harbor: Claude Code, Codex, Cursor and Gemini on one stage, with question forms, a rich composer, Tasks, Notes, whiteboards, file previews and a self-hosted phone client](docs/hero.png)
 
-Harbor runs and monitors **Claude Code**, **OpenAI Codex**, **Cursor** and
+Harbor runs and monitors **Claude Code**, **OpenAI Codex**, **Cursor**, and
 **Gemini** (Google's Antigravity CLI) sessions side by side. Open a session
 from the project rail to read its live transcript in a conversation window.
 The stage holds up to sixteen windows; one command bar drives the selected
 session. Each window also has a `>_` toggle for its real terminal.
 
-Harbor can read sessions started outside the app. Sending to one adopts or
-resumes it through Harbor's session daemon.
+Harbor can read sessions started outside the app. It can adopt an outside
+Claude session. Close a Gemini conversation in its original terminal before
+resuming it in Harbor. If Gemini still has it open, Harbor keeps your draft.
 
 ## What it does
 
@@ -28,18 +29,19 @@ resumes it through Harbor's session daemon.
   sends markdown. Drop files as chips, paste images, and preview attachments.
   Dictation and live voice are optional and use your own OpenAI key.
 - **Tasks, Notes and Board.** Organize tasks and subtasks, hand a task to a new
-  session with **Assign to Claude**, keep notes in groups with topics, or draw
+  session with **Assign task**, keep notes in groups with topics, or draw
   a whiteboard. The `harbor-tasks`, `harbor-notes` and `harbor-board` CLIs let
   agents work with the same documents when you ask.
-- **Provider and account controls.** Choose a provider, account, model and
-  reasoning effort at launch. Live session controls include permission mode,
-  plugins and slash commands where supported. Claude model discovery supplements
+- **Provider and account controls.** Choose a provider, account, model, and
+  reasoning effort at launch. On desktop and phone, Codex and Gemini offer
+  permission modes and extra folders. Reopen a closed conversation with a
+  different model, effort, or mode. Gemini also lets you change its folders.
+  Live controls include permission mode, plugins, and slash commands where supported. Claude model discovery supplements
   bundled defaults; Codex models and reasoning levels come from the configured
   CLI home's model cache, with fallback choices when it is unavailable.
 - **Files rendered inside Harbor.** Preview HTML, images, PDFs and video, with
-  search, filters, sorting and project grouping. Discovery currently reads
-  **Claude Code transcripts only**; Codex, Cursor and Gemini outputs are not
-  indexed.
+  search, filters, sorting, and project grouping. Files finds outputs in
+  Claude Code, Codex, and Gemini sessions. Cursor files are not indexed.
 - **A phone client you host yourself.** Read and send to provider sessions,
   manage Tasks and edit Notes over loopback or your own tailnet. Phone Notes
   does not yet show desktop groups.
@@ -67,12 +69,12 @@ or with an unseen completion.
 <td width="50%"><a href="docs/screenshots/session-config.png"><img src="docs/screenshots/session-config.png" alt="Launch configuration for provider, account, model and reasoning effort"></a><br><sub><b>Starting a session.</b> Pick the provider, account, model and effort. Available options depend on the configured CLI and account; the live configuration form adds session-specific controls.</sub></td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/screenshots/tasks.png"><img src="docs/screenshots/tasks.png" alt="Tasks with due dates, a starred task and subtasks"></a><br><sub><b>Tasks.</b> Keep lists, due dates and subtasks. Assign to Claude starts work in a project folder and permission mode you choose.</sub></td>
+<td width="50%"><a href="docs/screenshots/tasks.png"><img src="docs/screenshots/tasks.png" alt="Tasks with due dates, a starred task and subtasks"></a><br><sub><b>Tasks.</b> Keep lists, due dates, and subtasks. Assign task opens a session with your chosen provider, plan, and model.</sub></td>
 <td width="50%"><a href="docs/screenshots/notes.png"><img src="docs/screenshots/notes.png" alt="Notes organized into groups and topics with a formatted release checklist"></a><br><sub><b>Notes.</b> Groups, topics, pins and search organize the scratchpad. Copy the finished note as formatted text or markdown.</sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="docs/screenshots/whiteboard.png"><img src="docs/screenshots/whiteboard.png" alt="An Excalidraw release-workflow board with a flowchart and checklist stickies"></a><br><sub><b>Board.</b> Shapes, stickies, connectors, frames and templates on an Excalidraw canvas. This synthetic scene was written through Harbor's board store and CLI.</sub></td>
-<td width="50%"><a href="docs/screenshots/files.png"><img src="docs/screenshots/files.png" alt="Files discovered from synthetic Claude transcripts, with previews and filters"></a><br><sub><b>Files.</b> Outputs named in recent Claude Code transcripts, previewed inside Harbor. Codex, Cursor and Gemini discovery remains a known gap.</sub></td>
+<td width="50%"><a href="docs/screenshots/files.png"><img src="docs/screenshots/files.png" alt="Files discovered from synthetic Claude transcripts, with previews and filters"></a><br><sub><b>Files.</b> Preview outputs from recent Claude Code, Codex, and Gemini sessions inside Harbor.</sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="docs/screenshots/orch.png"><img src="docs/screenshots/orch.png" alt="The Orch view's Team chart: each running agent as a card, with who launched whom, its model, effort and plan, and its sub-workers under the agent that started them"></a><br><sub><b>The Team chart.</b> Every running agent is a card showing who launched whom, its model, effort and plan, with sub-workers under the agent that started them; a run's batch list opens from its card. Kickoff needs a companion delegation CLI that this repository does not ship; the wizard disables the view when it finds none.</sub></td>
@@ -147,12 +149,12 @@ a second normal launch activates the existing instance. See the
 ## The six views
 
 - **Agents:** the conversation stage, terminal toggles, answer forms and composer.
-- **Tasks:** lists, subtasks, due dates and Assign to Claude.
+- **Tasks:** lists, subtasks, due dates, and assignment to a new session.
 - **Notes:** a formatted scratchpad with groups, topics, pins and copy controls.
 - **Board:** saved whiteboards with drawing tools, templates and board management.
 - **Orch:** the Team chart of running agents and project queue kickoff controls, shown only when enabled. It
   requires an external companion; see [Commands](docs/COMMANDS.md).
-- **Files:** previews of outputs discovered in recent Claude Code transcripts.
+- **Files:** previews of outputs from Claude Code, Codex, and Gemini sessions.
 
 The chosen view persists across restarts. Agents can use the Tasks, Notes and
 Board CLIs on request; those CLIs read and write the same stores as the app.

@@ -81,3 +81,28 @@ test('only a shell\'s -c or -Command is a script', () => {
   assert.equal(codexCommandText(['/usr/bin/env', 'bash', '-c', 'npm test']), 'npm test');
   assert.equal(codexCommandText(['cmd.exe', '/c', 'dir']), 'cmd.exe /c dir');
 });
+
+test('agy print runs link by recorded conversation only, with no ambiguous, interactive, or native matches', () => {
+  const cmd = 'agy.exe --model gemini-4-hydrogen --effort low --print "make list" --output-format stream-json';
+  const row = { id: NEW, provider: 'gemini', headless: true, cwd: '/work/project' };
+  assert.equal(read(cmd)?.prompt, 'make list');
+  assert.equal(read('agy -i "make list"'), null);
+  assert.equal(read('echo agy -p "make list"'), null);
+  const link = (p, child = row) => linkDispatches([p], [child]).delegatedBy;
+  assert.deepEqual(link(parent(cmd)), {});
+  const exact = parent(cmd, { conversationId: NEW });
+  assert.deepEqual(link(exact), { [NEW]: 'parent' });
+  assert.deepEqual(link(parent('agy -p next --conversation=' + NEW, { status: 'completed' })), { [NEW]: 'parent' });
+  assert.deepEqual(link(parent('agy --conversation ' + OLD + ' --prompt=next --output-format json', { conversationId: NEW })), {});
+  assert.deepEqual(link(exact, { ...row, nativeParent: 'other' }), {});
+  assert.deepEqual(link(exact, root(NEW, 2000)), {});
+  assert.deepEqual(link(parent(cmd + '; ' + cmd, { conversationId: NEW })), {});
+  assert.deepEqual(linkDispatches([exact, { ...exact, id: 'other' }], [row]).delegatedBy, {});
+});
+
+test('Gemini must have the Codex thread id before it can claim a neighbouring exec', () => {
+  const launch = extra => ({ ...parent('codex exec --json go', extra), provider: 'gemini' });
+  const at = extra => linkDispatches([launch(extra)], [root(NEW, 1010)]).delegatedBy;
+  assert.deepEqual(at({}), {});
+  assert.deepEqual(at({ threadId: NEW }), { [NEW]: 'parent' });
+});

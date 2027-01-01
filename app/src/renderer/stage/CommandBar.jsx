@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Caret, CloseMark } from '../Marks.jsx';
 import { replyStore, useQuestionReply } from './use-question-reply.js';
 import { askerOf, frameReply } from './question-reply.cjs';
@@ -18,6 +18,7 @@ import { ComposeEditor } from './ComposeEditor.jsx';
 import { ImagePreview } from './ImagePreview.jsx';
 import { ConnectionsPanel } from './ConnectionsPanel.jsx';
 import connectionsModel from './connections-model.cjs';
+import draftStore from '../draft-store.cjs';
 import turnMetaHelpers from './turn-meta.cjs';
 import modelNames from '../../shared/model-name.cjs';
 
@@ -35,7 +36,7 @@ const EFFORT_LABEL = { low: 'low', medium: 'med', high: 'high', xhigh: 'xhigh', 
 
 const PHASE_TEXT = {
   resuming: 'resuming session…',
-  waiting: 'waiting for Claude…',
+  waiting: 'waiting for it to start…',
   sending: 'sending…',
   'taking-over': 'taking over…',
 };
@@ -51,6 +52,7 @@ const SOURCE_LABEL = {
 
 // Permission-mode display copy lives in shared/perm-mode.cjs so this bar and
 // the config popover cannot disagree about it again.
+import { offeredWorkflow } from '../../shared/workflow-support.cjs';
 import { planInChip, nonClaudeDead as nonClaudeDeadRule } from './provider-rules.cjs';
 
 const PlusIcon = ({ children, ...props }) => (
@@ -204,6 +206,8 @@ export function CommandBar({
   const recordAttemptRef = useRef(0);
   const recordSessionIdRef = useRef(null);
   const submittingRef = useRef(false);
+  const sentWatch = useRef(null); // the box while its words are on their way (draft-store watchSent)
+  useLayoutEffect(() => { if (sentWatch.current && sentWatch.current.id === session?.id) sentWatch.current.see(text); }, [text, session?.id]);
   const pending = Boolean(sendState && (
     ['resuming', 'waiting', 'sending', 'taking-over'].includes(sendState.phase)
     || sendState.queue?.items?.some((item) => item.status === 'sending')
@@ -276,6 +280,8 @@ export function CommandBar({
 
 
 
+  const availableWorkflows = workflows.filter(preset => offeredWorkflow(preset, session?.provider || 'claude', caps));
+  const outsideGemini = externalLive && session?.provider === 'gemini';
   const dead = session && !pane && !externalLive;
   // Dead codex/cursor/gemini sessions resume-on-send like claude (bin/ai --resume-id)
   // EXCEPT when the working folder is unknown (a cursor transcript never
@@ -288,7 +294,7 @@ export function CommandBar({
   // Typed messages waiting in Claude's queue: Send now, or Stop where Harbor
   // cannot press keys.
   const claudeQueued = onSendNow ? sendNowCount({ header, provider: session?.provider, drivable, pending, queuedItem }) : 0;
-  const sendNowHint = showStop ? turnMetaHelpers.queueSendNowHint(header?.queue, { button: claudeQueued > 0 }) : null;
+  const sendNowHint = showStop ? turnMetaHelpers.queueSendNowHint(header?.queue, { button: claudeQueued > 0, provider: session?.provider }) : null;
   const disabledReason = !session
     ? 'Select a session window first'
     : readOnly
@@ -364,6 +370,7 @@ export function CommandBar({
     ? 'Select a session…'
     : disabledReason
       ? disabledReason
+      : outsideGemini ? 'Gemini may be running elsewhere. Close it there before sending here.'
       : externalLive
         ? 'Message this session (Enter ends its outside terminal and continues here)…'
         : dead
@@ -377,7 +384,7 @@ export function CommandBar({
     // A bare /mcp opens Harbor's own Connections panel instead of the CLI's
     // list, which Harbor can only show as a raw screen (2026-10-24). The CLI's
     // inline forms (/mcp reconnect|enable|disable <server>) still go through.
-    if (session && !readOnly && (session.provider || 'claude') === 'claude' && !questionReply
+    if (session && !readOnly && connectionsModel.hasPanel(session.provider) && !questionReply
       && attachments.length === 0 && connectionsModel.isBareMcpCommand(text)) {
       onDraftClear?.(session.id);
       setSlashDismissed(false);
@@ -399,6 +406,8 @@ export function CommandBar({
       return;
     }
     submittingRef.current = true;
+    const watch = draftStore.watchSent(sentSessionId, text);
+    sentWatch.current = watch;
     // Pat just sent to this window: it goes back to its latest message and
     // follows from there, so he sees his message land and the reply arrive
     // (use-conversation-scroll.js; scrolling up again stops it).
@@ -412,7 +421,7 @@ export function CommandBar({
         ok = result?.ok === true;
         if (!ok) setQuestionReplyError(result?.reason || 'The reply could not be delivered; your draft is kept');
         if (ok) replyStore.cancel(sentSessionId, questionReply.id);
-      } else ok = externalLive
+      } else ok = externalLive && !outsideGemini
         ? Boolean(await onTakeover(outgoingText, submittedImages))
         : Boolean(await onSend(outgoingText, submittedImages));
     } catch {
@@ -422,11 +431,12 @@ export function CommandBar({
     onDraftChange?.({ attachments: attachmentsAfterSend(attachments, submittedAttachments, ok) }, sentSessionId);
     if (ok) {
       if (firstTicket && !questionReply) consumeFirst(firstTicket);
-      onDraftClear?.(sentSessionId);
+      onDraftClear?.(sentSessionId, text, watch);
       setSlashDismissed(false);
     }
     setAttachmentSendState(ok || submittedAttachments.length === 0 ? null : 'failed');
     submittingRef.current = false;
+    sentWatch.current = null;
     inputRef.current?.focus();
   };
 
@@ -868,7 +878,9 @@ export function CommandBar({
               </div>
             ) : null}
             <div className="compose-input-wrap">
-              <div className={`ubar-input-stack${chrome.active ? (chrome.valid ? ' slash-valid' : ' slash-invalid') : ''}`}>
+              <div className={`ubar-input-stack${chrome.active ? (chrome.valid ? ' slash-valid' : ' slash-invalid') : ''}`}
+                onBeforeInputCapture={(event) => sentWatch.current?.over(event.currentTarget)}
+                onPasteCapture={(event) => sentWatch.current?.over(event.currentTarget)}>
                 <ComposeEditor
                   sessionId={session?.id}
                   ref={inputRef}
@@ -937,7 +949,7 @@ export function CommandBar({
                       const pick = slashMatches[slashHighlight] || slashMatches[0];
                       // Enter on /mcp runs it, and /mcp is Harbor's panel; Tab
                       // still only completes the token.
-                      if (pick?.name === '/mcp' && e.key === 'Enter' && (session?.provider || 'claude') === 'claude' && !readOnly
+                      if (pick?.name === '/mcp' && e.key === 'Enter' && connectionsModel.hasPanel(session?.provider) && !readOnly
                         && connectionsModel.isBareMcpCommand(pick.name) && attachments.length === 0 && /^\s*\/[a-z]*\s*$/i.test(text)) {
                         onDraftClear?.(session.id);
                         setConnectionsOpen(true);
@@ -1038,7 +1050,8 @@ export function CommandBar({
                   onClick={toggleVoiceRecording} disabled={voiceState.phase !== 'recording'}>
                   <IconMic /><span role="status">{{ recording: 'Stop recording', requesting: 'Starting…', transcribing: 'Transcribing…' }[voiceState.phase]}</span>
                 </button>
-              ) : phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span>
+              ) : outsideGemini && !phaseNote ? <span className="ustat-phase" role="status">Gemini may be open elsewhere</span>
+                : phaseNote ? <span className="ustat-phase" role="status" title={phaseNote}>{phaseNote}</span>
                 : voiceState.message ? (
                   <button type="button" className="compose-mic error" title={`${voiceState.message} Press to close.`}
                     onClick={() => setVoiceState({ phase: 'idle', message: '' })}>
@@ -1055,10 +1068,10 @@ export function CommandBar({
                 onClick={() => { if (firstTicket) consumeFirst(firstTicket); onResume(); }}
                 disabled={pending}
                 title={ctxPct != null && ctxPct >= 72
-                  ? `Context is at ${ctxPct}%: Claude will auto-compact when this resumes (short delay, summarized history)`
+                  ? `Context is at ${ctxPct}%: ${(session?.provider || 'claude') === 'claude' ? 'Claude will auto-compact when this resumes (short delay, summarized history)' : 'near its limit, so this session may be summarized soon after it resumes'}`
                   : 'Resume without sending a message'}
               >
-                {pending ? PHASE_TEXT[sendState.phase] || '…' : (ctxPct != null && ctxPct >= 72 && !phaseNote ? 'Resume · will compact' : 'Resume')}
+                {pending ? PHASE_TEXT[sendState.phase] || 'one moment…' : (ctxPct != null && ctxPct >= 72 && !phaseNote && (session?.provider || 'claude') === 'claude' ? 'Resume · will compact' : 'Resume')}
               </button>
             ) : null}
             </div>
@@ -1215,10 +1228,10 @@ export function CommandBar({
               <div className="cap-empty">reading capabilities…</div>
             ) : (
               <>
-                {workflows.length ? (
+                {availableWorkflows.length ? (
                   <div className="cap-sec">
                     <div className="cap-sec-h">Workflows</div>
-                    {workflows.map(({ id, label }) => (
+                    {availableWorkflows.map(({ id, label }) => (
                       <button key={id} type="button" className="plus-action" role="menuitem" onClick={() => launchWorkflow(id)}>
                         <IconWorkflow />
                         <span>{label}</span>
@@ -1339,7 +1352,7 @@ export function CommandBar({
                           </div>
                         ))}
                       </div>
-                    ) : <div className="cap-note">no plugins installed</div>
+                    ) : <div className="cap-note">No plugins reported</div>
                   ) : null}
                 </div>
               </>

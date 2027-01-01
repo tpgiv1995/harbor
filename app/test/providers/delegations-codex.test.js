@@ -371,3 +371,134 @@ test('an exact claim in one ownership pass cannot survive a conflict in the next
   assert.deepEqual(linkDispatches(both, providers, pass), linkDispatches(both, providers));
   assert.equal(alone.dispatches[0].child.id, CHILD);
 });
+
+test('a Codex shell links a Gemini print child from stream output and rejects two identities', async t => {
+  const dir = tmp(t);
+  const run = 'agy --output-format stream-json -p "go"';
+  const init = id => JSON.stringify({ event: 'init', conversation_id: id, init: {} });
+  const rows = [CHILD, SUB].map(id => ({ provider: 'gemini', id, headless: true, lastWriteMs: T0,
+    path: write(path.join(dir, id), [{ type: 'USER_INPUT', created_at: iso(T0) }], T0) }));
+  const check = async output => {
+    const parent = { id: PARENT, provider: 'codex', lastWriteMs: T0,
+      path: write(path.join(dir, String(output.length)), [commandItem(T0, run, { aggregated_output: output })], T0) };
+    return (await scanRows([parent, ...rows], [], T0 + 1000, { homes: [] })).built.delegatedBy;
+  };
+  assert.deepEqual(await check(init(CHILD)), { [CHILD]: PARENT });
+  assert.deepEqual(await check(init(CHILD) + '\n' + init(SUB)), {});
+});
+
+test('a failed print resume cannot own a chat, even when classified as headless later', async t => {
+  const dir = tmp(t);
+  const row = { provider: 'gemini', id: CHILD, lastWriteMs: T0, path: write(path.join(dir, CHILD), [ev(T0, {})], T0) };
+  const parent = { provider: 'codex', id: PARENT, lastWriteMs: T0, path: write(path.join(dir, PARENT), [
+    commandItem(T0, 'agy -p next --conversation=' + CHILD, { exit_code: 1, status: 'failed' }),
+  ], T0) };
+  for (const headless of [false, true, undefined]) {
+    assert.deepEqual((await scanRows([parent, { ...row, headless }], [], T0, { homes: [] })).built.delegatedBy, {});
+  }
+});
+
+test('the worker receives headless evidence after grace, and never claims an interactive chat', async t => {
+  const dir = tmp(t), now = Date.now();
+  const child = { provider: 'gemini', id: CHILD, lastWriteMs: now, path: write(path.join(dir, CHILD), [{ type: 'USER_INPUT' }], now) };
+  const parent = { provider: 'codex', id: PARENT, lastWriteMs: now, path: write(path.join(dir, PARENT), [
+    commandItem(now, 'agy -p next --conversation=' + CHILD),
+  ], now) };
+  const index = require('../../src/main/providers/delegations.js').createDelegationIndex({ homes: [] });
+  t.after(() => index.close());
+  const link = async extra => (await index.scan([parent, { ...child, ...extra }])).built.delegatedBy;
+  assert.deepEqual(await link({ headless: false }), {});
+  assert.deepEqual(await link({ headless: true }), { [CHILD]: PARENT });
+  assert.deepEqual(await link({ headless: true, railPromoted: true }), {});
+});
+
+test('upgrade shows saved Claude and Codex evidence before rereading either or a new Gemini log', async t => {
+  const dir = tmp(t), cache = path.join(dir, 'background-fold-2.json');
+  const command = 'agy -p go --conversation=' + CHILD;
+  const claude = write(path.join(dir, 'claude'), [
+    { type: 'assistant', timestamp: iso(T0), message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command } }] } },
+    { type: 'user', timestamp: iso(T0), message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'ok' }] } },
+  ]);
+  const codex = write(path.join(dir, 'codex'), [commandItem(T0, command)]);
+  const gemini = write(path.join(dir, 'gemini'), [{ type: 'USER_INPUT', created_at: iso(T0) }]);
+  const first = createScanner();
+  await first(claude);
+  await first(codex, 'codex');
+  await first.save(cache);
+  const old = JSON.parse(fs.readFileSync(cache));
+  old.files[claude].state.tasks = {};
+  old.files[codex].signal.commands = [{ id: 'existing' }];
+  const open = t.mock.method(fs.promises, 'open');
+  for (const format of ['f5ba303d907a2dc3', '70808e354fa0b9a1', 'fe2e588300d2283c', 'af5c13ddab938827']) {
+    fs.writeFileSync(cache, JSON.stringify({ ...old, format }));
+    const scanner = createScanner();
+    assert.equal(scanner.load(cache), true, format);
+    open.mock.resetCalls();
+    assert.deepEqual((await scanner(claude)).state.tasks, {});
+    assert.equal((await scanner(codex, 'codex')).signal.commands[0].id, 'existing');
+    await scanner(gemini, 'gemini');
+    assert.equal(open.mock.callCount(), 0);
+    assert.equal(scanner.nextMs(), 5000);
+    await scanner.save(cache);
+    const restart = createScanner();
+    assert.equal(restart.load(cache), true);
+    assert.equal((await restart(codex, 'codex')).signal.commands[0].id, 'existing');
+    assert.equal(restart.nextMs(), 5000);
+    assert.equal((await scanner(codex, 'codex')).signal.commands[0].command, command);
+    assert.equal((await scanner(claude)).state.tasks['cmd:a'].command, command);
+    assert.equal((await scanner(gemini, 'gemini')).signal.working, true);
+  }
+});
+
+test('the worker imports fold 2 without a cold first pass and keeps it for rollback', async t => {
+  const dir = tmp(t), now = Date.now();
+  const old = path.join(dir, 'background-fold-2.json'), cacheFile = path.join(dir, 'background-fold-3.json');
+  const file = write(path.join(dir, PARENT), [commandItem(now, 'agy -p next --conversation=' + CHILD)], now);
+  const first = createScanner();
+  await first(file, 'codex');
+  await first.save(old);
+  const saved = JSON.parse(fs.readFileSync(old));
+  saved.format = 'f5ba303d907a2dc3';
+  saved.files[file].signal.commands = [];
+  fs.writeFileSync(old, JSON.stringify(saved));
+  const rows = [{ id: PARENT, provider: 'codex', path: file, lastWriteMs: now },
+    { id: CHILD, provider: 'gemini', headless: true, lastWriteMs: now,
+      path: write(path.join(dir, CHILD), [{ type: 'USER_INPUT', created_at: iso(now) }], now) }];
+  const index = require('../../src/main/providers/delegations.js').createDelegationIndex({ homes: [] }, { cacheFile });
+  try {
+    const initial = await index.scan(rows);
+    assert.deepEqual(initial.built.delegatedBy, {});
+    assert.equal(initial.provisional, true);
+    assert.equal(initial.nextMs, 5000);
+    const refreshed = await index.scan(rows);
+    assert.deepEqual(refreshed.built.delegatedBy, { [CHILD]: PARENT });
+    assert.equal(refreshed.provisional, false);
+  } finally { await index.close(); }
+  assert.deepEqual(JSON.parse(fs.readFileSync(old)), saved);
+  assert.ok(fs.existsSync(cacheFile));
+});
+
+test('new Gemini logs share the old fold time budget and stay due until read', async t => {
+  const dir = tmp(t), cache = path.join(dir, 'background-fold-2.json');
+  const old = write(path.join(dir, PARENT), [ev(T0, { type: 'task_started' })]);
+  const fresh = write(path.join(dir, CHILD), [{ type: 'USER_INPUT', created_at: iso(T0) }]);
+  const first = createScanner();
+  await first(old, 'codex');
+  await first.save(cache);
+  const snapshot = JSON.parse(fs.readFileSync(cache));
+  fs.writeFileSync(cache, JSON.stringify({ ...snapshot, format: 'f5ba303d907a2dc3' }));
+  const scanner = createScanner();
+  scanner.load(cache);
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => (elapsed += 2100));
+  await scanner(old, 'codex');
+  await scanner(fresh, 'gemini');
+  scanner.endPass();
+  assert.equal((await scanner(old, 'codex')).signal.working, true);
+  assert.equal((await scanner(fresh, 'gemini')).signal.working, undefined);
+  assert.equal(scanner.provisional(), true);
+  assert.equal(scanner.nextMs(), 5000);
+  scanner.endPass();
+  assert.equal((await scanner(fresh, 'gemini')).signal.working, true);
+  assert.equal(scanner.provisional(), false);
+});

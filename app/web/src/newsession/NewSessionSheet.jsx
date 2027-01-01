@@ -5,6 +5,7 @@ import { CloseMark } from '../../../src/renderer/Marks.jsx';
 import { CONNECTION } from '../rpc/client.js';
 import { sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
 import './newsession.css';
+import { AccessFields, launchChoices } from './AccessFields.jsx';
 import { accessNote, providerPlans, selectedPlan, showPlanChoice } from '../../../src/shared/plan-options.cjs';
 import { folderLabel, groupFolderCandidates } from '../../../src/shared/project-root.cjs';
 import { isOrchestrationCwd } from '../../../src/shared/sidebar-model.js';
@@ -119,6 +120,7 @@ export function NewSessionSheet({
   const [provider, setProvider] = useState('claude');
   const [model, setModel] = useState('opus');
   const [effort, setEffort] = useState('xhigh');
+  const [choices, change] = useState({});
   const [starting, setStarting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   // With a preset the folder is already chosen, so its picker starts folded to one
@@ -181,6 +183,7 @@ export function NewSessionSheet({
   useEffect(() => {
     if (!open) return undefined;
     clearFolderState();
+    change({});
     setPickerOpen(!preset?.folder);
     // The provider and plan are this chat's too, from the options a previous open
     // left: the last chat's plan must not sit highlighted while the list loads.
@@ -257,6 +260,7 @@ export function NewSessionSheet({
     const sinceMs = Date.now();
     try {
       const launched = await client.call('new-session', {
+        ...launchChoices(options, provider, choices),
         account: plan?.id || '',
         folder,
         provider,
@@ -442,7 +446,7 @@ export function NewSessionSheet({
                   key={key}
                   type="button"
                   className={`newsession-provider${provider === key ? ' on' : ''}`}
-                  onClick={() => { setProvider(key); setAccount(selectedPlan(options, key)?.id || ''); }}
+                  onClick={() => { if (key !== provider) change({}); setProvider(key); setAccount(selectedPlan(options, key)?.id || ''); }}
                 >
                   <span className="newsession-provider-mark" data-provider={key} aria-hidden="true" />
                   {providerLabel(key, key)}
@@ -489,6 +493,7 @@ export function NewSessionSheet({
               </div>
             </fieldset>
           ) : null}
+          <AccessFields {...{ options, provider, choices, change, folders, folder }} />
           {presetFolder ? null : folderField}
 
         </div>

@@ -1,0 +1,23 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.7
+     ▀▀▀▀▀▀       person@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use ask_question to ask me one question: Pick a color, options red and teal. Then stop.
+
+? Pick a color
+
+Question
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                                                                                  
+Question 1/1: Pick a color
+
+> 1. red
+  2. teal
+  3. Write-in...
+
+  ↑/↓ navigate · enter select · esc skip
+esc to cancel                                                                 Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

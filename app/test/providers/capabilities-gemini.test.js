@@ -1,6 +1,6 @@
 'use strict';
 
-// Gemini in the new-session registry and in a running session's capability menu (2026-11-23). The registry offers
+// Gemini in the new-session registry (2026-11-23; a running session's menu is gemini-commands.test.js). The registry offers
 // Gemini only where its CLI resolves (the shared resolver), with agy's own families, each with its own levels; a
 // running Gemini session's menu is never Claude's. Every path is a scratch folder.
 const test = require('node:test');
@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createCapabilitiesProvider, newSessionOptions } = require('../../src/main/providers/capabilities.js');
+const { newSessionOptions } = require('../../src/main/providers/capabilities.js');
 
 const tmp = (t) => {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'gemini-caps-'));
@@ -80,27 +80,23 @@ test('the configured path counts only when it names a real file; a bare name fal
   assert.equal(newSessionOptions({ ...m.config, providers: { gemini: { enabled: true, bin: 'agy' } } }, deps).providers.gemini, undefined, 'a placeholder is not an install');
 });
 
-test('a running Gemini session\'s capability menu is not Claude\'s: no slash list, plugins, MCP, efforts or fast mode', async () => {
-  const claudeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-caps-home-'));
-  try {
-    const accounts = { resolveSession: async (id) => ({ account: 'personal', home: claudeHome, meta: { id, cwd: 'C:\\work', provider: id.startsWith('g') ? 'gemini' : undefined } }) };
-    const caps = createCapabilitiesProvider({ accounts });
-    const gemini = await caps.get('gem-1');
-    assert.equal(gemini.provider, 'gemini');
-    assert.equal(gemini.cwd, 'C:\\work');
-    assert.deepEqual(gemini.commands, []);
-    assert.deepEqual(gemini.effort.levels, []);
-    assert.deepEqual(gemini.plugins, []);
-    assert.deepEqual(gemini.mcpServers, []);
-    assert.equal(gemini.fastMode.available, false);
-    assert.equal(gemini.account, null);
-    assert.equal(gemini.home, null);
-    assert.equal(typeof gemini.dynamicWorkflow.keyword, 'string', 'the field shape consumers read is intact');
-    const claude = await caps.get('claude-1');
-    assert.ok(claude.commands.length > 10, 'a Claude session keeps its menu (two-sided: the Claude shell is untouched)');
-    assert.deepEqual(claude.effort.levels.slice(0, 2), ['low', 'medium']);
-    assert.equal(claude.provider, undefined);
-  } finally {
-    fs.rmSync(claudeHome, { recursive: true, force: true });
-  }
+test('the account picker and immediate launches resolve the selected catalog, including a saved model from another plan', t => {
+  const m = machine(t);
+  const { folderKey } = require('../../src/main/providers/gemini-config.js');
+  const { resolveNewSessionDefaults } = require('../../src/renderer/new-session-defaults.cjs');
+  const { optionsForPlan } = require('../../src/renderer/session-model-options.cjs');
+  const second = path.join(m.root, 'second');
+  const profiles = [m.root, second].map((configHome, i) => ({ id: 'sky' + i, provider: 'gemini', configHome }));
+  fs.writeFileSync(path.join(m.cacheDir, 'gemini-models.json'), JSON.stringify({
+    rows: [{ id: 'gemini-4-neon-high', label: 'Neon' }],
+    accounts: { [folderKey(second)]: [{ id: 'gemini-4-hydrogen-low', label: 'Hydrogen' }] },
+  }));
+  const options = newSessionOptions({ ...m.config, profiles }, m.deps);
+  assert.deepEqual(optionsForPlan(options, 'gemini', 'sky1').models.map(row => row.value), ['default', 'gemini-4-hydrogen']);
+  const launch = resolveNewSessionDefaults({ options, request: { provider: 'gemini', account: 'sky1', exactPlan: true },
+    stored: { provider: 'gemini', account: 'sky0', model: 'gemini-4-neon' } });
+  assert.deepEqual([launch.account, launch.model], ['sky1', 'default']);
+  const limited = resolveNewSessionDefaults({ options, request: { provider: 'gemini', account: 'sky1',
+    model: 'gemini-4-hydrogen', effort: 'high' } });
+  assert.equal(limited.effort, 'low');
 });

@@ -140,8 +140,13 @@ function annotateProviderIdentity(params) {
   if (config.agent !== params.agent) {
     throw new Error(`annotate agent ${params.agent} conflicts with keeper agent ${config.agent ?? 'null'}`);
   }
-  if (typeof params.agent_session !== 'string' || !PROVIDER_SESSION_ID_RE.test(params.agent_session)) {
+  const rewound = params.agent === 'gemini' && config.env?.HARBOR_GEMINI_LAUNCH_ID && params.agent_session === null;
+  if (!rewound && (typeof params.agent_session !== 'string' || !PROVIDER_SESSION_ID_RE.test(params.agent_session))) {
     throw new Error('annotate agent_session must be a UUID');
+  }
+  if (params.agent === 'gemini' && config.env?.HARBOR_GEMINI_LAUNCH_ID
+      && require('../main/providers/gemini-status-tee.cjs').geminiToolSession(config.env) !== (rewound ? '' : params.agent_session)) {
+    throw new Error('Gemini changed conversations before the pane could be named');
   }
   if (params.agent === 'codex' && codexTitle?.prefix && !params.agent_session.toLowerCase().startsWith(codexTitle.prefix)) {
     throw new Error('Codex current thread differs from the requested annotation');
@@ -175,6 +180,8 @@ function persist(extra = {}) {
     // A Gemini pane's home: the folder of its own Google account, else the USERPROFILE agy keeps its state under.
     ...(config.agent === 'gemini' && (config.env?.HARBOR_GEMINI_HOME || config.env?.USERPROFILE)
       ? { provider_home: config.env.HARBOR_GEMINI_HOME || config.env.USERPROFILE } : {}),
+    ...(config.agent === 'gemini' && config.env?.HARBOR_GEMINI_LAUNCH_ID
+      ? { gemini_launch_id: config.env.HARBOR_GEMINI_LAUNCH_ID, gemini_launch_ms: Number(config.env.HARBOR_LAUNCH_MS) } : {}),
     ...(codexTitle ? { codex_title: codexTitle } : {}),
     cols: screen.terminal.cols,
     rows: screen.terminal.rows,

@@ -1,4 +1,5 @@
 'use strict';
+const { sessionEffortOptions } = require('./session-model-options.cjs');
 const { isPlanOnlyModel } = require('../shared/plan-options.cjs');
 
 // Pat's default since 2026-12-21: Opus 5.6 at effort xhigh (was Opus 5.5 at high from 2026-09-28).
@@ -32,11 +33,20 @@ function resolveNewSessionDefaults({ request = {}, stored, options = {} } = {}) 
     }
   }
   const profiles = registry.profiles || options.profilesByProvider?.[provider] || [];
+  if (request.exactPlan && ['gemini', 'codex'].includes(request.provider)
+    && (provider !== request.provider || !request.account || !profiles.some(p => p.id === request.account))) {
+    return { provider: null, unavailable: 'This plan is no longer available. Choose another plan.' };
+  }
   if (!profiles.some((profile) => profile.id === result.account)) {
     result.account = registry.defaultProfile || profiles[0]?.id || null;
   }
+  const catalog = registry.catalogsByProfile?.[result.account];
+  if (provider === 'gemini' && catalog) {
+    if (!catalog.models.some(row => row.value === result.model)) result.model = 'default';
+    result.effort = sessionEffortOptions({ providerOptions: catalog, model: result.model, effort: result.effort }).effort;
+  }
   // A saved Mythos stays with the plans that have it.
-  if (isPlanOnlyModel(result.model) && !registry.catalogsByProfile?.[result.account]?.modelVersions.some((v) => v.id === result.model)) {
+  if (isPlanOnlyModel(result.model) && !registry.catalogsByProfile?.[result.account]?.modelVersions?.some((v) => v.id === result.model)) {
     result.model = [configured.model, FALLBACK.model].find((model) => model && !isPlanOnlyModel(model));
   }
   return result;

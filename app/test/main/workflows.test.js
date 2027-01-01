@@ -81,3 +81,19 @@ test('handoff path capture finds the generated absolute path in transcript outpu
     '/home/testuser/dev/harbor/.claude/handoffs/handoff-2026-07-19-1432.md',
   );
 });
+
+test('Gemini workflow accepts an installed command only for the selected account and refuses handoff', async () => {
+  const { checkWorkflow, waitForWorkflow } = require('../../src/main/workflows.js');
+  const current = { provider: 'gemini', account: 'second', cwd: '/work' };
+  const config = { workflows: [...CONFIG.workflows, { ...CONFIG.workflows[0], id: 'handoff' }] };
+  assert.throws(() => resolveWorkflowLaunch('handoff', current, config), /Claude/);
+  const launch = resolveWorkflowLaunch('acclimate', current, config);
+  await assert.rejects(checkWorkflow(launch, async () => ({ commands: [] })), /acclimate/);
+  await checkWorkflow(launch, async (id, hints) => {
+    assert.equal(id, null);
+    assert.equal(hints.profileId, 'second');
+    assert.equal(hints.cwd, '/work');
+    return { provider: 'gemini', account: 'second', commands: [{ name: '/acclimate' }] };
+  });
+  assert.equal(await waitForWorkflow({ waitForProviderReady: async pane => pane }, 'gemini', 'p'), 'p');
+});

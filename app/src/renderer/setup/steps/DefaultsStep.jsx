@@ -64,7 +64,7 @@ export function DefaultsStep({ state, patch, baseConfig, errors, showErrors, onP
   }, [JSON.stringify(config), onPreview, checkCount]);
 
   const registry = options?.providers || {};
-  const providerOptions = registry[state.defaults.provider];
+  const providerOptions = model.defaultCatalog(state, registry);
   const models = sessionModelOptions({ providerOptions, provider: state.defaults.provider,
     model: state.defaults.model, showVersions: false });
   const choice = sessionEffortOptions({ providerOptions, model: state.defaults.model, effort: state.defaults.effort });

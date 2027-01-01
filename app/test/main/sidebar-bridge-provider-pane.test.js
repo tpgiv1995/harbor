@@ -138,7 +138,15 @@ test('a Gemini window with a request up waits for you, by the record this launch
   bridge.outsideChanged(['gem-1']);
   assert.equal(row().waits, false);
   assert.deepEqual(status(), [['g1', 'working', null]]);
+  waits.set('gem-1', { waits: false, idle: true, atMs: at + 7000 });
+  bridge.outsideChanged(['gem-1']);
+  assert.equal(row().agentStatus, 'idle');
+  assert.deepEqual(status(), [['g1', 'idle', null]]);
+  waits.set('gem-1', { working: true, waits: false, atMs: at + 8000 });
+  bridge.outsideChanged(['gem-1']);
+  assert.equal(row().agentStatus, 'working');
+  assert.equal(bridge.notificationState('g1').working, true);
   waits.set('gem-1', { waits: true, atMs: at - 5000 });
-  assert.deepEqual(status(), [['g1', 'working', null]], 'left over from an earlier launch');
+  assert.deepEqual(status(), [], 'left over from an earlier launch');
   await bridge.close();
 });

@@ -60,4 +60,11 @@ async function readLocalImage(id) {
   }
 }
 
-module.exports = { localImageRef, readLocalImage };
+// Prefix snapshots can outlive this process's LRU. Only main's packed snapshot
+// keeps the paths, never the image reference sent to a window.
+const localImagePath = id => files.get(id);
+function renewLocalImage(id, file) {
+  return files.has(id) || Boolean(file && localImageRef(file)?.id === id);
+}
+
+module.exports = { localImageRef, readLocalImage, localImagePath, renewLocalImage };

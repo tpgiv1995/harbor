@@ -833,7 +833,8 @@ function applyOp(input, op, ctx = {}) {
       const sessionId = cleanText(op.sessionId, 200);
       if (!sessionId) return fail('an assignment needs a session id');
       const stamp = new Date(now).toISOString();
-      const line = `Assigned to Claude session ${sessionId} at ${stamp}`;
+      const program = { codex: 'Codex', gemini: 'Gemini', cursor: 'Cursor' }[op.provider] || 'Claude';
+      const line = `Assigned to ${program} session ${sessionId} at ${stamp}`;
       task.notes = cleanText([task.notes, line].filter(Boolean).join('\n'), MAX_NOTES);
       return { ok: true, doc, taskId: touch(task, now).id };
     }
@@ -902,7 +903,7 @@ function applyOp(input, op, ctx = {}) {
       const stripAssignments = (notes) => {
         if (!notes) return notes;
         return String(notes).split('\n')
-          .filter((line) => !/^Assigned to Claude session \S+ at \S*$/.test(line))
+          .filter((line) => !/^Assigned to (?:Claude|Codex|Gemini|Cursor) session \S+ at \S*$/.test(line))
           .join('\n').replace(/\n+$/, '');
       };
       const copies = [];

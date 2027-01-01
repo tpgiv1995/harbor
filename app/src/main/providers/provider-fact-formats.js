@@ -32,4 +32,10 @@ module.exports = {
   '1dcdaf0eb384d8b2': '1491d28f2cab1809',
   'b7d28500fee1c0c6': 'de855f9475efa9c4',
   '4d862a649d0092d3': '1491d28f2cab1809',
+  // Gemini's turns, files, agents, and cost, and agy's word on which conversation a window holds. The saved facts of the other
+  // providers are the same (2,131 files read by both readers); a Gemini head is read again by its own mark.
+  '25f951d8b9c41a45': 'de855f9475efa9c4',
+  'b145d984255ff543': 'de855f9475efa9c4',
+  'af4f82589405d9c8': '1491d28f2cab1809',
+  '9e475dac9ad27066': '1491d28f2cab1809',
 };

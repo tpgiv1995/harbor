@@ -196,21 +196,18 @@ async function detectClaudeHomes(options) {
   return out;
 }
 
-// Google's Antigravity CLI (`agy`, Harbor's Gemini provider). It is looked for the way the rest of
-// Harbor looks for it: the shared resolver (HARBOR_AGY_BIN, the saved ~/.harbor/gemini.json, the
-// installer's own default path), then PATH, because a machine whose agy sits on PATH but nowhere
-// the resolver knows still has Gemini. The resolver ships in providers/gemini-config.js; a checkout
-// that has not got it yet falls back to PATH alone rather than failing the whole detection.
+// The shared resolver includes PATH and honors the same pin as a launch.
 async function detectGemini(options) {
   let resolved = null;
   try {
     const resolver = options.geminiResolver
       || require('../providers/gemini-config.js').resolveGeminiConfig;
-    resolved = await resolver({ env: options.env, home: options.homedir, platform: options.platformName });
+    resolved = await resolver({ env: options.env, home: options.homedir, platform: options.platformName,
+      ...(options.geminiBin ? { configuredBin: options.geminiBin } : {}) });
   } catch { resolved = null; }
   const found = resolved?.bin
     ? { found: true, path: resolved.bin, source: 'resolver' }
-    : await detectBinary('agy', options);
+    : { found: false, path: null, source: null };
   // agy keeps its state under <profile>/.gemini/antigravity-cli; there is nothing to read back from
   // it (no account email Harbor may read: the sign-in is the CLI's own).
   const stateDir = path.join(resolved?.agyHome || options.homedir, '.gemini', 'antigravity-cli');
@@ -318,7 +315,7 @@ async function detectEnvironment(deps = {}) {
   const platformName = deps.platform || os.platform();
   const readFile = deps.readFile || fsp.readFile;
   const options = {
-    env, homedir, platformName, readFile, probeVersion: deps.probeVersion, geminiResolver: deps.geminiResolver,
+    env, homedir, platformName, readFile, probeVersion: deps.probeVersion, geminiResolver: deps.geminiResolver, geminiBin: deps.geminiBin,
   };
 
   const [providers, claudeHomes, orchestration] = await Promise.all([

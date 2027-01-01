@@ -419,3 +419,21 @@
 .newsession-provider-mark[data-provider="codex"] { background-image: url("../../../assets/logo-openai.svg"); }
 .newsession-provider-mark[data-provider="cursor"] { background-image: url("../../../assets/logo-cursor.svg"); }
 .newsession-provider-mark[data-provider="gemini"] { background-image: url("../../../assets/logo-gemini.svg"); }
+
+.newsession-dir {
+  display: flex;
+  width: 100%;
+  margin-bottom: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--touch-min);
+  background: var(--well);
+  color: var(--tx);
+  border: 1px solid var(--ln);
+  border-radius: 12px;
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.newsession-dir svg { flex: none; }

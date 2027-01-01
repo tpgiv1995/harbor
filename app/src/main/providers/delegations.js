@@ -6,6 +6,7 @@ const path = require('node:path');
 const fsp = require('node:fs/promises');
 const { acquireStoreLock, saveUnderLock } = require('../store-lock.js');
 const { createSingleFlight } = require('../single-flight.js');
+const { headlessGemini } = require('../../shared/sub-sessions.cjs');
 const { freshWorking } = require('../../shared/claude-turn-state.cjs');
 const { sessionLiveOwned } = require('../../shared/session-run-state.cjs');
 const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -96,6 +97,22 @@ function readArgs(exe, provider, args, cwd) {
     prompt: '', cwd, ephemeral: false, worktree: false, json: false };
   const firstLine = (text) => text.split('\n').find((s) => s.trim())?.slice(0, 500) || '';
   const ends = (a) => [';', '|', '&', '<', '>'].includes(a);
+  if (provider === 'gemini') {
+    // -p takes the prompt itself. A recent conversation, a prefix, or a
+    // matching workspace is not the identity of this run.
+    for (let i = 0; i < args.length && !ends(args[i]); i++) {
+      const [, key, inline] = /^([^=]+)(?:=(.*))?$/s.exec(args[i]) || [];
+      const value = () => inline ?? args[++i] ?? '';
+      if (['-p', '--print', '--prompt'].includes(key)) out.prompt = firstLine(value());
+      else if (['--conversation', '-r'].includes(key)) {
+        const id = value();
+        out.resumed = true;
+        if (UUID.test(id)) out.resumeId = id.toLowerCase();
+      } else if (['--model', '-m'].includes(key)) out.model = value();
+      else if (key === '--output-format') out.json = ['json', 'stream-json'].includes(value());
+    }
+    return out;
+  }
   if (exe === 'astra-run') {
     const words = [];
     for (let j = 0; j < args.length; j++) {
@@ -149,6 +166,20 @@ function readArgs(exe, provider, args, cwd) {
   }
   return out;
 }
+// agy 1.6.7 puts the id on the init event in stream-json, or the result
+// object in json. Never mine a response, a nested helper, or a quoted log.
+function geminiRunId(command, output) {
+  if (!/\bagy\b/i.test(command) || !command.includes('--output-format')) return null;
+  const ids = new Set();
+  for (const line of String(output || '').split('\n')) {
+    if (!line.includes('conversation_id')) continue;
+    let data;
+    try { data = JSON.parse(line); } catch { continue; }
+    if (data?.conversation_id && (data.init || (data.status && 'response' in data))) ids.add(data.conversation_id);
+  }
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
 // Every agent one command line starts, in order.
 function dispatchesIn(task, parentCwd, depth) {
   const found = [];
@@ -179,12 +210,14 @@ function dispatchesIn(task, parentCwd, depth) {
     // `exec` is codex's subcommand: its first word that is no flag or flag's value.
     const verb = args.find((a, j) => !a.startsWith('-') && !CODEX_VALUE_FLAGS.has(args[j - 1]));
     const provider = exe === 'astra-run' || exe === 'codex' && ['exec', 'e'].includes(verb) ? 'codex'
+      : exe === 'agy' && args.some(a => /^(?:-p|--print|--prompt)(?:=|$)/.test(a)) ? 'gemini'
       : exe === 'claude' && args.some((a) => a === '-p' || a === '--print') ? 'claude'
         : exe === 'cursor-agent' && args.some((a) => a === '-p' || a === '--print') ? 'cursor' : null;
     if (!provider) continue;
     const { json, ...read } = readArgs(exe, provider, args, cwd);
     if (exe === 'astra-run' && read.model === ASTRA_MODEL) read.model = prefixModel || shellModel;
     found.push({ ...task, ...read, provider, cwd: read.cwd || parentCwd,
+      ...(provider === 'gemini' ? { conversationId: json && UUID.test(task.conversationId || '') ? task.conversationId.toLowerCase() : null } : {}),
       threadId: provider === 'codex' && json && UUID.test(task.threadId || '') ? task.threadId : null });
   }
   return found;
@@ -193,7 +226,10 @@ function dispatchesIn(task, parentCwd, depth) {
 // is one line of output, so it names only the first that asked for it.
 function dispatchesFor(task, parentCwd) {
   let threadTaken = false;
-  return dispatchesIn(task, parentCwd, 0).map((dispatch, index) => {
+  const items = dispatchesIn(task, parentCwd, 0);
+  const multiple = items.filter(d => d.provider === 'gemini').length > 1;
+  return items.map((dispatch, index) => {
+    if (multiple && dispatch.provider === 'gemini') dispatch.conversationId = null;
     const threadId = threadTaken ? null : dispatch.threadId;
     threadTaken ||= Boolean(threadId);
     return index ? { ...dispatch, threadId, id: `${task.id}#${index + 1}`, taskId: task.id } : { ...dispatch, threadId };
@@ -226,21 +262,30 @@ function createDispatchPass(providerRows) {
 function linkDispatches(parents, providerRows, pass = createDispatchPass(providerRows)) {
   const { rootsByCwd, byId, commands } = pass;
   const claimed = new Map(); const dispatches = [];
+  // Gemini's step time is not a shell process start. A neighbouring Codex run in
+  // the same folder cannot stand in for a missing thread id.
+  const geminiParents = new Set(parents.filter(row => row.provider === 'gemini').map(row => row.id));
   for (const parent of parents) for (const task of parent.background?.tasks || []) {
     for (const dispatch of commands(task, parent.cwd)) dispatches.push({ ...dispatch, parentId: parent.id });
   }
   dispatches.sort((a, b) => a.startedMs - b.startedMs || a.id.localeCompare(b.id));
   // Exact identities: a resumed id, or the thread id `codex exec --json`
   // printed into stdout the parent captured (thread.started).
-  const exactId = (d) => d.resumeId || d.threadId || null;
+  const exactId = (d) => {
+    if (d.provider === 'codex') return d.resumeId || d.threadId || null;
+    if (d.provider !== 'gemini' || (d.resumeId && d.conversationId && d.resumeId !== d.conversationId)) return null;
+    if (!d.conversationId && (d.status !== 'completed' || d.exitCode)) return null;
+    const id = d.resumeId || d.conversationId;
+    const row = byId.get(id);
+    return id && id !== d.parentId && headlessGemini(row) ? id : null;
+  };
   const exactOwners = new Map();
-  for (const d of dispatches) if (d.provider === 'codex' && exactId(d)) {
+  for (const d of dispatches) if (exactId(d)) {
     const id = exactId(d);
     if (!exactOwners.has(id)) exactOwners.set(id, d.parentId);
     else if (exactOwners.get(id) !== d.parentId) exactOwners.set(id, null);
   }
   for (const d of dispatches) {
-    if (d.provider !== 'codex') continue;
     if (exactId(d)) {
       // Exact identity survives missing rollout files. Cross-parent ownership
       // conflicts remain unlinked, rather than creating two writers.
@@ -249,6 +294,7 @@ function linkDispatches(parents, providerRows, pass = createDispatchPass(provide
       }
       continue;
     }
+    if (d.provider !== 'codex' || geminiParents.has(d.parentId)) continue;
     // --ephemeral writes no rollout, so there is nothing to link and nothing
     // to wait for. --worktree runs the child in a managed worktree whose path
     // the dispatch does not name, so the cwd rule cannot prove ownership. A
@@ -268,6 +314,8 @@ function linkDispatches(parents, providerRows, pass = createDispatchPass(provide
   for (const d of dispatches) if (d.childId) d.child = byId.get(d.childId) || null;
   return { dispatches, delegatedBy: Object.fromEntries(claimed) };
 }
+// Who a session's own log names as the one that started it: Codex's lineage, Gemini's database.
+const nativeParentOf = (row) => row.lineage?.parentThreadId || row.nativeParent || null;
 function agentState(task, rollout, now = Date.now(), familySignalMs = 0) {
   const evidence = rollout?.signal;
   const childEnded = evidence?.endedMs >= (task?.startedMs || 0) && !evidence.working;
@@ -287,7 +335,7 @@ function buildDelegationGroups(parents, providerRows, now = Date.now(), links = 
   const { dispatches, delegatedBy } = links;
   const childrenByParent = new Map();
   for (const row of providerRows) {
-    const id = row.lineage?.parentThreadId;
+    const id = nativeParentOf(row);
     if (id) { if (!childrenByParent.has(id)) childrenByParent.set(id, []); childrenByParent.get(id).push(row); }
   }
   const childrenFor = (id, seen = new Set()) => {
@@ -296,7 +344,7 @@ function buildDelegationGroups(parents, providerRows, now = Date.now(), links = 
     return (childrenByParent.get(id) || []).filter((r) => !next.has(r.id)).map((r) => {
       const children = childrenFor(r.id, next);
       const lastSignalMs = Math.max(r.signal?.lastSignalMs || 0, r.lastWriteMs || 0, ...children.map((c) => c.lastSignalMs));
-      return { id: r.id, title: r.title, kind: r.lineage.kind, model: r.signal?.model || r.model,
+      return { id: r.id, title: r.title, kind: r.lineage?.kind || null, model: r.signal?.model || r.model,
         state: agentState(null, r, now, lastSignalMs), lastSignalMs, children };
     });
   };
@@ -308,8 +356,8 @@ function buildDelegationGroups(parents, providerRows, now = Date.now(), links = 
     const agentDispatches = own.filter((d) => d.child || d.status === 'running');
     const tasks = (parent.background?.tasks || []).filter((t) => !agentDispatches.some((d) => (d.taskId || d.id) === t.id));
     // A Codex parent's own subagents (session_meta lineage) are its delegated
-    // agents; a guardian only reviews its approvals.
-    const subagents = parent.provider === 'codex' ? (childrenByParent.get(parent.id) || []).filter((r) => r.lineage?.kind !== 'guardian') : [];
+    // agents, and so are a Gemini session's; a guardian only reviews its approvals.
+    const subagents = ['codex', 'gemini'].includes(parent.provider) ? (childrenByParent.get(parent.id) || []).filter((r) => r.lineage?.kind !== 'guardian') : [];
     if (!own.length && !tasks.length && !subagents.length) continue;
     const agents = [];
     for (const d of agentDispatches) {
@@ -331,9 +379,9 @@ function buildDelegationGroups(parents, providerRows, now = Date.now(), links = 
       const children = childrenFor(r.id, new Set([parent.id]));
       const lastSignal = Math.max(r.signal?.lastSignalMs || 0, r.lastWriteMs || 0, ...children.map((c) => c.lastSignalMs));
       const state = agentState(null, r, now, lastSignal);
-      agents.push({ id: r.id, sessionId: r.id, provider: 'codex', kind: r.lineage.kind, linked: true, children,
-        description: r.title || r.lineage.nickname || 'subagent', prompt: r.firstPrompt || '', model: r.signal?.model || r.model,
-        rounds: [{ id: r.id, description: r.title, startedMs: r.lineage.startedMs || r.signal?.startedMs || 0, endedMs: state === 'done' || state === 'failed' || state === 'stopped' ? r.signal?.endedMs || null : null, outcome: state, parentStatus: null }],
+      agents.push({ id: r.id, sessionId: r.id, provider: parent.provider, kind: r.lineage?.kind || null, linked: true, children,
+        description: r.title || r.lineage?.nickname || 'subagent', prompt: r.firstPrompt || '', model: r.signal?.model || r.model,
+        rounds: [{ id: r.id, description: r.title, startedMs: r.lineage?.startedMs || r.signal?.startedMs || 0, endedMs: state === 'done' || state === 'failed' || state === 'stopped' ? r.signal?.endedMs || null : null, outcome: state, parentStatus: null }],
         state, parentState: state, rolloutState: state, parentLastSignalMs: 0, rolloutLastSignalMs: lastSignal, lastSignalMs: lastSignal });
     }
     const lastSignalMs = Math.max(parent.ownerEvidence?.lastWriteMs || 0, parent.background?.lastSignalMs || 0, ...agents.map((a) => a.lastSignalMs), ...tasks.map((t) => t.lastSignalMs || 0));
@@ -411,8 +459,9 @@ function delegationSummaries(groups, now = Date.now(), liveIds = null) {
 // watchers. No new polling, no process-table reads, no per-row meta requests.
 function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClass = Worker } = {}) {
   const workerRow = row => ({ id: row.id, provider: row.provider, path: row.path, cwd: row.cwd, project: row.project, title: row.title,
-    model: row.model, lineage: row.lineage, delegatedBy: row.delegatedBy, lastActive: row.lastActive, lastWriteMs: row.lastWriteMs,
-    ...(row.provider === 'codex' ? { firstPrompt: row.firstPrompt } : null) });
+    model: row.model, lineage: row.lineage, nativeParent: row.nativeParent, delegatedBy: row.delegatedBy, lastActive: row.lastActive, lastWriteMs: row.lastWriteMs,
+    ...(row.provider === 'gemini' ? { headless: row.headless, railPromoted: row.railPromoted } : null),
+    ...(['codex', 'gemini'].includes(row.provider) ? { firstPrompt: row.firstPrompt } : null) });
   let worker = null; let pending = null; let closed = false;
   let sentRows = null; let linkUpdates = {}; let sentIds = new Set();
   let rowsFor = null; let rowsById = new Map();
@@ -443,9 +492,9 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
     // unchanged (a resume between refreshes), so a live id the worker was not
     // sent re-sends the rows (Astra review round 2).
     const now = Date.now(); const live = new Set(latestLiveIds);
-    // Of Gemini's only the open ones, for what they left running (gemini-status-tee.cjs).
-    const usable = (row) => row.path && (row.provider === 'codex' || (row.provider === 'gemini' && live.has(row.id))
-      || ((!row.provider || row.provider === 'claude') && (live.has(row.id) || !(Date.parse(row.lastActive) < now - RECENT_WINDOW_MS))));
+    // Of Gemini's too: the open ones for what they left running (gemini-status-tee.cjs), the recent ones for their helpers.
+    const usable = (row) => row.path && (row.provider === 'codex'
+      || ((!row.provider || row.provider === 'claude' || row.provider === 'gemini') && (live.has(row.id) || !(Date.parse(row.lastActive) < now - RECENT_WINDOW_MS))));
     // Only a row the worker could receive counts: a live cursor or pathless row
     // is never sent, so it must not force a re-send on every scan (Astra
     // review round 3).
@@ -457,7 +506,7 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
     let rows;
     if (sentRows !== latestRows) {
       // What the worker reads, and nothing else: each refresh copies 22,000 of these across.
-      // A prompt names a linked Codex helper; no other row's is ever looked at.
+      // A linked Codex or Gemini helper supplies the prompt when the shell used a variable.
       rows = latestRows.filter(usable).map(workerRow);
       sentIds = new Set(rows.map((row) => row.id));
     }
@@ -486,4 +535,4 @@ function createDelegationIndex(ownerOptions = {}, { cacheFile = null, WorkerClas
       }).then(() => leaving.terminate());
     } };
 }
-module.exports = { RECENT_WINDOW_MS, FRESH_WINDOW_MS, RECENT_DONE_MS, QUIET_MS, canonicalCwd, shellWords, dispatchFor, createDispatchPass, linkDispatches, agentState, buildDelegationGroups, ageDelegationGroups, delegationSummaries, createDelegationIndex, readDelegationLinks, mergeDelegationLinks };
+module.exports = { geminiRunId, RECENT_WINDOW_MS, FRESH_WINDOW_MS, RECENT_DONE_MS, QUIET_MS, canonicalCwd, shellWords, dispatchFor, createDispatchPass, linkDispatches, agentState, nativeParentOf, buildDelegationGroups, ageDelegationGroups, delegationSummaries, createDelegationIndex, readDelegationLinks, mergeDelegationLinks };

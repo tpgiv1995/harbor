@@ -21,7 +21,7 @@ function describe(row, input) {
   }
   if (['Wrote', 'Edited', 'Deleted', 'Renamed'].includes(row.verb)) {
     const file = input.file_path || input.path || input.notebook_path;
-    if (typeof file === 'string') row.changes = [{ path: file, created: row.verb === 'Wrote' }];
+    if (typeof file === 'string') row.changes = [{ path: file, created: row.verb === 'Wrote' && input.created !== false }];
   }
   if (row.verb === 'Updated todos' && (input.taskId || input.subject)) {
     row.task = { id: input.taskId, subject: input.subject, status: input.status, activeForm: input.activeForm };

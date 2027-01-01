@@ -1,7 +1,7 @@
 'use strict';
 
-// CLI update checker: "an update is available" for the three provider CLIs
-// (claude, codex, cursor), the way the Claude desktop app does it. Built
+// CLI update checker: "an update is available" for the four provider CLIs
+// (claude, codex, cursor, gemini), the way the Claude desktop app does it. Built
 // 2026-09-03 to one rule: check automatically, NEVER install on its own, and
 // show what an update changes and what it may break in Harbor BEFORE the click.
 //
@@ -28,6 +28,7 @@
 const path = require('node:path');
 const { cliCommand } = require('./cli-command.js');
 const { cursorAuthEnv } = require('../../shared/cursor-auth.cjs');
+const { createGeminiRelease, TRIED_ON: GEMINI_TRIED_ON } = require('./gemini-release.js');
 
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 const CLAUDE_CHANGELOG_URL = 'https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md';
@@ -38,14 +39,14 @@ const CODEX_RELEASES_URL = 'https://api.github.com/repos/openai/codex/releases';
 // bundle) and it answers { version, url } with no credential.
 const CURSOR_LATEST_URL = 'https://api2.cursor.sh/aiserver.v1.DashboardService/GetCliDownloadUrl';
 
-// Gemini (agy) is deliberately NOT here (2026-11-23): its version is pinned by hand, never moved by an update chip, so the chip
-// never offers it. Its model catalog follows the boot and six-hour refresh instead (gemini-model-catalog.js).
-const PROVIDER_IDS = ['claude', 'codex', 'cursor'];
+// Gemini (agy) joined on 2026-12-31. Where it lives, how a version is fetched, checked and switched to: gemini-release.js.
+const PROVIDER_IDS = ['claude', 'codex', 'cursor', 'gemini'];
 
 const PROVIDERS = {
   claude: { id: 'claude', label: 'Claude Code', pkg: '@anthropic-ai/claude-code', source: 'npm' },
   codex: { id: 'codex', label: 'Codex', pkg: '@openai/codex', source: 'npm' },
   cursor: { id: 'cursor', label: 'Cursor Agent', pkg: null, source: 'cursor-agent' },
+  gemini: { id: 'gemini', label: 'Gemini (Antigravity CLI)', pkg: null, source: 'antigravity' },
 };
 
 // A version we are willing to hand to a shell as part of a package spec. Every
@@ -144,6 +145,70 @@ const FOOTPRINT_FLAG = {
 };
 
 const IMPACT_FLAGS = {
+  // Google's list is long (2,324 lines from 1.0 to 1.6.7) and most of it is the desktop app's or the web's, so each of these
+  // wants a word of the terminal beside its subject. 1.6.7 put the key hints in lowercase, which no permission card survived.
+  gemini: [
+    {
+      id: 'permission-card',
+      re: /\b(?:tool-)?approval (?:prompts?|dialogs?|cards?|notifications?)\b|\bpermission (?:prompts?|dialogs?|requests?)\b|\bapproval overlay\b|\bCtrl\+K\b/i,
+      why: 'Harbor reads Gemini\'s permission requests off its screen and answers them with its own keys. Other words, rows or keys there and the card is missing, or its answer goes nowhere.',
+      verify: 'node --test test/main/gemini-167.test.js test/main/gemini-screen.test.js; HARBOR_GEMINI_LIVE_ONLY=modes node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'message-box',
+      re: /\b(?:lowercase|sentence case|key hints?|keyboard hints?|shortcut hints?|footers?|prompt (?:box|panel|bar|input)|input (?:box|field|prompt)|composer|typeahead|slash command menu|bracketed paste|past(?:e|ed|ing))\b/i,
+      why: 'Harbor sees by the message box, its lines and its hints whether a message was typed whole and sent, and whether a dialog has the keys instead.',
+      verify: 'node --test test/main/session-send-gemini.test.js; node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'status-line',
+      re: /\bstatus ?line\b|\bstatusLine\b/i,
+      why: 'Gemini\'s status line tells Harbor which conversation a window holds, whether it works, what still runs, its model, its context and its plan.',
+      verify: 'npm test -- gemini-status-tee; node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'hooks',
+      re: /\bhooks?\b/i,
+      why: 'Questions are answered on Harbor\'s card through a hook that runs before the tool.',
+      verify: 'HARBOR_GEMINI_LIVE_ONLY=question node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'record',
+      re: /\btranscript(?:s|_full)?\b|\.jsonl\b|conversation_summaries|\bbrain\b|\bconversation (?:store|database|files?|history|logs?)\b|\bsubagent (?:logs?|state)\b/i,
+      why: 'The window, the list, Files and the team chart read each conversation\'s record and Gemini\'s own database.',
+      verify: 'npm test -- gemini',
+    },
+    {
+      id: 'settings',
+      re: /\bsettings\.json\b|--settings\b|\bagentMode\b|\btoolPermission\b|\bconfig\/(?:skills|hooks|mcp_config)|\bshared (?:local )?(?:CLI )?server\b|--no-server\b/i,
+      why: 'Harbor starts each session with a settings file of its own: the permission mode, the status line, no shared server.',
+      verify: 'npm test -- gemini-launch; HARBOR_GEMINI_LIVE_ONLY=modes node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'resume',
+      re: /--conversation\b|--resume\b|--continue\b|\bresum(?:e|es|ed|ing) (?:a |the |past |an? \w+ )?(?:conversations?|sessions?)\b|\/(?:clear|fork|rewind|resume)\b/i,
+      why: 'A closed conversation is opened again by its id, and a command that begins another one inside a window must not leave the window on the old one.',
+      verify: 'HARBOR_GEMINI_LIVE_ONLY=reopen node scripts/drive-gemini-live-win.js',
+    },
+    {
+      id: 'model',
+      re: /\/(?:model|effort)\b|--(?:model|effort)\b|\bagy models\b|\bmodel picker\b|\bGemini \d[\w. ]*(?:Neon|Hydrogen|Flash|Pro)\b/i,
+      why: 'The model list comes from `agy models`, and the window\'s model button types /model.',
+      verify: 'npm test -- gemini-model-catalog; npm test -- gemini-switch',
+    },
+    {
+      id: 'sign-in',
+      re: /\bgemini_dir\b|\bSSH_CONNECTION\b|\b(?:keyring|keychain|Credential Manager)\b|\bagy log(?:in|out)\b|\bsign(?:ed|ing)?[- ](?:in|out)\b.*\b(?:account|session|credential|token)/i,
+      why: 'Each Google account has a folder and a sign-in file of its own. A change here can start the second account\'s session on the first.',
+      verify: 'npm test -- gemini-launch',
+    },
+    {
+      id: 'auto-update',
+      re: /\bauto-?updat|\bself-?updat|AGY_CLI_DISABLE_AUTO_UPDATE|\bagy update\b/i,
+      why: 'Harbor starts Gemini with its own updater off, so a program never changes under an open window.',
+      verify: 'npm test -- gemini-release',
+    },
+  ],
   claude: [
     {
       id: 'ask-dialog',
@@ -577,7 +642,7 @@ const IMPACT_FLAGS = {
 // follow that method. A method Harbor cannot upgrade safely (Claude's native
 // installer, anything unrecognised) is described, never "fixed" with npm.
 
-const BIN_NAMES = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent' };
+const BIN_NAMES = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent', gemini: 'agy' };
 // The same exact pins model-catalog.js and codex-model-catalog.js honour.
 // bin/harbor-bin.cjs providerBin() honours HARBOR_<PROVIDER>_BIN for every
 // provider, so cursor's pin is read here too.
@@ -651,11 +716,21 @@ function classifyInstall(id, { bin = '', real = '', brewPrefix = process.env.HOM
 
 // The serializable description the chip renders: what installed it, and either
 // the exact upgrader Harbor will run or, when Harbor will not run one, how to.
-const sameInstall = (a, b) => Boolean(a && b) && a.method === b.method && a.label === b.label;
+const sameInstall = (a, b) => Boolean(a && b) && a.method === b.method && a.label === b.label && (a.back || null) === (b.back || null);
 
 function describeInstall(id, how) {
   const label = PROVIDERS[id]?.label || id;
   if (!how) return null;
+  if (how.method === 'antigravity') {
+    return {
+      method: 'antigravity',
+      label: how.root,
+      manual: how.pinned || !how.present,
+      hint: how.pinned ? `HARBOR_AGY_BIN names the copy Harbor starts (${how.bin}). Change it there.`
+        : how.present ? `Each version has a folder of its own in ${how.root}. Open Gemini windows keep the version they started with.` : null,
+      back: how.back || null,
+    };
+  }
   if (how.method === 'npm') {
     return { method: 'npm', label: how.prefix ? `npm global (${how.prefix})` : 'npm global', manual: false, hint: null };
   }
@@ -820,6 +895,12 @@ async function configTargets(provider, home, env, readdir, named = []) {
   if (provider === 'codex') {
     const found = (await homeDirs(/^\.codex(-[\w.-]+)?$/)).map((dir) => path.join(home, dir));
     return unique([...found, env.CODEX_HOME, ...named]).map((dir) => path.join(dir, 'config.toml'));
+  }
+  if (provider === 'gemini') {
+    return [path.join(home, '.harbor', 'gemini.json'), ...unique([home, ...named]).flatMap((dir) => [
+      path.join(dir, '.gemini', 'antigravity-cli', 'settings.json'),
+      ...['hooks.json', 'mcp_config.json', 'config.json'].map((name) => path.join(dir, '.gemini', 'config', name)),
+    ])];
   }
   if (provider === 'cursor') {
     return [
@@ -1032,7 +1113,7 @@ function createCliUpdateChecker(options = {}) {
 
   let persistence = Promise.resolve();
   const persist = () => {
-    const content = `${JSON.stringify(state, null, 2)}\n`;
+    const content = `${JSON.stringify(state, (key, value) => (key === 'progress' ? undefined : value), 2)}\n`;
     persistence = persistence.then(async () => {
       try {
         await mkdir(path.dirname(stateFile), { recursive: true });
@@ -1188,12 +1269,17 @@ function createCliUpdateChecker(options = {}) {
     return parts.length > 1 && CURSOR_VERSION_RE.test(parts[0]) ? parts[0] : null;
   };
 
+  const gemini = createGeminiRelease({ env, home, platform, fsp: options.fsImpl || fsp, execFile, fetchImpl, configuredBin, log,
+    arch: options.arch || process.arch, getJson: (url, headers) => getJson(url, headers), ...options.geminiRelease });
+
   // How this provider is installed, from the binary PATH resolves. The last
   // answer per provider is kept for installCommand(), which is synchronous.
   const lastHow = {};
   const detectInstall = async (id) => {
     let how;
-    if (id === 'cursor') {
+    if (id === 'gemini') {
+      how = await gemini.detect();
+    } else if (id === 'cursor') {
       const named = namedBin(id);
       const found = await resolveBin(id).catch(() => null);
       const pinned = found ? pinnedCursor(found.bin) : null;
@@ -1542,6 +1628,7 @@ function createCliUpdateChecker(options = {}) {
   };
 
   const latestFor = (id, how) => {
+    if (id === 'gemini') return gemini.latest();
     if (id === 'cursor') return latestCursor();
     if (how.method === 'homebrew-cask' || how.method === 'homebrew-formula') return latestBrew(how);
     return latestNpm(PROVIDERS[id].pkg);
@@ -1558,6 +1645,7 @@ function createCliUpdateChecker(options = {}) {
         const sections = sectionsBetween(parseClaudeChangelog(markdown), installed, latest);
         return { fetchedFor: latest, sections };
       }
+      if (id === 'gemini') return { fetchedFor: latest, sections: sectionsBetween(await gemini.notes(installed), installed, latest) };
       if (id === 'codex') {
         const versions = new Map();
         for (let page = 1; ; page++) {
@@ -1616,7 +1704,7 @@ function createCliUpdateChecker(options = {}) {
     const previous = state.providers[id] || emptyProviderState(id);
     const provider = PROVIDERS[id];
     const next = { ...previous, id, label: provider.label, source: provider.source, error: null };
-    let how = { method: id === 'cursor' ? 'cursor-agent' : 'npm' };
+    let how = { method: id === 'cursor' ? 'cursor-agent' : id === 'gemini' ? 'antigravity' : 'npm' };
     try {
       how = await detectInstall(id);
       next.installed = await installedFor(id, how);
@@ -1628,6 +1716,10 @@ function createCliUpdateChecker(options = {}) {
     try {
       next.latest = await latestFor(id, how);
       next.latestStale = false;
+      // Harbor reads Gemini's screen for its cards and for the message box, and Google redraws it often.
+      if (id === 'gemini' && next.install?.hint && isNewer(next.latest, GEMINI_TRIED_ON) && isNewer(next.latest, next.installed)) {
+        next.install = { ...next.install, untried: `Harbor's cards for Gemini were tried on versions up to ${GEMINI_TRIED_ON}. On ${next.latest} a card may be missed.${next.install.manual ? '' : ' You can switch back here while the previous copy is installed.'}` };
+      }
       // Brew's index can trail the upstream release by hours. Say so instead of
       // offering a target brew cannot install yet (best effort, never fatal).
       if ((how.method === 'homebrew-cask' || how.method === 'homebrew-formula') && provider.pkg) {
@@ -1906,7 +1998,11 @@ function createCliUpdateChecker(options = {}) {
   const installCommand = (id, version, how = lastHow[id]) => {
     const provider = PROVIDERS[id];
     if (!provider) return null;
-    const method = how?.method || (id === 'cursor' ? 'cursor-agent' : 'npm');
+    const method = how?.method || (id === 'cursor' ? 'cursor-agent' : id === 'gemini' ? 'antigravity' : 'npm');
+    if (method === 'antigravity') {
+      if (!how?.present || how.pinned) return null;
+      return { file: 'Harbor', args: ['puts', version, 'in', path.join(how.root, version)], run: (onProgress) => gemini.install(version, { onProgress }) };
+    }
     if (method === 'npm') {
       const spec = `${provider.pkg}@${version}`;
       // The prefix that was inspected is always named, so the new version lands
@@ -2009,8 +2105,16 @@ function createCliUpdateChecker(options = {}) {
     let output = '';
     let ok = false;
     let error = null;
+    // A download of 330 MB: how far it is, once a second, for whoever is looking. Never saved.
+    let toldAt = 0;
+    const onProgress = ({ received, total }) => {
+      if (Date.now() - toldAt < 1000) return;
+      toldAt = Date.now();
+      state.providers[id] = { ...state.providers[id], progress: { received, total } };
+      emit();
+    };
     try {
-      const result = await execFile(command.file, command.args, {
+      const result = command.run ? await command.run(onProgress).then(() => null) : await execFile(command.file, command.args, {
         windowsHide: true,
         timeout: 10 * 60 * 1000,
         maxBuffer: 8 * 1024 * 1024,
@@ -2065,7 +2169,7 @@ function createCliUpdateChecker(options = {}) {
     };
     installedChanged(id, installed, 'harbor');
     recordInstallMethod(id);
-    const current = state.providers[id] || emptyProviderState(id);
+    const { progress: _done, ...current } = state.providers[id] || emptyProviderState(id);
     state.providers[id] = {
       ...current,
       installed,

@@ -77,7 +77,7 @@ for (const own of [false, true]) test(`a Gemini keeper accepts an identity annot
   const profile = path.join(root, 'profile');
   const shell = process.platform === 'win32' ? [process.env.ComSpec || 'cmd.exe', '/Q'] : ['/bin/sh'];
   fs.writeFileSync(configPath, JSON.stringify({
-    id: 'keeper-gemini-test', argv: shell, cwd: root, env: { ...process.env, USERPROFILE: own ? path.join(root, 'user') : profile, ...(own ? { HARBOR_GEMINI_HOME: profile } : {}) },
+    id: 'keeper-gemini-test', argv: shell, cwd: root, env: { ...process.env, USERPROFILE: own ? path.join(root, 'user') : profile, ...(own ? { HARBOR_GEMINI_HOME: profile, HARBOR_GEMINI_LAUNCH_ID: CONV_2, HARBOR_CONTEXT_DIR: root } : {}) },
     cols: 80, rows: 24, agent: 'gemini', agent_session: null,
     created_at: new Date().toISOString(), state_path: statePath, keeper_socket: socketPath,
   }));
@@ -93,6 +93,9 @@ for (const own of [false, true]) test(`a Gemini keeper accepts an identity annot
     try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ }
   });
   await waitUntil(() => fs.existsSync(statePath), `keeper did not start: ${stderr}`);
+  const bind = conversation_id => fs.writeFileSync(path.join(root, 'gemini-launch-' + CONV_2 + '.json'),
+    JSON.stringify({ launchId: CONV_2, home: profile, conversation_id }));
+  if (own) bind(CONV);
   assert.deepEqual(await client.request('annotate', { id: 'keeper-gemini-test', agent: 'gemini', agent_session: CONV }), { agent: 'gemini', agent_session: CONV });
   await assert.rejects(client.request('annotate', { id: 'keeper-gemini-test', agent: 'codex', agent_session: CONV_2 }), /conflicts with keeper agent gemini/);
   await assert.rejects(client.request('annotate', { id: 'keeper-gemini-test', agent: 'gemini', agent_session: 'not-a-uuid' }), /must be a UUID/);
@@ -101,6 +104,15 @@ for (const own of [false, true]) test(`a Gemini keeper accepts an identity annot
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   assert.equal(state.agent, 'gemini');
   assert.equal(state.agent_session, CONV);
+  if (own) {
+    assert.equal(state.gemini_launch_id, CONV_2);
+    const annotate = agent_session => client.request('annotate', { id: state.id, agent: 'gemini', agent_session });
+    await assert.rejects(annotate(CONV_2), /changed conversations/);
+    bind('');
+    assert.equal((await annotate(null)).agent_session, null);
+    bind(CONV_2);
+    assert.equal((await annotate(CONV_2)).agent_session, CONV_2);
+  }
   assert.equal(state.provider_home, profile, 'where this pane\'s conversations are');
 });
 
@@ -139,6 +151,10 @@ test('the status tee vetoes sleep while agy works or holds a permission menu, wh
   assert.equal(await ask(), false, 'no tee, old records: sleep may proceed');
   await tee({ agent_state: 'idle' });
   assert.equal(await ask(), false);
+  await tee({ agent_state: 'idle', pending_input_count: 1 });
+  assert.equal(await ask(), true, 'a queued message would be lost');
+  await tee({ agent_state: 'idle', pending_input_count: 0 });
+  assert.equal(await ask(), false);
   await tee({ agent_state: 'working' });
   assert.equal(await ask(), true);
   await tee({ agent_state: 'tool_use', tool_confirmation_pending: true });
@@ -155,6 +171,7 @@ test('the status tee vetoes sleep while agy works or holds a permission menu, wh
   const server = '\n  ● [01:10:00] npm run dev running\n';
   const seen = async (screen, state = {}) => awaitingAnswer(await geminiSweepScreen({ agent: 'gemini', agent_session: CONV, ...state }, screen, { contextDir: context, now: NOW }), 'gemini');
   assert.equal(await seen(server), false);
+  assert.equal(await seen(server.replace('npm run dev', '35s timer')), true, 'a timer must outlive the server limit');
   assert.equal(await seen(`${server}Run this command?\n`), true);
   assert.equal(await seen(server, { created_at: new Date(NOW + 1000).toISOString() }), true, 'the record of an earlier launch says nothing');
   await tee({ agent_state: 'idle', running: { agents: [], tasks: 1, tasksSince: NOW - 60_000 } });
@@ -311,4 +328,35 @@ test('every request agy draws holds the pane, a child agent\'s over the message 
   const seen = (name) => awaitingAnswer(fs.readFileSync(path.join(__dirname, '../fixtures/gemini-permission', `agy-1.6.4-${name}-120.txt`), 'utf8'), 'gemini');
   for (const name of ['run-command', 'create-file', 'create-file-outside', 'edit-file', 'connected-tool', 'file-access', 'note-open', 'child-command', 'child-create']) assert.equal(seen(name), true, name);
   assert.equal(seen('answered'), false);
+});
+
+test('a timer off screen still holds past the server limit and lets go on cancellation', async t => {
+  const root = await fsp.mkdtemp(path.join(realTmpDir(), 'gemini-timer-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const timer = rec(38_000, { step_index: 2, type: 'GENERIC', status: 'RUNNING', content:
+    'Tool is running as a background task with task id: ' + CONV + '/task-2\nTask Description: Timer: 24h, Prompt: check' });
+  await brain(root, CONV, [timer]);
+  await fsp.writeFile(path.join(root, 'gemini-' + CONV + '.json'), JSON.stringify({ writtenAtMs: NOW,
+    running: { agents: [], tasks: 2, tasksSince: NOW - 38_000_000 } }));
+  const check = () => geminiTranscriptFresh({ sessionId: CONV, roots: [root], freshMs: FRESH_MS, now: NOW, contextDir: root });
+  assert.equal(await check(), true);
+  await brain(root, CONV, [timer, rec(1000, { type: 'SYSTEM_MESSAGE', content:
+    '[Message] timestamp=now sender=' + CONV + '/task-2 priority=high content=Task id "timer" was cancelled' })]);
+  assert.equal(await check(), false);
+});
+
+test('a keeper changing chats cannot sleep on the old log, even during recovery', async t => {
+  const root = await fsp.mkdtemp(path.join(realTmpDir(), 'gemini-generation-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  await brain(root, CONV, [rec(7200)]);
+  const state = { agent: 'gemini', agent_session: CONV, gemini_launch_id: CONV_2 };
+  const check = () => providerTranscriptFresh(state, { now: NOW, freshMs: FRESH_MS, geminiRoots: [root], contextDir: root });
+  const bind = conversation_id => fsp.writeFile(path.join(root, 'gemini-launch-' + CONV_2 + '.json'),
+    JSON.stringify({ conversation_id, home: os.homedir(), launchId: CONV_2 }));
+  await bind(CONV_2);
+  assert.equal(await check(), true);
+  await bind(CONV);
+  assert.equal(await check(), true);
+  await fsp.writeFile(path.join(root, 'gemini-' + CONV + '.json'), JSON.stringify({ launchId: CONV_2, agent_state: 'idle' }));
+  assert.equal(await check(), false);
 });

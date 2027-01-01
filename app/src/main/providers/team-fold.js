@@ -1,8 +1,8 @@
 'use strict';
 
 // What one agent is doing, folded from the transcript lines appended since the
-// last read (2026-11-02, the team chart). Claude transcripts and Codex rollouts
-// fold into the same shape: model and effort actually used, whether a turn is
+// last read (2026-11-02, the team chart). Claude transcripts, Codex rollouts and
+// Gemini records fold into the same shape: model and effort actually used, whether a turn is
 // running, the tool calls still open (a tool_use id stays open until its
 // tool_result), the last few actions with times, the latest request and the
 // latest thing the agent said. Turn boundaries reuse shared/claude-turn-state
@@ -15,7 +15,9 @@ const { turnSignal } = require('../../shared/claude-turn-state.cjs');
 // One rule for what a person typed: the conversation window's own. It drops
 // background-task notices, system reminders, local command output and the
 // rest of the harness plumbing that arrives as a user-role record.
-const { userTextFor, isCompactContinuation } = require('./transcript.js');
+const { userTextFor, isCompactContinuation, geminiToolUse, geminiModelParts } = require('./transcript.js');
+const { geminiTurn, geminiMessage, isStopNotice } = require('./gemini-turns.js');
+const { unwrapUserRequest } = require('./gemini-store.js');
 
 const MAX_ACTIONS = 5;
 const CLIP_PROMPT = 600;
@@ -187,13 +189,51 @@ function applyCodexRow(fold, row) {
   }
 }
 
+// A call is answered by the step after it, plus its place among several. One that went to the background is answered too,
+// and its card goes on without it.
+function applyGeminiRow(fold, row) {
+  if (!row) return;
+  const ms = Date.parse(row.created_at);
+  const at = Number.isFinite(ms) ? ms : null;
+  stamp(fold, ms);
+  if (row.type === 'PLANNER_RESPONSE') {
+    const model = geminiModelParts(row.model);
+    if (model) { fold.model = model.family; fold.effort = model.effort || fold.effort; }
+    (Array.isArray(row.tool_calls) ? row.tool_calls : []).forEach((call, place) => {
+      const { name, input } = geminiToolUse(call);
+      const summary = actionSummary(name, input);
+      fold.open[`step-${row.step_index + 1 + place}`] = { name, startedMs: at, summary };
+      pushAction(fold, { name, summary, atMs: at });
+    });
+    if (String(row.content || '').trim()) { fold.lastText = clip(row.content, CLIP_TEXT); fold.stepsEnded += 1; }
+  } else if (row.type === 'GENERIC') {
+    delete fold.open[`step-${row.step_index}`];
+  } else if (isStopNotice(row)) {
+    endTurn(fold, at);
+  } else {
+    const typed = row.type === 'USER_INPUT' ? unwrapUserRequest(row.content) : row.step_index === 0 ? geminiMessage(row)?.text : null;
+    if (typed) fold.lastPrompt = clip(typed, CLIP_PROMPT);
+  }
+  const turn = geminiTurn(row);
+  if (turn === 'working') {
+    if (!fold.working) { fold.turnStartedMs = at ?? fold.turnStartedMs; fold.failure = null; }
+    fold.working = true;
+    if (at) fold.lastInTurnMs = at;
+  } else if (turn) {
+    endTurn(fold, at);
+    if (turn === 'failed') fold.failure = clip(row.error || row.content || 'no reason given', CLIP_TEXT);
+  }
+}
+
 // One line of text in, the fold updated. Unparseable lines are skipped.
 function applyLine(fold, line, provider) {
   if (!line || line.length < 2) return;
-  if (provider !== 'codex' && line.length > HUGE_LINE && !line.includes('"type":"assistant"')) { applyHugeClaudeLine(fold, line); return; }
+  if (provider !== 'codex' && provider !== 'gemini' && line.length > HUGE_LINE && !line.includes('"type":"assistant"')) { applyHugeClaudeLine(fold, line); return; }
   let row;
   try { row = JSON.parse(line); } catch { return; }
-  if (provider === 'codex') applyCodexRow(fold, row); else applyClaudeRow(fold, row);
+  if (provider === 'codex') applyCodexRow(fold, row);
+  else if (provider === 'gemini') applyGeminiRow(fold, row);
+  else applyClaudeRow(fold, row);
 }
 
 function foldSnapshot(fold) {
@@ -208,4 +248,4 @@ function foldSnapshot(fold) {
   };
 }
 
-module.exports = { MAX_ACTIONS, HUGE_LINE, createFold, applyLine, applyClaudeRow, applyCodexRow, actionSummary, foldSnapshot, isRealPrompt };
+module.exports = { MAX_ACTIONS, HUGE_LINE, createFold, applyLine, applyClaudeRow, applyCodexRow, applyGeminiRow, actionSummary, foldSnapshot, isRealPrompt };

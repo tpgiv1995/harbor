@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  prepareGeminiLaunch, settingsPathFor, wrapperPathFor, wrapperText, pruneTeeFiles, lastGeminiModel, geminiResumeArgs, lastGeminiPermission,
+  prepareGeminiLaunch, settingsPathFor, wrapperPathFor, wrapperText, pruneTeeFiles, lastGeminiModel, lastGeminiPermission,
   keepLaunchedPermission, keepPermissionOfPane, ownToolPermission, folderKey, CMD_SAFE,
 } = require('../../src/main/providers/gemini-launch.js');
 
@@ -50,24 +50,36 @@ test('under Electron the wrapper sets ELECTRON_RUN_AS_NODE for its own child onl
   assert.match(text, /set "ELECTRON_RUN_AS_NODE=1"\r\n"C:\\apps\\harbor\.exe" "C:\\x\\tee\.cjs"/);
 });
 
-test('a cache folder whose wrapper path would not survive cmd /c leaves the status line out, never ships it broken', (t) => {
-  const root = tmp(t);
-  const cache = path.join(root, 'a folder with spaces');
-  const result = prepareGeminiLaunch({ cwd: path.join(root, 'w'), cacheDir: cache, platform: 'win32' });
-  assert.equal(result.statusLine, false);
-  assert.equal(result.wrapper, null);
-  const settings = JSON.parse(fs.readFileSync(result.settingsFile, 'utf8'));
-  assert.equal('statusLine' in settings, false);
-  assert.deepEqual(settings.trustedWorkspaces, [path.join(root, 'w')], 'the trust entry still skips the folder dialog');
-  assert.equal(settings.showFeedbackSurvey, false, 'the survey is off without a status line too');
-  assert.equal(fs.existsSync(wrapperPathFor(cache)), false);
+test('the Windows command runs the tee from a path with spaces', (t) => {
+  const cacheDir = path.join(tmp(t), 'cache folder');
+  const result = prepareGeminiLaunch({ cwd: cacheDir, cacheDir, platform: 'win32' });
+  const { command } = JSON.parse(fs.readFileSync(result.settingsFile)).statusLine;
+  assert.equal(command, 'call "' + wrapperPathFor(cacheDir) + '"');
+  if (process.platform === 'win32') {
+    const run = require('node:child_process').spawnSync('cmd.exe', ['/d', '/c', command], {
+      windowsVerbatimArguments: true, windowsHide: true, input: '{"agent_state":"idle"}', encoding: 'utf8',
+      env: { ...process.env, HARBOR_CONTEXT_DIR: cacheDir },
+    });
+    assert.equal(run.stdout.trim(), '? for shortcuts', run.stderr);
+  }
 });
 
-test('off Windows there is no cmd wrapper and no status line', (t) => {
-  const cache = tmp(t);
-  const result = prepareGeminiLaunch({ cwd: '/work', cacheDir: cache, platform: 'linux' });
-  assert.equal(result.statusLine, false);
-  assert.equal(fs.existsSync(wrapperPathFor(cache)), false);
+for (const platform of ['darwin', 'linux']) test(platform + ' executes the quoted status command in a shell', (t) => {
+  const cacheDir = tmp(t);
+  const result = prepareGeminiLaunch({ cwd: cacheDir, cacheDir, platform, electron: true,
+    execPath: '/a b/node', script: "/x/y'z.cjs" });
+  const { command } = JSON.parse(fs.readFileSync(result.settingsFile)).statusLine;
+  assert.equal(command, "ELECTRON_RUN_AS_NODE=1 '/a b/node' '/x/y'\\''z.cjs'");
+  assert.equal(fs.existsSync(wrapperPathFor(cacheDir)), false);
+  const script = path.join(cacheDir, "print it's status.cjs");
+  fs.writeFileSync(script, 'console.log(process.env.ELECTRON_RUN_AS_NODE, JSON.parse(require("fs").readFileSync(0)).value)');
+  const real = prepareGeminiLaunch({ cwd: cacheDir, cacheDir, platform, electron: true, script });
+  const line = JSON.parse(fs.readFileSync(real.settingsFile)).statusLine.command;
+  const shell = process.platform === 'win32' ? 'sh.exe' : '/bin/sh';
+  const run = require('node:child_process').spawnSync(shell, ['-c', line], {
+    windowsHide: true, input: '{"value":"live"}', encoding: 'utf8',
+  });
+  assert.equal(run.stdout?.trim(), '1 live', run.error?.message || run.stderr);
 });
 
 test('a second launch rewrites nothing when nothing changed, and rewrites a wrapper whose interpreter moved', (t) => {
@@ -207,29 +219,45 @@ test('the launch settings of a mode that asks outrank an account set to never as
   assert.deepEqual(settings(undefined), settings('full'));
 });
 
-test('a resume command typed by hand keeps the mode, through the settings file that holds it', (t) => {
-  const contextDir = tmp(t);
-  const say = (record) => { fs.writeFileSync(path.join(contextDir, `gemini-${CONV}.json`), JSON.stringify(record)); return geminiResumeArgs({ conversationId: CONV, cwd: 'C:\\work\\demo', cacheDir: 'C:\\cache', contextDir, stateDir: contextDir }); };
-  const file = (mode) => settingsPathFor('C:\\work\\demo', 'C:\\cache', true, mode);
-  assert.deepEqual(say({ permission: 'ask' }), ['--settings', file('ask')]);
-  assert.deepEqual(say({ permission: 'auto' }), ['--mode', 'auto', '--settings', file('auto')]);
-  assert.equal(say({ permission: 'full' }), null);
-  assert.equal(say({}), null, 'from before Harbor offered modes');
-});
-
 test('where no status line runs, the mode a session was launched in is kept all the same', (t) => {
   const contextDir = tmp(t);
   const at = (argv) => { keepPermissionOfPane(CONV, argv, { contextDir }); return lastGeminiPermission(CONV, { contextDir }); };
-  assert.equal(at(['agy', '--dangerously-skip-permissions', '--settings', 'x.json']), null, 'full access needs no file');
-  assert.deepEqual(fs.readdirSync(contextDir), []);
+  assert.equal(at(['agy', '--dangerously-skip-permissions', '--settings', 'x.json']), 'full');
+  assert.equal(fs.readdirSync(contextDir).length, 1);
   assert.equal(at(['agy', '--mode', 'plan', '--settings', 'x-plan.json']), 'plan');
   assert.equal(at(['agy', '--settings', settingsPathFor('/work', '/cache', true, 'ask')]), 'ask');
   assert.equal(at(['agy', '--settings', settingsPathFor('/work', '/cache', true, 'ask', 'strict')]), 'ask');
   assert.equal(at(undefined), 'ask', 'a pane whose command is not known says nothing');
   // The record of the status line knows more: Shift+Tab, too.
-  fs.writeFileSync(path.join(contextDir, `gemini-${CONV}.json`), '{"permission":"auto"}');
+  fs.writeFileSync(path.join(contextDir, `gemini-${CONV}.json`), JSON.stringify({ permission: 'auto', launchMs: Date.now() }));
   assert.equal(lastGeminiPermission(CONV, { contextDir }), 'auto');
   fs.rmSync(path.join(contextDir, `gemini-${CONV}.json`));
   keepLaunchedPermission(CONV, 'full', { contextDir });
-  assert.equal(lastGeminiPermission(CONV, { contextDir }), null, 'reopened with full access');
+  assert.equal(lastGeminiPermission(CONV, { contextDir }), 'full', 'reopened with full access');
+});
+
+test('the newest successful launch wins until its own status arrives', (t) => {
+  const contextDir = tmp(t);
+  const mode = () => lastGeminiPermission(CONV, { contextDir });
+  const tee = (permission, launchMs) => fs.writeFileSync(path.join(contextDir, 'gemini-' + CONV + '.json'),
+    JSON.stringify({ permission, launchMs, writtenAtMs: 9999 }));
+  tee('full', 10);
+  keepLaunchedPermission(CONV, 'plan', { contextDir, launchMs: 20 });
+  assert.equal(mode(), 'plan');
+  tee('ask', 20);
+  assert.equal(mode(), 'ask');
+  keepLaunchedPermission(CONV, 'full', { contextDir, launchMs: 30 });
+  assert.equal(mode(), 'full');
+});
+
+test('failure to install the status command tells the launcher which file was unavailable', t => {
+  const cacheDir = tmp(t);
+  fs.writeFileSync(path.join(cacheDir, 'gemini'), '');
+  assert.throws(() => prepareGeminiLaunch({ cacheDir, cwd: cacheDir, platform: 'win32' }), /live status is unavailable.*statusline.cmd/);
+});
+
+test('workspace trust separates POSIX case and folds Windows case', () => {
+  assert.notEqual(folderKey('/work/App', 'linux'), folderKey('/work/app', 'linux'));
+  assert.equal(folderKey('/work/App/./', 'linux'), folderKey('/work/App', 'linux'));
+  assert.equal(folderKey('D:/Work/App', 'win32'), folderKey('d:/work/app/', 'win32'));
 });

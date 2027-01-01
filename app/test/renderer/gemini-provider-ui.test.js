@@ -190,6 +190,7 @@ test('the notifications preference names every program that notifies', () => {
   const { ASKING_PROVIDERS } = require('../../src/main/notify.js');
   const card = fs.readFileSync(path.join(RENDERER, 'setup/PreferencesCard.jsx'), 'utf8');
   const said = /name="notifications"[\s\S]*?description="([^"]*)"/.exec(card)[1].toLowerCase();
+  assert.match(said, /claude or gemini session/);
   for (const provider of ['claude', ...ASKING_PROVIDERS]) assert.ok(said.includes(provider), provider);
 });
 

@@ -142,7 +142,8 @@ test('a request is found in a pane Harbor knows is Gemini\'s and in one it does 
 test('Gemini recovery and settings choices get a panel without a blocked hint or automatic key', async () => {
   const screen = name => fs.readFileSync(path.join(__dirname, '../fixtures/gemini-164', name + '.txt'), 'utf8');
   assert.deepEqual(await poll(screen('ask-end'), { agent: 'gemini' }), { shown: 'request: Run this command?', sent: [] });
-  for (const page of [screen('question'), screen('hello-idle'), screen('trust-end'),
+  assert.deepEqual(await poll(screen('question'), { agent: 'gemini' }), { shown: 'request: Please pick Red or Green:', sent: [] });
+  for (const page of [screen('hello-idle'), screen('trust-end'),
     'Quota limit reached\n> /upgrade', 'Out of AI credits\n> /upgrade', 'Upgrade to keep going\n> /upgrade']) {
     assert.deepEqual(await poll(page, { agent: 'gemini' }), { shown: 'panel', sent: [] });
   }

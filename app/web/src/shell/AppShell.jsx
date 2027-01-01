@@ -39,7 +39,11 @@ import { newSessionHerePreset } from './session-actions.cjs';
 import { ErrorBoundary } from '../../../src/renderer/ErrorBoundary.jsx';
 import './shell.css';
 import { providerLabel } from '../provider-labels.cjs';
-import { followedSessionId, moveDraft } from './session-follow.cjs';
+import { chatMount, draftOf, followedSessionId, moveDraft, renamedChats, unnamedDrafts } from './session-follow.cjs';
+import onTheirWay from '../composer/on-their-way.cjs';
+import queueModel from '../../../src/renderer/stage/queue-model.cjs';
+import planReview from '../../../src/renderer/stage/plan-review.cjs';
+import { PlanCard } from '../../../src/renderer/stage/PlanCard.jsx';
 
 // The plan chip used to render String(home).slice(0, 1).toUpperCase(): a bare
 // "P". It means nothing to anyone who has not read the source, and it was the
@@ -160,12 +164,51 @@ function ViewHeader({ view }) {
   return <div className="hdr-view"><span className="hdr-view-kicker">Harbor</span><h1>{title}</h1></div>;
 }
 
-export function SessionScreen({
-  client, session, onOpenBrowse, onHeader, accountName, offline,
-}) {
+// A Gemini window can go on to another conversation (/clear, /fork). Its message box stays, with what is being written in it; all
+// the rest is one conversation's own and is built anew with it (SessionBody is keyed).
+export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindow, accountName, offline }) {
+  const id = session?.id;
+  const [top, setTop] = useState(null);
+  const heard = useCallback((header) => {
+    setTop({ id, working: Boolean(header?.working) });
+    onHeader?.(header);
+  }, [id, onHeader]);
+  useEffect(() => { if (!id) onHeader?.(null); }, [id, onHeader]);
+  if (!session) {
+    return (
+      <div className="conv-pane empty warm-empty motion-fade-up">
+        <p className="conv-empty-eyebrow">WELCOME TO HARBOR</p>
+        <p className="conv-empty-title">{greeting(accountName)}</p>
+        <p className="conv-empty-hint">Choose a session when you’re ready to pick up the thread.</p>
+        <button type="button" className="btn-primary conv-pick" onClick={onOpenBrowse}>
+          Open sessions
+        </button>
+      </div>
+    );
+  }
+  return (
+    <section className="conv-pane shell-screen shell-screen-sessions">
+      <SessionBody key={id} client={client} session={session} onHeader={heard} />
+      <Composer
+        sessionId={id}
+        paneId={session.paneId}
+        provider={session.provider}
+        home={session.home}
+        disabled={subSessionReadOnly(session)}
+        working={top?.id === id && top.working}
+        onSent={(result) => { if (result?.paneId && result.paneId !== session.paneId) onWindow?.({ id, provider: session.provider, paneId: result.paneId, was: session.paneId || null }); }}
+        offline={offline}
+      />
+    </section>
+  );
+}
+
+export function SessionBody({ client, session, onHeader }) {
   const asks = useHookAsks(client);
   const pendingAsk = asks.find(ask => ask.sessionId === session?.id && !ask.answered);
-  const { blocks, header, missing, loading, stale } = useTranscript(client, session?.id);
+  const { blocks: said, header, missing, loading, stale } = useTranscript(client, session?.id);
+  const waits = header?.queue?.items;
+  const blocks = useMemo(() => queueModel.withWaiting(said, waits), [said, waits]);
   // MEMOIZED ON THE IDS, NOT REBUILT PER RENDER. AskCard's poll effect takes
   // this object as a dependency, so a fresh identity on every render tore that
   // effect down and re-ran it, and its first act is an immediate
@@ -191,20 +234,12 @@ export function SessionScreen({
   }, [blocks]);
   useEffect(() => { onHeader?.(header ? { ...header, lastPrompt, stale: Boolean(stale) } : null); }, [header, lastPrompt, stale, onHeader]);
 
-  if (!session) {
-    return (
-      <div className="conv-pane empty warm-empty motion-fade-up">
-        <p className="conv-empty-eyebrow">WELCOME TO HARBOR</p>
-        <p className="conv-empty-title">{greeting(accountName)}</p>
-        <p className="conv-empty-hint">Choose a session when you’re ready to pick up the thread.</p>
-        <button type="button" className="btn-primary conv-pick" onClick={onOpenBrowse}>
-          Open sessions
-        </button>
-      </div>
-    );
-  }
-
   const blockedHint = session.agentStatus === 'blocked' || header?.blocked;
+  const openPlan = session.provider === 'gemini' && !subSessionReadOnly(session) && !blockedHint && !pendingAsk ? planReview.waitingPlan(blocks, header) : null;
+  const planTail = openPlan ? <PlanCard key={openPlan} sessionId={session.id} stepId={openPlan}
+    load={(stepId) => client.call('transcript:plan', { sessionId: session.id, stepId })}
+    send={(text, more) => client.call('session:send', { ...more, sessionId: session.id, text, images: [], pane, resumeOnly: false })}
+    cycle={pane ? () => client.call('capabilities:cycle-permission-mode', { paneId, workspaceId, sessionId: session.id }) : null} /> : null;
   const empty = loading
     ? 'Loading transcript…'
     : missing
@@ -212,7 +247,7 @@ export function SessionScreen({
       : 'Nothing sent in this session yet.';
 
   return (
-    <section className="conv-pane shell-screen shell-screen-sessions">
+    <>
       {/* Background work ("7 tasks running") is a status in the header strip
           now, not a row of its own above the conversation. */}
       {/* One view per session (keyed): a reused view carried the last session's
@@ -221,9 +256,11 @@ export function SessionScreen({
         client={client}
         key={session.id}
         sessionId={session.id}
+        provider={session.provider}
         blocks={blocks}
         header={header}
         empty={empty}
+        tail={planTail}
       />
       {pane && !subSessionReadOnly(session) && ['claude', 'codex', 'gemini'].includes(session.provider) ? (
         // ONE FOLD FOR EVERY QUESTION SURFACE (2026-10-21). While the composer
@@ -242,17 +279,7 @@ export function SessionScreen({
           {pendingAsk ? <HookPrompt client={client} ask={pendingAsk} /> : <AskCard client={client} pane={pane} sessionId={session.id} provider={session.provider} blockedHint={blockedHint} />}
         </div>
       ) : null}
-      <Composer
-        sessionId={session.id}
-        paneId={session.paneId}
-        provider={session.provider}
-        home={session.home}
-        disabled={subSessionReadOnly(session)}
-        working={Boolean(header?.working)}
-        onSent={() => {}}
-        offline={offline}
-      />
-    </section>
+    </>
   );
 }
 
@@ -277,7 +304,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
   const [client, setClient] = useState(null);
   const { model, loadError, refresh: refreshSidebar, applyPush: applySidebarPush, fetchSlice } = useSidebar(client);
   const { iconUrl, refresh: refreshIcons } = useProjectIcons(client, settings.serverUrl);
-  const { activeId, openSession } = useOpenSessions();
+  const { activeId: openId, openSession } = useOpenSessions();
   const planProfiles = usePlanProfiles(client, connection);
 
   const refreshRef = useRef({});
@@ -289,7 +316,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
 
   const autoOpened = useRef(false);
   useEffect(() => {
-    if (autoOpened.current || activeId) return;
+    if (autoOpened.current || openId) return;
     const projects = model?.projects;
     if (!Array.isArray(projects) || !projects.length) return;
     const sessions = projects.flatMap((p) => p.sessions || []);
@@ -306,7 +333,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
     if (!pick?.id) return;
     autoOpened.current = true;
     openSession(pick.id);
-  }, [model, activeId, openSession]);
+  }, [model, openId, openSession]);
 
   useEffect(() => {
     const rpc = createRpcClient({
@@ -347,6 +374,24 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
     return map;
   }, [model]);
 
+  // The open chat has another name in the list now: a new one got its lasting id, or a Gemini window went on to another
+  // conversation. Taken in the same draw: under the old name there is no row, and for that one draw the message box was gone, with
+  // what was being written in it.
+  const lastActive = useRef(null);
+  const mount = useRef(null);
+  // The window a message opened for the chat on screen, until the list names it. The list can be slow, and then name what that
+  // window went on to only (/fork in a closed conversation): without this, nothing led there, and the next message opened the old one again.
+  const [opened, setOpened] = useState(null);
+  const followed = followedSessionId(openId, sessionsById, opened?.id === openId ? opened : lastActive.current);
+  const activeId = followed || openId;
+  onTheirWay.current(activeId);
+  useLayoutEffect(() => {
+    for (const [from, to] of renamedChats(sessionsById, [...unnamedDrafts(localStorage), ...onTheirWay.waiting()], activeId)) {
+      moveDraft(localStorage, from, to);
+      onTheirWay.rename(from, to);
+    }
+  }, [activeId, sessionsById]);
+
   // A SESSION PICKED FROM SEARCH OPENS (2026-10-21 review, finding 16). The
   // list the shell holds is the phone's 48-hour projection, so a row the
   // drawer found in 7d, 30d, All or search was missing from it and the pick
@@ -361,32 +406,49 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
     try { localStorage.setItem(PICKED_KEY, JSON.stringify(session)); } catch { /* memory only */ }
     openSession(session.id);
   }, [openSession]);
-  const activeSession = activeId
+  const listedSession = activeId
     ? (sessionsById.get(activeId) || (pickedSession?.id === activeId ? pickedSession : null))
     : null;
+  const openedPane = opened?.id === activeId ? opened.paneId : null;
+  const activeSession = useMemo(() => (listedSession && openedPane && openedPane !== listedSession.paneId ? { ...listedSession, paneId: openedPane } : listedSession), [listedSession, openedPane]);
   const modelIdentity = activeHeader?.model?.id
     || activeSession?.model
     || activeHeader?.model?.label
     || activeSession?.modelLabel
     || '';
   const visibleModel = activeHeader?.model?.label
+    || activeHeader?.model?.name
     || activeSession?.modelLabel
     || (activeHeader?.model?.id ? prettyModelId(activeHeader.model.id) : null)
     || (activeSession?.model ? prettyModelId(activeSession.model) : null)
     || 'Model';
   const visibleEffort = activeHeader?.effort || activeSession?.effort || null;
-  const compactModel = modelBesideLogo(modelIdentity, activeSession?.provider) || visibleModel;
+  const compactModel = modelBesideLogo(modelIdentity, activeSession?.provider, { name: activeHeader?.model?.name, effort: visibleEffort }) || visibleModel;
   const modelTier = /opus/i.test(modelIdentity)
     ? 'high'
     : /sonnet/i.test(modelIdentity) ? 'medium' : 'low';
-  // A chat opened before it had an id is followed to the id its pane gets.
+  if (mount.current?.id !== activeId || activeSession?.paneId) {
+    const waiting = mount.current?.id === activeId ? '' : draftOf(activeId);
+    // Only a new chat's own draft and message travel with its name.
+    if (followed && /^(pane|live):/.test(openId)) { moveDraft(localStorage, openId, activeId); onTheirWay.rename(openId, activeId); }
+    // The list can name what the window went on to before the send is answered: its box has never heard of the window then.
+    const kept = opened && mount.current?.id === opened.id ? { ...mount.current, pane: opened.paneId } : mount.current;
+    mount.current = chatMount(kept, activeSession, activeId, waiting);
+  }
   useEffect(() => {
-    const next = followedSessionId(activeId, sessionsById);
-    if (!next) return;
-    moveDraft(localStorage, activeId, next);
-    openSession(next);
-  }, [activeId, sessionsById, openSession]);
+    const current = sessionsById.get(activeId);
+    if (current?.paneId || lastActive.current?.id !== activeId) lastActive.current = current;
+    if (followed) openSession(followed);
+    // The list has heard of it, or of a newer one.
+    if (opened && (opened.id !== activeId || (current?.paneId && current.paneId !== opened.was))) setOpened(null);
+  }, [activeId, followed, opened, sessionsById, openSession]);
   const disconnected = connection !== CONNECTION.connected;
+  // A window that closed before the list ever named it is not waited for. Without a connection there is no list to name it.
+  useEffect(() => {
+    if (!opened || disconnected) return undefined;
+    const timer = setTimeout(() => setOpened(null), 30_000);
+    return () => clearTimeout(timer);
+  }, [opened, disconnected]);
   // A drop is routine on a phone (iOS closes a backgrounded app's socket) and
   // the client now reconnects the moment the app is visible again, so the first
   // seconds of one show a small "Reconnecting" pill over the content you were
@@ -522,7 +584,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
             <main className="app-main">
               {loadError && !disconnected ? <div className="load-error" role="alert">{loadError}</div> : null}
 
-              <ErrorBoundary key={view === 'chat' ? `chat:${activeId || ''}` : view} name={view === 'tasks' ? 'Tasks' : view === 'notes' ? 'Notes' : 'Session'}>
+              <ErrorBoundary key={view === 'chat' ? mount.current.key : view} name={view === 'tasks' ? 'Tasks' : view === 'notes' ? 'Notes' : 'Session'}>
               {/* The cached list (local-cache.js) can name a session on the very
                   first render, before the effect above has created the RPC
                   client; the composer's useRpc() would throw, and the error
@@ -535,6 +597,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
                 session={activeSession}
                 onOpenBrowse={openBrowse}
                 onHeader={setActiveHeader}
+                onWindow={setOpened}
                 accountName={planLabel(activeSession, planProfiles)}
                 offline={disconnected}
               /> : null}

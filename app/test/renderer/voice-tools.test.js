@@ -145,3 +145,17 @@ test('interrupt and select report honestly', async () => {
 test('a nameless session reference is refused', async () => {
   assert.match((await dispatchVoiceTool('harbor_read_session', {}, deps())).error, /no session was named/);
 });
+
+test('voice identifies the assistant, provider, and plan independently', async () => {
+  const { VOICE_INSTRUCTIONS, voiceMessages, voiceIdentity } = require('../../src/renderer/voice/voice-tools.cjs');
+  assert.match(VOICE_INSTRUCTIONS, /Gemini/);
+  assert.deepEqual(voiceMessages([{ kind: 'assistant', text: 'ready' }], 1), [{ who: 'assistant', text: 'ready' }]);
+  const identity = voiceIdentity({ provider: 'gemini', home: 'second' });
+  assert.deepEqual(identity, { provider: 'gemini', plan: 'second' });
+  const result = await dispatchVoiceTool('harbor_read_session', { session: 'aaa-1' },
+    deps({ listSessions: async () => [{ ...SESSIONS[0], ...identity }] }));
+  assert.equal(result.session.plan, 'second');
+  assert.equal(result.session.provider, 'gemini');
+  const same = resolveSessionRef('harbor', [SESSIONS[0], { ...SESSIONS[0], id: 'g', ...identity }]);
+  assert.deepEqual(same.candidates.map(row => [row.provider, row.plan]), [['claude', null], ['gemini', 'second']]);
+});

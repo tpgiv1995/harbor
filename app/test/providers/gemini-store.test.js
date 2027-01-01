@@ -55,7 +55,7 @@ test('stores: the real profile first, each Gemini profile once, nothing else; ex
     { id: 'nohome', provider: 'gemini' },
   ] });
   assert.deepEqual(stores, [
-    { root: geminiStoreRoot(home), profileId: null, configHome: null },
+    { root: geminiStoreRoot(home), profileId: null, configHome: home },
     { root: geminiStoreRoot(other), profileId: 'g', configHome: other },
   ]);
   assert.deepEqual(geminiStoresFor({ homedir: null, profiles: [] }), []);

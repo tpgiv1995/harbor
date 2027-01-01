@@ -24,6 +24,11 @@
 // wrote is not recorded as one, so it is not listed. The logs come from the
 // rail's own scan (codexLogs), which already watches and stats them.
 //
+// GEMINI sessions are read the same way (2026-12-31, gemini-files.js, geminiLogs):
+// the files its write, edit and image tools say they wrote. What a helper agent
+// wrote belongs to the session that started it. agy keeps its own notes and
+// scratch in the conversation's folder; those are never a deliverable.
+//
 // Results carry the owning session id and cwd so the renderer can group them
 // by project exactly like the rail groups sessions.
 
@@ -34,6 +39,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { isApiRequestRecordLine } = require('./claude-request-records.js');
 const { rolloutStream } = require('./rollout-reader.js');
+const { parseGeminiRecord, locateGemini } = require('./gemini-files.js');
 const { replaceStoreFile } = require('../store-lock.js');
 
 const DEFAULT_ROOTS = [path.join(os.homedir(), '.claude', 'projects')];
@@ -51,7 +57,7 @@ function remember(candidates, file) {
   if (candidates.size > MAX_CANDIDATES_PER_FILE) candidates.delete(candidates.values().next().value);
 }
 const MAX_ARTIFACTS = 500;
-// New Codex bytes one collection reads, newest session first; the next one, a
+// New bytes one collection reads of Codex's logs, and of Gemini's, newest session first; the next one, a
 // minute later, carries on. Two weeks of logs can be 9 GB, and a machine that
 // has never read them must not spend minutes on it in one go.
 const CODEX_PASS_BYTES = 512 * 1024 * 1024;
@@ -137,6 +143,8 @@ const EXCLUDED_PREFIXES = ['/tmp/claude-', '/proc/', '/sys/'];
 // the real corpus it is the single largest source of noise (probe renders,
 // intermediate crops), enough to crowd real work out of the 500-artifact cap.
 const WIN_SCRATCHPAD_RE = /\/claude\/[^/]+\/[^/]+\/scratchpad\//i;
+// The same in a Gemini conversation's own folder; what agy draws lies beside it and counts.
+const GEMINI_SCRATCH_RE = /\/antigravity-cli\/brain\/[^/]+\/(?:scratch|\.[^/]+)\//i;
 
 function artifactKind(candidate) {
   const ext = path.extname(candidate).slice(1).toLowerCase();
@@ -152,7 +160,7 @@ function isExcluded(candidate) {
   if (value.startsWith('//')) return true;
   if (EXCLUDED_SEGMENTS.some((segment) => value.includes(segment))) return true;
   if (/\/\.claude[^/]*\//.test(value)) return true;
-  if (WIN_SCRATCHPAD_RE.test(value)) return true;
+  if (WIN_SCRATCHPAD_RE.test(value) || GEMINI_SCRATCH_RE.test(value)) return true;
   return EXCLUDED_PREFIXES.some((prefix) => value.startsWith(prefix));
 }
 
@@ -418,6 +426,18 @@ async function parseCodexRollout(filePath, { fromByte = 0, prior = null } = {}) 
   return { candidates: [...candidates], cwd, turnCwd, startMs, parsedBytes: consumed, full: !cutShort(prior) };
 }
 
+const isOutput = (file) => Boolean(artifactKind(file)) && !isExcluded(file);
+const parseGemini = (file, options) => parseGeminiRecord(file, { ...options, keep: isOutput, remember, limit: MAX_CANDIDATES_PER_FILE });
+function bindLog(entry, sessionId, cwd) {
+  if (!entry || (entry.sessionId === sessionId && (!cwd || entry.cwd === cwd))) return entry;
+  if (entry.provider === 'gemini' && entry.writes && cwd && cwd !== entry.cwd) entry = locateGemini(entry, cwd, isOutput, remember);
+  return { ...entry, sessionId, cwd: cwd || entry.cwd };
+}
+const unfinished = entry => entry?.provider === 'gemini' && (!entry.writes || entry.more);
+// Who else has logs besides Claude: how one is read, and which option lists them.
+const OTHER_READERS = { codex: parseCodexRollout, gemini: parseGemini };
+const OTHER_LOGS = { codex: 'codexLogs', gemini: 'geminiLogs' };
+
 function createArtifactsProvider(options = {}) {
   // The env vars OUTRANK the composed options: they are the harness/operator
   // escape, same contract as HARBOR_CONTEXT_DIR and HARBOR_MODEL_CACHE_FILE.
@@ -459,7 +479,7 @@ function createArtifactsProvider(options = {}) {
     const raw = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
     if (raw?.version === CACHE_VERSION && raw.files) cache = raw;
   } catch { /* cold start */ }
-  let codexListed = false;
+  const listedNow = new Set(); // the other providers whose logs this program was given
 
   // What the other program holds and this one cannot read for itself: entries of a provider
   // whose logs it has not been given, and a newer reading of one both know. Read only when
@@ -472,7 +492,7 @@ function createArtifactsProvider(options = {}) {
       for (const [file, entry] of Object.entries(raw.files || {})) {
         const mine = files[file];
         if (mine ? entry.mtimeMs > mine.mtimeMs || (entry.mtimeMs === mine.mtimeMs && cutShort(mine) && !cutShort(entry))
-          : entry.provider && entry.mtimeMs >= cutoff && !(entry.provider === 'codex' && codexListed)) files[file] = entry;
+          : entry.provider && entry.mtimeMs >= cutoff && !listedNow.has(entry.provider)) files[file] = entry;
       }
     } catch { /* none, or not readable */ }
   }
@@ -507,28 +527,35 @@ function createArtifactsProvider(options = {}) {
   // One log, from where the last reading of it ended. It is appended to, so a log that shrank was rewritten and is
   // read whole, as is a compressed one, which is never appended to.
   const resumes = ({ file, size }, cached) => !file.endsWith('.zst') && cached?.parsedBytes > 0 && size >= cached.parsedBytes;
-  async function readLog({ file, size, mtimeMs, provider, sessionId }, cached) {
-    const parsed = await (provider === 'codex' ? parseCodexRollout : parseTranscript)(file,
-      resumes({ file, size }, cached) ? { fromByte: cached.parsedBytes, prior: cached } : {}).catch(() => null);
+  async function readLog({ file, size, mtimeMs, provider, sessionId, cwd }, cached, budget) {
+    const parsed = await (OTHER_READERS[provider] || parseTranscript)(file,
+      provider === 'gemini' ? { cwd, size, budget,
+        prior: cached?.size === size && cached.mtimeMs !== mtimeMs ? null : cached } :
+      { cwd, ...(resumes({ file, size }, cached) ? { fromByte: cached.parsedBytes, prior: cached } : {}) }).catch(() => null);
     return parsed && { ...(provider ? { provider, sessionId } : {}), size, mtimeMs, ...parsed };
   }
 
-  // The Codex logs inside the window: what is already held for each, and a read
+  // One provider's logs inside the window: what is already held for each, and a read
   // of the ones that changed, up to this pass's share.
-  async function collectCodex(cutoff, nextFiles) {
-    const held = Object.entries(cache.files).filter(([, entry]) => entry.provider === 'codex');
-    const logs = options.codexLogs?.();
-    codexListed = Boolean(logs);
+  async function collectOther(provider, cutoff, nextFiles) {
+    const held = Object.entries(cache.files).filter(([, entry]) => entry.provider === provider);
+    const logs = options[OTHER_LOGS[provider]]?.();
+    if (logs) listedNow.add(provider); else listedNow.delete(provider);
     // The rail has not listed yet: keep what is known rather than drop it.
     if (!logs) { for (const [file, entry] of held) nextFiles[file] = entry; return false; }
     let changed = false;
     let budget = options.codexPassBytes ?? CODEX_PASS_BYTES;
-    for (const { file, sessionId, size, mtimeMs } of logs.filter((log) => log.mtimeMs >= cutoff).sort((a, b) => b.mtimeMs - a.mtimeMs)) {
+    for (const { file, sessionId, cwd, size, mtimeMs } of logs.filter((log) => log.mtimeMs >= cutoff).sort((a, b) => b.mtimeMs - a.mtimeMs)) {
       const cached = cache.files[file];
-      if (cached) nextFiles[file] = cached;
-      if ((cached?.size === size && cached.mtimeMs === mtimeMs) || budget <= 0) continue;
-      budget -= size - (resumes({ file, size }, cached) ? cached.parsedBytes : 0);
-      const entry = await readLog({ file, size, mtimeMs, provider: 'codex', sessionId }, cached);
+      // Whose log it is, and its folder, are known a moment after a session begins, without a new byte in the log.
+      const known = bindLog(cached, sessionId, cwd);
+      if (known) nextFiles[file] = known;
+      if (known !== cached) changed = true;
+      if ((cached?.size === size && cached.mtimeMs === mtimeMs && !unfinished(cached)) || budget <= 0) continue;
+      const entry = await readLog({ file, size, mtimeMs, provider, sessionId, cwd }, known, budget);
+      // One that cannot be read takes no share: it kept every other log of the pass from being read.
+      budget -= provider === 'gemini' ? (entry?.readBytes || 0)
+        : size - (resumes({ file, size }, cached) ? cached.parsedBytes : 0);
       if (!entry) continue;
       nextFiles[file] = entry;
       changed = true;
@@ -583,7 +610,7 @@ function createArtifactsProvider(options = {}) {
       }
       nextFiles[transcriptPath] = entry;
     }
-    if (await collectCodex(cutoff, nextFiles)) changed = true;
+    for (const provider of Object.keys(OTHER_LOGS)) if (await collectOther(provider, cutoff, nextFiles)) changed = true;
     // What a session request has read since is never exchanged for an older reading.
     for (const [file, entry] of ahead) {
       const mine = nextFiles[file];
@@ -717,15 +744,18 @@ function createArtifactsProvider(options = {}) {
   // only this session's log is read on and only its own files are looked at, whatever else the machine holds.
   async function sessionLogs(sessionId) {
     const held = Object.entries(cache.files).filter(([file, entry]) => (entry.sessionId ? entry.sessionId === sessionId : file.endsWith(`${path.sep}${sessionId}.jsonl`)))
-      .map(([file, entry]) => ({ file, provider: entry.provider, sessionId: entry.sessionId }));
-    if (held.length) return held;
-    const codex = (options.codexLogs?.() || []).filter((log) => log.sessionId === sessionId).map(({ file }) => ({ file, provider: 'codex', sessionId }));
-    return codex.length ? codex : (await listTranscripts()).filter((file) => path.basename(file, '.jsonl') === sessionId).map((file) => ({ file }));
+      .map(([file, entry]) => ({ file, provider: entry.provider, sessionId: entry.sessionId, cwd: entry.cwd }));
+    // A helper agent's log is its session's too, and one can have begun since.
+    const logs = new Map(held.map((log) => [log.file, log]));
+    for (const provider of Object.keys(OTHER_LOGS)) {
+      for (const { file, sessionId: owner, cwd } of options[OTHER_LOGS[provider]]?.() || []) if (owner === sessionId) logs.set(file, { file, provider, sessionId, cwd });
+    }
+    return logs.size ? [...logs.values()] : (await listTranscripts()).filter((file) => path.basename(file, '.jsonl') === sessionId).map((file) => ({ file }));
   }
   // A script draws pictures whose names no log says (one logo in five sizes). So a picture, PDF or video counts too when
   // it was made since the session began, in a folder where the session has a file of its own or one below it, inside the
   // session's project, and no other session names it. Looked for on a request for that session only, never for Files.
-  async function madeBeside(own, { startMs, cwd }, sessionId) {
+  async function madeBeside(own, { startMs, cwd, dropped = [] }, sessionId) {
     if (!Number.isFinite(startMs) || !cwd || !path.isAbsolute(cwd)) return [];
     const root = path.resolve(cwd);
     const folders = [...new Set(own.map((item) => path.dirname(item.path)))]
@@ -744,7 +774,8 @@ function createArtifactsProvider(options = {}) {
       await Promise.all(inside.map((at) => look(at, false)));
     };
     for (const dir of folders) await look(dir, dir !== root);
-    const known = new Set(own.map((item) => item.path)), made = [];
+    // What a rewind took back is still on disk, and no longer this conversation's.
+    const known = new Set([...own.map((item) => item.path), ...dropped]), made = [];
     const elsewhere = (file) => { const by = mentionsMemo.map?.get(file)?.sessionId; return by && by !== sessionId; };
     await statAll(files.slice(0, BESIDE_FILES).filter((file) => !known.has(file) && !elsewhere(file)), (file, found) => {
       if (found && found.mtimeMs >= startMs) made.push(artifactOf(file, found, sessionId, cwd));
@@ -752,15 +783,24 @@ function createArtifactsProvider(options = {}) {
     return made;
   }
   async function readSession(sessionId) {
-    const outputs = new Map(), beside = new Map();
+    const outputs = new Map(), beside = new Map(), logs = [], dropped = new Set();
+    let budget = options.codexPassBytes ?? CODEX_PASS_BYTES;
     for (const log of await sessionLogs(sessionId)) {
       const stat = await fsp.stat(log.file).catch(() => null);
       if (!stat) continue;
       let entry = cache.files[log.file];
-      if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs || cutShort(entry)) {
-        entry = await readLog({ ...log, size: stat.size, mtimeMs: stat.mtimeMs }, cutShort(entry) ? null : entry) || entry;
+      const bound = log.provider === 'gemini' ? bindLog(entry, sessionId, log.cwd) : entry;
+      if (!entry || entry.size !== stat.size || entry.mtimeMs !== stat.mtimeMs || cutShort(entry) || unfinished(entry)) {
+        const gemini = log.provider === 'gemini';
+        const parsed = gemini && budget <= 0 ? null : await readLog({ ...log, size: stat.size, mtimeMs: stat.mtimeMs },
+          cutShort(entry) ? null : bound, gemini ? budget : undefined);
+        if (gemini) budget -= parsed?.readBytes || 0;
+        entry = parsed || bound;
         if (!entry) continue;
+      } else entry = bound;
+      if (entry !== cache.files[log.file]) {
         cache.files[log.file] = entry;
+        mentionsMemo.files = null;
         ahead.set(log.file, entry);
       }
       const { startMs, cwd } = entry;
@@ -768,8 +808,11 @@ function createArtifactsProvider(options = {}) {
         if (found && producedBy(found, startMs)) outputs.set(file, artifactOf(file, found, sessionId, cwd));
       });
       const own = [...outputs.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
-      for (const item of await madeBeside(own, entry, sessionId)) beside.set(item.path, item);
+      logs.push([own, entry]);
+      for (const name of entry.dropped || []) if (entry.cwd) dropped.add(path.resolve(entry.cwd, name));
     }
+    // Looked for when every log is read: a helper's folder holds what its session took back, too.
+    for (const [own, entry] of logs) for (const item of await madeBeside(own, { ...entry, dropped }, sessionId)) beside.set(item.path, item);
     // Fifty sizes of one drawing never push out a file the session itself names: they take the room that is left.
     const newest = (a, b) => b.mtimeMs - a.mtimeMs;
     const own = [...outputs.values()].sort(newest).slice(0, MAX_ARTIFACTS);

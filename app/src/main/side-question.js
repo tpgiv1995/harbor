@@ -1,4 +1,4 @@
-// A SIDE QUESTION THAT STAYS OUT OF THE CONVERSATION (2026-12-25). Claude Code's
+// A SIDE QUESTION THAT STAYS OUT OF THE CONVERSATION (2026-12-25; Gemini's own panel: gemini-side.js). Claude Code's
 // `/btw <question>` answers from the whole conversation, runs while a turn is
 // going, and writes nothing to the transcript. Harbor types it, reads the panel
 // it opens, and closes it. Measured on CLI 2.1.321, on a 260k token session:
@@ -29,6 +29,7 @@
 
 const { composerBox } = require('./session-send.js');
 const { sideChat, keptAnswers, KEYS } = require('./side-chat.js');
+const { readGeminiSide, askGemini } = require('./gemini-side.js');
 const { dropAllInvisible } = require('../shared/invisible-chars.cjs');
 
 // One typed write. The CLI keeps only the last 1,024 characters of a longer one,
@@ -288,6 +289,7 @@ function createSideQuestion({
 
   const run = async (io, question, state) => {
     if (state.cancelled) return refuse(CANCELLED);
+    if (io.provider === 'gemini') return askGemini(io, question, state, { t, clock, sleep, waitFor, answerMarkdown, cancelled: CANCELLED });
     const line = `/btw ${question}`;
     // The space after closes any completion list, so Enter submits.
     await io.type(`${line} `);
@@ -365,7 +367,7 @@ function createSideQuestion({
       return await sessionSend.holdPrompt(
         { sessionId, paneId },
         (io) => run(io, question, state),
-        { owns: (screen) => Boolean(readPanel(screen) || sideChat(screen)) },
+        { owns: (screen) => Boolean(readPanel(screen) || sideChat(screen) || readGeminiSide(screen)) },
       );
     } catch (error) {
       return refuse(`The question could not be asked: ${error.message}`);

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LaterEditor, LaterRows, useLater } from './Later.jsx';
 import later from './later.cjs';
 import { WaitingPanel } from './QueuePanel.jsx';
+import queueModel from './queue-model.cjs';
 import panelRules from '../panel/panel-model.cjs';
 import { SidePanel } from '../panel/SidePanel.jsx';
 import { SessionTile } from './SessionTile.jsx';
@@ -568,7 +569,7 @@ export function Stage({
           session={selected}
           header={selectedHeader}
           pane={selectedPane}
-          blocks={transcripts.get(selected.id)?.blocks}
+          blocks={queueModel.withWaiting(transcripts.get(selected.id)?.blocks || [], selectedHeader?.queue?.items)}
           sendState={sendStates.get(selected.id) || null}
           drivable={Boolean(selectedPane && !selectedExternalLive && !externalControl[selectedPane.paneId])}
           draft={draft}

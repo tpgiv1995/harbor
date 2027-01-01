@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseGeminiMenu, parseChildPage, answerGeminiMenu, KEYS } = require('../../src/main/gemini-screen.js');
+const { parseGeminiMenu, parseChildPage, answerGeminiMenu, KEYS, SCREEN_CHANGED } = require('../../src/main/gemini-screen.js');
 
 const shot = (name) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'gemini-permission', `agy-1.6.4-${name}-120.txt`), 'utf8');
 const card = (name) => parseGeminiMenu(shot(name));
@@ -37,7 +37,7 @@ test('a file: its path and counts, the change with its signs, and why it asks', 
 });
 
 test('a change agy cut says how much is missing and where it is', () => {
-  assert.match(blocks(card('create-file-cut')).at(-1)[1], /^57 more lines are not shown here\. To read them all, open the >_ terminal/);
+  assert.match(blocks(card('create-file-cut')).at(-1)[1], /^57 more lines are not shown here\. To read them all, open this session's >_ terminal on the computer/);
 });
 
 test('a request whose top scrolled off is no card from that screen alone', () => {
@@ -71,8 +71,8 @@ test('a screen that asks nothing is no card: after the answer, on the agent\'s p
 });
 
 test('an agent\'s page names the agent, the tool, and the start of what it asks', () => {
-  assert.deepEqual(parseChildPage(shot('child-page')), { agent: 'painter', tool: 'Bash', target: 'node-v' });
-  assert.deepEqual(parseChildPage(shot('child-page-create')), { agent: 'painter', tool: 'Create', target: 'Write:C:\\work\\demo\\v.txt' });
+  assert.deepEqual(parseChildPage(shot('child-page')), { agent: 'painter', tool: 'Bash', asked: ['node -v'] });
+  assert.deepEqual(parseChildPage(shot('child-page-create')), { agent: 'painter', tool: 'Create', asked: ['Write: C:\\work\\demo\\v.txt'] });
   assert.equal(parseChildPage(shot('child-page-denied')), null);
 });
 
@@ -85,7 +85,13 @@ function agy(at, on = {}) {
     show: (text) => { screen = text; },
     deps: {
       read: async () => screen,
-      type: async (keys) => { typed.push(keys); const next = on[keys]; if (typeof next === 'function') screen = next(screen); else if (next) screen = shot(next); },
+      type: async (keys, still) => {
+        on.before?.(keys, (next) => { screen = next; });
+        if (still && !still(screen)) throw Object.assign(new Error('something else now'), { code: SCREEN_CHANGED });
+        typed.push(keys);
+        const next = on[keys];
+        if (typeof next === 'function') screen = next(screen); else if (next) screen = shot(next);
+      },
       paste: (text) => `<${text}>`,
       sleep: async () => {},
     },
@@ -147,12 +153,53 @@ test('words Gemini does not show are never sent', async () => {
 
 test('a line for words left open is closed first: a digit typed on it would be a word', async () => {
   const close = (screen) => screen.replace(/^> 2\..*\n.*$/m, '> 2. No, deny creation').replace(/enter Submit/, '↑/↓ Navigate · tab Amend · f full diff');
-  for (const open of ['note-open', 'note-typed']) {
-    const { result, typed } = await ask(open, { type: 'select', index: 1 }, { [KEYS.tab]: close, 1: 'answered' });
-    assert.deepEqual(result, { ok: true, action: 'select', index: 1 }, open);
-    assert.deepEqual(typed, [KEYS.tab, '1'], open);
+  const { result, typed } = await ask('note-open', { type: 'select', index: 1 }, { [KEYS.tab]: close, 1: 'answered' });
+  assert.deepEqual(result, { ok: true, action: 'select', index: 1 });
+  assert.deepEqual(typed, [KEYS.tab, '1']);
+  assert.deepEqual((await ask('note-open', { type: 'select', index: 1 })).typed, [KEYS.tab], 'it did not close, so nothing is answered');
+});
+
+test('words somebody types there are theirs: no answer is given without them', async () => {
+  for (const action of [{ type: 'select', index: 1 }, { type: 'cancel' }, { type: 'notes', index: 2, text: 'x' }]) {
+    const { result, typed } = await ask('note-typed', action, { [KEYS.tab]: 'answered', 1: 'answered', 2: 'answered' });
+    assert.match(result.reason, /Words are being typed there/);
+    assert.deepEqual(typed, []);
   }
-  assert.deepEqual((await ask('note-typed', { type: 'select', index: 1 })).typed, [KEYS.tab], 'it did not close, so nothing is answered');
+});
+
+test('a page that shows another command, or only the start of this one, is never a Yes', async () => {
+  const notice = (text) => shot('child-command').replace('┃ node -v', `┃ ${text}`);
+  const asked = async (request, page, index) => {
+    const run = agy('child-command', { [KEYS.approveChild]: () => page, [KEYS.manage]: () => page, 1: 'child-page-denied', 2: 'child-page-denied', [KEYS.back]: 'answered' });
+    run.show(request);
+    const result = await answerGeminiMenu({ type: 'select', index, expect: parseGeminiMenu(request).gemini.sign }, run.deps);
+    return [result.ok, run.typed];
+  };
+  assert.deepEqual(await asked(notice('node -v --help'), shot('child-page'), 1), [false, [KEYS.approveChild, KEYS.back]]);
+  assert.deepEqual(await asked(notice('node - v'), shot('child-page'), 1), [false, [KEYS.approveChild, KEYS.back]], 'a space is part of a command');
+  const quoted = (at, gap) => shot(at).replaceAll('node -v', `node -e "a${gap}b"`);
+  assert.deepEqual(await asked(quoted('child-command', ' '), quoted('child-page', '  '), 1), [false, [KEYS.approveChild, KEYS.back]], 'and so are two');
+  assert.deepEqual(await asked(quoted('child-command', '  '), quoted('child-page', '  '), 1), [true, [KEYS.approveChild, '1', KEYS.back]]);
+  assert.deepEqual(await asked(notice('node -v'), shot('child-page').replaceAll('node -v', 'node -v...'), 1), [false, [KEYS.approveChild, KEYS.back]], 'three dots can be a part too');
+  const lines = (at, second) => shot(at).replace(/^([^\w\n]*)node -v$/m, (_row, edge) => `${edge}echo "a\n${edge}${second}"`);
+  assert.deepEqual(await asked(lines('child-command', 'b'), lines('child-page', ' b'), 1), [false, [KEYS.approveChild, KEYS.back]], 'the spaces a later row begins with');
+  assert.deepEqual(await asked(lines('child-command', ' b'), lines('child-page', ' b'), 1), [true, [KEYS.approveChild, '1', KEYS.back]]);
+  assert.deepEqual(await asked(shot('child-command-long'), shot('child-page-long'), 1), [false, [KEYS.approveChild, KEYS.back]]);
+  assert.deepEqual(await asked(shot('child-command-long'), shot('child-page-long'), 2), [true, [KEYS.manage, '2', KEYS.back]]);
+});
+
+test('one Escape closes an agent\'s page, however late it is drawn: a second one would stop the turn', async () => {
+  for (const late of [4, 200]) {
+    let reads = 0;
+    let screen = shot('child-command');
+    let next = null;
+    const typed = [];
+    const read = async () => { if (next !== null) { reads += 1; if (reads > late) { screen = next; next = null; } } return screen; };
+    const type = async (keys) => { typed.push(keys); if (keys === KEYS.manage) screen = shot('child-page'); else if (keys === '2') screen = shot('child-page-denied'); else next = shot('answered'); };
+    const result = await answerGeminiMenu({ type: 'cancel', expect: card('child-command').gemini.sign }, { read, type, sleep: async () => {} });
+    assert.deepEqual(typed, [KEYS.manage, '2', KEYS.back], String(late));
+    if (late === 200) assert.match(result.reason, /page is still open/); else assert.equal(result.ok, true);
+  }
 });
 
 test('a line for words that did not open is not opened by closing it', async () => {
@@ -189,4 +236,110 @@ test('the page of another agent, or of another request, is left without an answe
     assert.equal(result.ok, false);
     assert.deepEqual(typed, [KEYS.manage, KEYS.back], `${request} on ${page}`);
   }
+});
+
+test('a key is for the page as it stood right before it', async () => {
+  const late = async (at, action, before, on = {}) => {
+    const run = agy(at, { ...on, before });
+    const result = await answerGeminiMenu({ expect: card(at).gemini.sign, ...action }, run.deps).catch((error) => error);
+    return [result.ok === true, run.typed];
+  };
+  assert.deepEqual(await late('run-command', { type: 'select', index: 1 }, (_keys, set) => set(shot('create-file'))), [false, []], 'another request');
+  assert.deepEqual(await late('child-command', { type: 'select', index: 2 }, (keys, set) => { if (keys === '2') set(shot('child-page-long')); }, { [KEYS.manage]: 'child-page', [KEYS.back]: 'answered' }),
+    [false, [KEYS.manage, KEYS.back]], 'the page of another command');
+  assert.deepEqual(await late('child-command', { type: 'select', index: 2 }, (keys, set) => { if (keys === KEYS.back) set(shot('answered')); }, { [KEYS.manage]: 'child-page', 2: 'child-page-denied' }),
+    [true, [KEYS.manage, '2']], 'an Escape on the conversation would stop the turn');
+});
+
+test('a line for words that somebody fills at that moment keeps them, and nothing is answered', async () => {
+  const empty = shot('note-typed').replace('> use the name b.txt', '>  ');
+  assert.equal(parseGeminiMenu(empty).gemini.note, '');
+  const run = agy('note-typed', { before: (_keys, set) => set(shot('note-typed')) });
+  run.show(empty);
+  const result = await answerGeminiMenu({ type: 'select', index: 1, expect: parseGeminiMenu(empty).gemini.sign }, run.deps).catch((error) => error);
+  assert.notEqual(result.ok, true);
+  assert.deepEqual(run.typed, []);
+});
+
+test('a choice agy broke behind a hyphen reads as it was', () => {
+  const broken = shot('run-command').replace(/^( {2}2\. ).*(?:\n {2,}(?!\d\.)\S.*)*/m, "$1Yes, and always allow for commands that start with 'type C:\\work\\slot-\n1\\a - b -\nc...'");
+  assert.equal(parseGeminiMenu(broken).options[1].label, "Yes, and always allow for commands that start with 'type C:\\work\\slot-1\\a - b - c...'");
+});
+
+test('words that took the place of Harbor\'s own stay on the line', async () => {
+  let row = 1;
+  const { result, typed } = await ask('run-command', { type: 'notes', index: 4, text: 'wait' }, {
+    [KEYS.down]: (screen) => { row += 1; return pointTo(screen, row); },
+    [KEYS.tab]: openNote,
+    '<wait>': (screen) => screen.replace(/^ {4}> +$/m, '    > wait for finance'),
+  });
+  assert.match(result.reason, /does not show your words in full/);
+  assert.deepEqual(typed.slice(3), [KEYS.tab, '<wait>'], 'no Tab that closes it');
+});
+
+test('a shorter text in the place of Harbor\'s own words stays too, and one written whole is closed again', async () => {
+  const typing = async (text, shows) => {
+    let row = 1;
+    return ask('run-command', { type: 'notes', index: 4, text }, {
+      [KEYS.down]: (screen) => { row += 1; return pointTo(screen, row); }, [KEYS.tab]: openNote,
+      [`<${text}>`]: (screen) => screen.replace(/^ {4}> +$/m, `    > ${shows}`),
+    });
+  };
+  for (const [text, shows] of [['wait for finance', 'wait'], ['now please', 'no']]) {
+    const { result, typed } = await typing(text, shows);
+    assert.match(result.reason, /does not show your words in full/);
+    assert.deepEqual(typed.slice(3), [KEYS.tab, `<${text}>`], `${shows} is left alone`);
+  }
+});
+
+test('an empty row inside a command is part of it: on the card, and for the answer', () => {
+  const two = (gap) => shot('child-command').replace(/^([^\w\n]*)node -v$/m, (_row, edge) => `${edge}echo "a${gap.split('').map(() => `\n${edge.trimEnd()}`).join('')}\n${edge}b"`);
+  const [one, other] = [parseGeminiMenu(two('')), parseGeminiMenu(two('-'))];
+  assert.equal(one.permission.blocks[0].text, 'echo "a\nb"');
+  assert.equal(other.permission.blocks[0].text, 'echo "a\n\nb"');
+  assert.notEqual(one.gemini.sign, other.gemini.sign);
+});
+
+test('inside a row every space counts, and where agy ends a row nobody can tell', () => {
+  const { holds } = require('../../src/main/gemini-screen.js');
+  assert.equal(holds(['now here'], 'now here'), true);
+  assert.equal(holds(['nowhere'], 'now here'), false);
+  assert.equal(holds(['now  here'], 'now here'), false);
+  assert.equal(holds(['go now', '      here'], 'go now here'), true);
+  assert.equal(holds(['a re-', 'run'], 'a re-run'), true);
+  const japanese = 'お支払いの手続きが完了するまでこの画面を閉じないでください';
+  assert.equal(holds(['Use this text:', japanese.slice(0, 20), japanese.slice(20)], `Use this text: ${japanese}`), true, 'letters two columns wide');
+  assert.equal(holds([], ''), true);
+});
+
+test('a space more or less is another text: it is neither sent nor closed', async () => {
+  const run = async (shows, late) => {
+    let row = 1;
+    let reads = 0;
+    const on = { [KEYS.down]: (screen) => { row += 1; return pointTo(screen, row); }, [KEYS.tab]: openNote, [KEYS.enter]: 'answered',
+      '<now here>': (screen) => screen.replace(/^ {4}> +$/m, `    > ${shows}`) };
+    const window = agy('run-command', on);
+    const read = window.deps.read;
+    // What takes its place once Harbor has given up waiting for its own words.
+    if (late) window.deps.read = async () => { const screen = await read(); if (/^ {4}> now$/m.test(screen) && (reads += 1) > 20) window.show(screen.replace(/^ {4}> now$/m, `    > ${late}`)); return read(); };
+    return { result: await answerGeminiMenu({ type: 'notes', index: 4, text: 'now here', expect: card('run-command').gemini.sign }, window.deps), typed: window.typed };
+  };
+  for (const [shows, late] of [['nowhere'], ['now', 'nowhere']]) {
+    const { result, typed } = await run(shows, late);
+    assert.equal(result.ok, false);
+    assert.equal(typed.at(-1), '<now here>', 'no Enter, and no Tab that closes it');
+  }
+  assert.equal((await run('now here')).result.ok, true);
+  assert.equal((await run('now\n      here')).result.ok, true, 'where agy wraps it, the space is gone');
+});
+
+test('the spaces of a note are part of it, and its line breaks are not', async () => {
+  let row = 1;
+  const words = 'Replace "  " with " ".';
+  const { result, typed } = await ask('run-command', { type: 'notes', index: 4, text: 'Replace "  " with\n" ".' }, {
+    [KEYS.down]: (screen) => { row += 1; return pointTo(screen, row); }, [KEYS.tab]: openNote, [KEYS.enter]: 'answered',
+    [`<${words}>`]: (screen) => screen.replace(/^ {4}> +$/m, `    > ${words}`),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(typed.at(-2), `<${words}>`);
 });

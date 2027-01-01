@@ -1,0 +1,26 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.7
+     ▀▀▀▀▀▀       person@example.com (Google AI Ultra)
+    ▀▀▀▀▀▀▀▀      Gemini Hydrogen (Low)
+   ▄▀▀    ▀▀▄     C:/work/demo
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use edit_file on seed.txt to replace beta with gamma. Do not read anything else.
+
+● Edited 1 file (seed.txt) (ctrl+o to expand)
+
+Pending edit
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+C:\work\demo\seed.txt  +1 -1
+  1  -  beta
+  1  +  gamma
+
+  shift+tab to auto-approve file edits
+Accept this file edit?
+> 1. Yes, accept this change
+  2. No, reject this change
+
+  ↑/↓ navigate · f full diff
+esc to cancel                                                                 Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

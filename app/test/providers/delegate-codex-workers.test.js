@@ -111,3 +111,34 @@ test('batch join: only a Codex run nobody sits at is claimed by its lane or by a
   }
   assert.equal(joinBatchesToSessions(queue, [row({ lineage: { kind: 'exec' } })], [], T0 + 60_000)[0].sessionId, 'x');
 });
+
+test('Gemini batch uses its lane binding, then a dated headless run, never a chat or native helper', t => {
+  const dir = tmp(t);
+  const queue = { batches: [{ id: 'b', title: 'Make list', lane: 'one', last_dispatched_at: iso(T0) }] };
+  const row = { id: 'worker', cwd: dir, headless: true, provider: 'gemini', firstPrompt: 'Read first. BATCH TITLE: Make list and continue',
+    lineage: { startedMs: T0 + 1000 }, signalAt: T0 + 5000 };
+  const joined = (...rows) => joinBatchesToSessions(queue, rows, [], T0 + MIN)[0].sessionId;
+  assert.equal(joined(row), 'worker');
+  for (const patch of [{ headless: false }, { nativeParent: 'other' }, { lineage: {} }, { lineage: { startedMs: T0 - 30 * MIN } }, { boundLane: 'two' }]) {
+    assert.equal(joined({ ...row, ...patch }), null);
+  }
+  assert.equal(joined(row, { ...row, id: 'bound', boundLane: 'one', firstPrompt: 'do it' }), 'bound');
+  queue.batches[0].worktree = dir;
+  assert.equal(joined({ ...row, firstPrompt: 'do it' }), 'worker');
+});
+
+test('successive batches reserve a bound Gemini worker in its dispatch window after a slot moves', () => {
+  const batch = minutes => ({ id: String(minutes), status: 'active', lane: 'one', title: 'Shared', last_dispatched_at: iso(T0 + minutes * MIN) });
+  const worker = minutes => ({ id: 'chat' + minutes, boundLane: 'one', provider: 'gemini', headless: true,
+    firstPrompt: 'BATCH TITLE: Shared', lineage: { startedMs: T0 + minutes * MIN + 3000 }, finished: true,
+    resultText: String(minutes), signalAt: T0 + (minutes + 1) * MIN });
+  const batches = [batch(10), batch(0)];
+  const join = (...rows) => joinBatchesToSessions({ batches }, rows, [], T0 + 12 * MIN);
+  assert.deepEqual(join(worker(0), worker(10)).map(x => x.sessionId), ['chat10', 'chat0']);
+  assert.deepEqual(join(worker(0)).map(x => x.workerState), ['no-signal', 'awaiting-review']);
+  assert.deepEqual(join(worker(10)).map(x => x.workerResult), ['10', null]);
+  batches[1].last_session_id = 'chat10';
+  assert.deepEqual(join(worker(0), worker(10)).map(x => x.sessionId), [null, 'chat10']);
+  batches[1] = batch(10);
+  assert.deepEqual(join(worker(10)).map(x => x.sessionId), ['chat10', null]);
+});

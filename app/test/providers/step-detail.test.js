@@ -107,7 +107,7 @@ test('a missing step, a missing file and a provider that keeps no output answer 
   const file = write(folder(t), 's.jsonl', [use('toolu_here01', 'Bash', { command: 'ls' })]);
   assert.equal((await readStepDetail({ file, stepId: 'toolu_nothere' })).reason, 'not found');
   assert.equal((await readStepDetail({ file: `${file}.gone`, stepId: 'toolu_here01' })).reason, 'gone');
-  assert.equal((await readStepDetail({ file, provider: 'gemini', stepId: 'toolu_here01' })).reason, 'not kept');
+  assert.equal((await readStepDetail({ file, provider: 'cursor', stepId: 'toolu_here01' })).reason, 'not kept');
   assert.equal((await readStepDetail({ file, provider: 'constructor', stepId: 'toolu_here01' })).reason, 'not kept');
   assert.equal((await readStepDetail({ file, stepId: { a: 1 } })).ok, false);
 });

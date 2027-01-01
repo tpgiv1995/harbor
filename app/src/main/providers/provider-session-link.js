@@ -25,13 +25,9 @@ const { rolloutName, openRollout } = require('./rollout-reader.js');
 //   cursor  ~/.cursor/projects/<munged-cwd>/agent-transcripts/<id>/<id>.jsonl
 //                                         the cwd is the directory name and
 //                                         the file's birth time is the start.
-//   gemini  argv `agy --conversation <id>` on a resume. A NEW conversation has no id until its first prompt, and agy
-//           cannot be handed one, so the status tee (gemini-status-tee.cjs) is the source: the pane's own agy
-//           writes <contextDir>/gemini-<id>.json {conversation_id, cwd, stateDir} on every state change, and the
-//           brain folder's birth time is the start. Same folder-and-start-time rule as the others; without a tee (a
-//           pane whose status line could not be installed) the home's cache/last_conversations.json (cwd -> id) is the
-//           weaker fallback. The tee carries no pane pid (agy is its grandparent and Node cannot read that cheaply),
-//           so two panes in one folder are told apart by the screen, exactly as for codex and cursor.
+//   gemini  an agy launch gets one random id. Its status command identifies the current conversation even
+//           after /clear, /fork, /resume, or a rewind to an empty composer. Older keepers lack this id and
+//           still use --conversation or the folder, time, and screen evidence below.
 //
 // The rule for a session Harbor did not launch: it belongs to the pane whose
 // agent PROCESS started last before that session began, in the same cwd. A
@@ -46,7 +42,7 @@ const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { geminiStateDir } = require('./gemini-config.js');
-const { contextDirFromEnv } = require('./gemini-status-tee.cjs');
+const { contextDirFromEnv, launchConversation } = require('./gemini-status-tee.cjs');
 const { cursorProjectDir } = require('../../shared/cursor-project-dir.cjs');
 
 // One prompt line is small; this tail covers weeks of interactive codex use
@@ -59,7 +55,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 // `codex resume <id>` / `cursor-agent --resume <id>`: the pane's command line
 // names the session outright. Nothing else in either argv is uuid-shaped.
-function sessionIdFromArgv(argv) {
+function sessionIdFromArgv(argv, agent) {
+  if (agent === 'gemini' || /(?:^|[\\/])agy(?:\.exe)?$/i.test(argv?.[0])) {
+    const i = argv?.findIndex(arg => /^--conversation(?:=|$)/.test(arg)) ?? -1;
+    if (i < 0) return null;
+    const id = argv[i] === '--conversation' ? argv[i + 1] : argv[i].slice('--conversation='.length);
+    return UUID_RE.test(id) ? id : null;
+  }
   for (const arg of argv || []) {
     if (UUID_RE.test(String(arg).trim())) return String(arg).trim();
   }
@@ -256,7 +258,7 @@ async function listGeminiSessions(panes, { home = os.homedir(), contextDir = con
       const stat = await fsp.stat(path.join(stateDir, 'brain', id)).catch(() => null);
       if (!stat) return;
       facts = { id, stateDir, startedMs: stat.birthtimeMs || stat.mtimeMs, texts: await readGeminiPrompts(stateDir, id) };
-      cache.set(id, facts);
+      if (facts.texts.length) cache.set(id, facts);
     }
     found.set(id, { ...facts, cwd: byCwd.get(cwdKey(cwd)) });
   };
@@ -369,7 +371,7 @@ function createProviderSessionLinker(options = {}) {
   } = options;
   const emitter = new EventEmitter();
   const geminiContextDir = options.contextDir || contextDirFromEnv();
-  const geminiFacts = new Map(); // conversation id -> { stateDir, startedMs, texts }, immutable once read
+  const geminiFacts = new Map(); // cache only after the first prompt appears
   const links = new Map();      // paneId -> sessionId
   const rolloutCwd = new Map(); // sessionId -> cwd | null (null retried: the rollout may not exist yet)
   const identityMeta = new Map(); // sessionId -> owning provider-home facts
@@ -447,6 +449,11 @@ function createProviderSessionLinker(options = {}) {
     const source = home
       ? codexSources.find(source => samePath(source.configHome, home)) || { profileId: null, configHome: home }
       : codexSources.length === 1 ? codexSources[0] : {};
+    if (pane.agent === 'gemini' && pane.launchId) {
+      const profile = profiles.find(item => item.provider === 'gemini' && item.configHome && samePath(item.configHome, home));
+      identityMeta.set(sessionId, { configHome: home, profileId: profile?.id,
+        transcriptPath: require('./gemini-store.js').geminiTranscriptPath(geminiStateDir(home), sessionId) });
+    }
     if (pane.agent === 'codex') {
       identityMeta.set(sessionId, { ...prior, ...source,
         ...(indexed?.profileId && !source.profileId ? { profileId: indexed.profileId } : {}),
@@ -496,16 +503,17 @@ function createProviderSessionLinker(options = {}) {
     const ownedElsewhere = () => [...links].some(([owner, id]) => owner !== paneId && id === sessionId
       && (listPanes?.() || []).some(p => p.pane_id === owner && !p.exited));
     if (ownedElsewhere()) return false;
-    const previous = links.get(paneId) || (pane.provisional ? paneIdValue(rawPanes.find(p => p.pane_id === paneId) || {}) : null) || null;
+    const replacing = pane.provisional || (pane.launchId && !alreadyNamed);
+    const previous = links.get(paneId) || (replacing && paneIdValue(rawPanes.find(p => p.pane_id === paneId) || {})) || null;
     const anotherPaneHoldsPrevious = previous && (listPanes?.() || []).some(other => other.pane_id !== paneId && !other.exited
       && (paneIdValue(other) === previous || links.get(other.pane_id) === previous));
     let previousSessionId = previous !== sessionId && anotherPaneHoldsPrevious ? null : previous;
     const changed = previousSessionId !== sessionId;
     if (!pane.provisional) await enrich(sessionId, pane);
     if (closed) return false;
-    if (changed && !pane.provisional && !alreadyNamed && annotateSessionIdentity) {
+    if (changed && (!pane.provisional || pane.launchId) && !alreadyNamed && annotateSessionIdentity) {
       try {
-        await annotateSessionIdentity(paneId, { agent: pane.agent, agentSession: sessionId });
+        await annotateSessionIdentity(paneId, { agent: pane.agent, agentSession: pane.provisional ? null : sessionId });
       } catch (error) {
         // Discovery evidence remains valid and is reconsidered on the next
         // tick. Do not publish the overlay before keeper acknowledgement.
@@ -517,8 +525,10 @@ function createProviderSessionLinker(options = {}) {
     const unchangedDurable = !pane.provisional && await remember(paneId, sessionId, pane);
     const current = (listPanes?.() || []).find(item => item.pane_id === paneId);
     const currentId = typeof current?.agent_session === 'string' ? current.agent_session : current?.agent_session?.value;
-    if (closed || !current || current.exited || ownedElsewhere() || (!pane.titlePrefix && currentId && currentId !== sessionId)
+    if (closed || !current || current.exited || ownedElsewhere() || (!pane.titlePrefix && !pane.launchId && currentId && currentId !== sessionId)
       || (pane.titlePrefix && current.codex_title?.prefix !== pane.titlePrefix)) return false;
+    if (pane.launchId && (current.gemini_launch_id !== pane.launchId ||
+      launchConversation(geminiContextDir, pane.launchId, current.provider_home || home) !== (pane.provisional ? '' : sessionId))) return false;
     if (!changed) return false;
     links.set(paneId, sessionId);
     // Annotation and metadata writes can yield. A newly arrived pane may now
@@ -609,6 +619,18 @@ function createProviderSessionLinker(options = {}) {
         // on the full timer pass, never on an event-driven title pass.
       }
       if (titleOnly) continue;
+      if (pane.agent === 'gemini' && pane.gemini_launch_id) {
+        const launchId = pane.gemini_launch_id;
+        const providerHome = pane.provider_home || home;
+        const id = launchConversation(geminiContextDir, launchId, providerHome);
+        // A resume draws an empty footer during startup. Only a named launch can rewind.
+        if (id === null || (!id && !links.has(pane.pane_id))) continue;
+        const next = id || `pane:${pane.pane_id}`;
+        if (links.get(pane.pane_id) === next) continue;
+        if (await record(pane.pane_id, next, { agent: pane.agent, launchId, providerHome,
+          cwd: pane.cwd, provisional: !id }, panes, paneIdValue(pane) === id)) changed = true;
+        continue;
+      }
       const nativeId = typeof pane.agent_session === 'string' ? pane.agent_session : pane.agent_session?.value;
       if (UUID_RE.test(nativeId || '')) {
         if (await record(pane.pane_id, nativeId, { paneId: pane.pane_id, agent: pane.agent,
@@ -646,7 +668,7 @@ function createProviderSessionLinker(options = {}) {
     // A resumed session names itself in argv. Nothing to infer.
     const inferred = [];
     for (const pane of withStart) {
-      const fromArgv = sessionIdFromArgv(pane.argv);
+      const fromArgv = sessionIdFromArgv(pane.argv, pane.agent);
       if (fromArgv) {
         if (await record(pane.paneId, fromArgv, pane, panes)) changed = true;
       } else if (!links.has(pane.paneId)) {
@@ -725,6 +747,9 @@ function createProviderSessionLinker(options = {}) {
       return (panes || []).map((pane) => {
         const sessionId = links.get(pane?.pane_id);
         const nativeId = typeof pane.agent_session === 'string' ? pane.agent_session : pane.agent_session?.value;
+        if (pane.gemini_launch_id && sessionId) {
+          return { ...pane, agent_session: sessionId.startsWith('pane:') ? null : { kind: 'id', value: sessionId } };
+        }
         if (!(pane.agent === 'codex' && pane.codex_title) && nativeId) return pane;
         const duplicate = nativeId && [...links].some(([owner, id]) => owner !== pane.pane_id && id === nativeId);
         const ambiguous = !sessionId && (panes || []).filter(p => p.agent === 'codex' && !p.exited && sameDisplayedThread(pane, p)).length > 1;
@@ -767,7 +792,23 @@ function createProviderSessionLinker(options = {}) {
   };
 }
 
+// Read again at delivery: the pane captured at Enter and the keeper snapshot can both predate a switch. A window known by
+// its pane alone is addressed as the pane, whatever conversation that holds by now. No record yet is no word of a switch. A
+// resume draws an empty status line while it loads its conversation, so an empty one is given a moment to name it.
+// True when agy's own record of the window names this conversation.
+async function assertGeminiTarget(pane, sessionId, contextDir, sleep = (ms) => new Promise((done) => { setTimeout(done, ms); })) {
+  if (!pane.gemini_launch_id || /^(?:pane|live):/.test(sessionId)) return;
+  const read = () => launchConversation(contextDir, pane.gemini_launch_id, pane.provider_home || os.homedir());
+  let id = read();
+  for (let waited = 0; id === '' && waited < 5000; waited += 200) { await sleep(200); id = read(); }
+  if (id === null || id === sessionId) return id === sessionId;
+  const error = new Error('Gemini is switching conversations. Send again when the window updates. Your text is kept.');
+  error.code = 'GEMINI_CONVERSATION_CHANGED';
+  throw error;
+}
+
 module.exports = {
+  assertGeminiTarget,
   codexTitleIndex,
   createProviderSessionLinker,
   readCodexHistory,

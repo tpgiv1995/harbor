@@ -47,7 +47,7 @@ export function PreferencesCard({ prefs = {}, setPref, note }) {
         checked={prefs.turnCards}
         onChange={(value) => setPref({ turnCards: value })}
         label="Show a task checklist and an edited-files card"
-        description="Claude's task list is one card that keeps itself current, in place of a row per change, and a finished turn ends with the files it edited. In a long conversation only the recent part has them. Windows you open next follow this."
+        description="Claude and Gemini show the files edited in each turn. A recorded task list stays current on one card. In a long conversation only the recent part has them. Windows you open next follow this."
       />
       <Toggle
         name="promptSuggestions"
@@ -61,7 +61,7 @@ export function PreferencesCard({ prefs = {}, setPref, note }) {
         checked={prefs.notifications}
         onChange={(value) => setPref({ notifications: value })}
         label="Notify me when a session finishes or needs me"
-        description="A desktop notification with the session's name when it ends its turn or waits for an answer while you are not looking at it: any Claude session in Harbor, and a Codex or Gemini one while its window is open. Clicking it opens the window. The bell on a window mutes it."
+        description="Get a desktop notification when a Claude or Gemini session finishes or needs an answer while you are away. Codex also notifies you while its window is open. Click to open the window or use its bell to mute it."
       />
       <Field label="Hide contents" hint="F8 hides other windows, then all windows, then shows everything.">
         <Segmented name="Hide contents" options={sharing.choices} value={prefs.hideContents || 'off'} onChange={(hideContents) => setPref({ hideContents })} />

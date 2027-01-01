@@ -10,6 +10,9 @@ function restoreProviderLink({ paneId, sessionId, workspaceId, cwd, provider }, 
 
 function publishProviderLink(link, links, emit) {
   const { paneId, sessionId, provider, cwd, workspaceId, previousSessionId } = link;
+  // A recent write in the old chat would otherwise read as a session still running elsewhere.
+  if (provider === 'gemini' && previousSessionId && previousSessionId !== sessionId
+      && !/^(?:pane|live):/.test(previousSessionId)) links?.ended?.(paneId, previousSessionId);
   restoreProviderLink(link, links, emit);
   const replacements = [];
   if (previousSessionId && previousSessionId !== sessionId) replacements.push(previousSessionId);

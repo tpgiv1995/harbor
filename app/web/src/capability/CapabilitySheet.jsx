@@ -1,9 +1,11 @@
 import { CloseMark } from '../../../src/renderer/Marks.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useCapabilities } from './use-capabilities.js';
-import { sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
+import { geminiFamily, geminiSwitchCommand, sessionEffortOptions, optionsForPlan, effortLabel } from '../../../src/renderer/session-model-options.cjs';
+import { currentModel } from '../../../src/renderer/session-config-mode.cjs';
 import { MODE_LABEL } from '../../../src/shared/permission-modes.cjs';
 import './capability.css';
+import { ReopenSession } from '../newsession/AccessFields.jsx';
 import { providerPlans, planMoveReason } from '../../../src/shared/plan-options.cjs';
 import { PlanChoices } from './PlanChoices.jsx';
 import { providerLabel } from '../provider-labels.cjs';
@@ -19,9 +21,11 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   const activeSession = useRef(null);
   activeSession.current = `${session?.id}:${session?.paneId}`;
   const provider = session?.provider || 'claude';
-  // Model and effort are chosen when one of these sessions starts: a button here
-  // could only fail.
-  const fixedAtStart = provider === 'gemini' || provider === 'cursor';
+  // Model and effort are chosen when a Cursor session starts: a button here could
+  // only fail.
+  const fixedAtStart = provider === 'cursor';
+  // Full access stands over every mode Gemini cycles through.
+  const cycles = Boolean(session?.paneId) && (provider === 'claude' || (provider === 'gemini' && permissionMode !== 'Full access'));
   const plans = providerPlans(options, provider);
   const currentHome = movedHome || session?.home || session?.profileId || session?.configHome;
   const currentPlan = plans.find(p => p.id === currentHome || p.configHome === currentHome);
@@ -29,6 +33,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   useEffect(() => { setConfirmPlan(null); setMovedHome(null); setNotice(''); setApplying(''); }, [session?.id, session?.paneId]);
   useEffect(() => { if (!open || moveReason) setConfirmPlan(null); }, [open, moveReason]);
   const providerOptions = optionsForPlan(options, provider, currentPlan?.id);
+  const running = currentModel(header, session?.model, null);
   // Aliases and pinned versions are DIFFERENT things and were being poured
   // into one flat list, so the sheet showed "Fable 5" and "Opus 5" twice with
   // nothing to say why: it read as a rendering bug. They are two groups now,
@@ -42,7 +47,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   });
   const modelGroups = useMemo(() => {
     if (provider !== 'claude') {
-      return [{ key: 'models', title: null, rows: (providerOptions?.models || []).map(normalize).filter((r) => r.value && (provider !== 'codex' || r.value !== 'default')) }];
+      return [{ key: 'models', title: null, rows: (providerOptions?.models || []).map(normalize).filter((r) => r.value && (!['codex', 'gemini'].includes(provider) || r.value !== 'default')) }];
     }
     const families = (caps?.models?.families || []).map(normalize).filter((r) => r.value);
     // This sheet switches the RUNNING session (/model), so a version the
@@ -55,7 +60,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
   }, [caps, provider, providerOptions]);
   const models = useMemo(() => modelGroups.flatMap((group) => group.rows), [modelGroups]);
   const efforts = provider === 'claude' ? (caps?.effort?.levels || providerOptions?.efforts || [])
-    : sessionEffortOptions({ providerOptions, model: header?.model?.id || session?.model || 'default' }).levels;
+    : sessionEffortOptions({ providerOptions, model: geminiFamily(header?.model?.id || session?.model) || 'default' }).levels;
 
   if (!open) return null;
   const movePlan = async () => {
@@ -83,7 +88,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
     setNotice('');
     const result = await client.call('session:send', {
       sessionId: session.id,
-      text: `/${kind} ${value}`,
+      text: provider === 'gemini' ? geminiSwitchCommand({ providerOptions, [kind]: value, current: header?.effort || session?.effort }) : `/${kind} ${value}`,
       pane: session.paneId ? { paneId: session.paneId, workspaceId: session.workspaceId } : null,
       detectedHome: session.home,
       provider,
@@ -99,7 +104,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
     if (!session?.paneId) return;
     setApplying('permission');
     const result = await client.call('capabilities:cycle-permission-mode', {
-      paneId: session.paneId, workspaceId: session.workspaceId,
+      paneId: session.paneId, workspaceId: session.workspaceId, sessionId: session.id,
     }).catch((cause) => ({ ok: false, reason: String(cause?.message || cause) }));
     if (result?.ok) setPermissionMode(result.mode ?? null);
     else setNotice(result?.reason || 'Permission mode change failed');
@@ -123,6 +128,9 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
             <button type="button" onClick={() => setConfirmPlan(null)}>Cancel</button>
           </div> : null}
         </section>
+        {!session?.paneId && ['gemini', 'codex'].includes(provider)
+          ? <ReopenSession key={session.id} {...{ client, session, header, options, providerOptions, caps, onClose }} />
+          : <>
         {fixedAtStart ? (
           <section><h3>Model and effort</h3>
             <p className="cap-note">Harbor cannot change these in a running {providerLabel(provider, provider)} session. Start a new {providerLabel(provider, provider)} session to choose others.</p>
@@ -133,7 +141,7 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
             {group.note ? <p className="cap-note">{group.note}</p> : null}
             <div className="cap-choice-list">
               {group.rows.map((model) => (
-                <button type="button" key={`${group.key}:${model.value}`} onClick={() => sendSetting('model', model.value)} disabled={Boolean(applying)}>
+                <button type="button" key={`${group.key}:${model.value}`} aria-pressed={model.value === running} className={model.value === running ? 'on' : undefined} onClick={() => sendSetting('model', model.value)} disabled={Boolean(applying)}>
                   <span>{model.label}</span>
                   {model.hint ? <small>{model.hint}</small> : null}
                 </button>
@@ -147,7 +155,8 @@ export function CapabilitySheet({ open, onClose, client, session, header, onAppl
           const on = value === (header?.effort || session?.effort);
           return <button type="button" key={value} role="radio" aria-checked={on} className={on ? 'on' : undefined} onClick={() => sendSetting('effort', value)} disabled={Boolean(applying)}>{EFFORT_LABELS[value] || effortLabel(value)}</button>;
         })}</div>{caps?.effort?.note ? <p className="cap-note">{caps.effort.note}</p> : null}</section>}
-        <section><h3>Permission mode</h3><button type="button" className="cap-permission" onClick={cyclePermission} disabled={!session?.paneId || provider !== 'claude' || Boolean(applying)}><span>{provider === 'cursor' ? 'Not shown here' : permissionMode === undefined ? 'Reading…' : permissionMode === null ? (session?.paneId ? 'Unreadable' : 'Not controlled') : (MODE_LABEL[permissionMode] || permissionMode)}</span><small>{provider === 'cursor' ? 'Set in its terminal on the PC' : provider !== 'claude' ? 'Set when it starts' : 'Tap to cycle'}</small></button></section>
+        <section><h3>Permission mode</h3><button type="button" className="cap-permission" onClick={cyclePermission} disabled={!cycles || Boolean(applying)}><span>{provider === 'cursor' ? 'Not shown here' : permissionMode === undefined ? 'Reading…' : permissionMode === null ? (session?.paneId ? 'Unreadable' : 'Not controlled') : (MODE_LABEL[permissionMode] || permissionMode)}</span><small>{provider === 'cursor' ? 'Set in its terminal on the PC' : cycles ? 'Tap to cycle' : 'Set when it starts'}</small></button></section>
+        </>}
         <section><h3>Plugins</h3><div className="cap-plugin-list">{caps?.plugins?.length ? caps.plugins.map((plugin) => <div key={`${plugin.name}:${plugin.marketplace}`}><span>{plugin.name}</span><small>{plugin.enabled ? 'on' : 'off'}</small></div>) : <p className="cap-note">No plugins reported</p>}</div></section>
         <section><h3>Slash commands</h3><div className="cap-command-list">{(caps?.commands || []).map((command) => <div key={`${command.source}:${command.name}`}><code>{command.name}</code><small>{command.source}</small></div>)}</div></section>
       </div>

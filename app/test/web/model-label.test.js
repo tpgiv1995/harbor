@@ -69,3 +69,11 @@ test("a maker is not named beside its own logo, and a name never shrinks to a nu
   ]) assert.equal(besideLogo(modelName(id), provider), want, `${id} on ${provider}`);
   assert.equal(besideLogo(null, 'codex'), '', 'nothing known yet: the caller says the provider');
 });
+
+test('the phone does not say a Gemini model\'s effort twice', async () => {
+  const { modelBesideLogo } = await import('../../web/src/shell/model-label.js');
+  assert.equal(modelBesideLogo('gemini-4-hydrogen-low', 'gemini', { name: 'Gemini Hydrogen', effort: 'low' }), 'Hydrogen');
+  assert.equal(modelBesideLogo('gemini-4-hydrogen-low', 'gemini', { effort: 'low' }), '4 Hydrogen');
+  assert.equal(modelBesideLogo('gemini-pro-orchestrator-neon', 'gemini', { effort: 'high' }), 'Pro Orchestrator Neon');
+  assert.equal(modelBesideLogo('claude-opus-5-6', 'claude', { effort: 'high' }), 'Opus 5.6');
+});

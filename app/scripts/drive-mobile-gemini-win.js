@@ -44,9 +44,12 @@ const GEMINI_REGISTRY = {
   bin: 'agy',
 };
 
+const ALIGN = require('node:fs').readFileSync(path.join(__dirname, 'lib', 'align.js'), 'utf8').trim();
 async function screenshot(page, name) {
   const file = path.join(EVIDENCE, `${name}.png`);
   await page.screenshot({ path: file });
+  const slips = await page.evaluate(`(${ALIGN})()`);
+  assert.deepEqual(slips, [], `${name} stands on its lines`);
   console.log(`screenshot: ${file}`);
 }
 

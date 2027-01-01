@@ -1,0 +1,9 @@
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Question 2/2: Pick fruits
+  1. [ ] Apple
+> 2. [x] Pear
+  3. [ ] Fig
+  4. Write-in...
+  ↑/↓ navigate · ← back · space toggle · enter submit all · esc skip
+probe

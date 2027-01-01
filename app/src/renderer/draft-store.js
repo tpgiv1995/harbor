@@ -114,17 +114,27 @@ function capDraftStore(store) {
 // transcript materializes; without this the typed text stayed keyed to the dead
 // `pane:<id>`, the composer looked up the new id, found nothing, and cleared
 // itself, losing the message Pat was writing (2026-07-27). A draft already
-// under the destination WINS: it is the newer intent, and clobbering it would
-// trade one lost message for another.
+// under the destination stays, behind this one: until 2026-12-31 it won, and
+// what was being written was lost. First what is being written, because a
+// message on its way is taken out of the box by its beginning.
 function renamedDraftStore(store, fromId, toId) {
   if (!store || !fromId || !toId || fromId === toId) return store || {};
   const entry = store[fromId];
   if (!entry) return store;
   const next = { ...store };
   delete next[fromId];
-  if (!next[toId]) next[toId] = entry;
+  next[toId] = entry;
+  if (store[toId]) {
+    const [here, there] = [deserializeDraft(entry), deserializeDraft(store[toId])];
+    next[toId] = mergeDraftEntry(entry, {
+      text: [here.text, there.text === here.text ? '' : there.text].filter(Boolean).join('\n\n'),
+      attachments: [...here.attachments, ...there.attachments.filter((one) => !here.attachments.some((other) => other.path === one.path))],
+    });
+  }
   return next;
 }
+
+const isEmptyDraft = (draft) => !draft?.text && !draft?.attachments?.length;
 
 // Follow a provisional->real id upgrade chain to the id a draft now lives under.
 // A new session opens as `pane:<id>` and upgrades to its real session id the
@@ -145,6 +155,37 @@ function resolveDraftAlias(aliasMap, id) {
   return current;
 }
 
+// What stays in the box when a send has gone through. Words typed while it was still going are a new draft: clearing the whole
+// box lost them on the desktop (2026-12-31, a Gemini send takes a second or two). Typed behind the sent words, they stand alone.
+function textAfterSend(current, sent) {
+  const text = String(current || '');
+  const gone = String(sent || '');
+  if (text === gone) return '';
+  return gone && text.startsWith(gone) ? text.slice(gone.length).replace(/^\s+/, '') : text;
+}
+
+// Follows a box while `sent` is on its way. Words typed behind the sent ones stand alone afterwards; a text that took the place
+// of them is a new message, whatever it begins with ("Never" replaced by "Never deploy" left "deploy", 2026-12-31).
+function watchSent(id, sent) {
+  let replaced = false;
+  return {
+    id,
+    since: Date.now(),
+    see(text) { if (!String(text || '').startsWith(sent)) replaced = true; },
+    // Something goes in at the selection in `node`: over the sent words it takes their place.
+    over(node) {
+      const selection = window.getSelection();
+      if (!node || !selection?.rangeCount || selection.isCollapsed || !node.contains(selection.anchorNode)) return;
+      const range = selection.getRangeAt(0);
+      const before = range.cloneRange();
+      before.selectNodeContents(node);
+      before.setEnd(range.startContainer, range.startOffset);
+      if (before.toString().length < sent.length) replaced = true;
+    },
+    left: (text) => (replaced ? String(text || '') : textAfterSend(text, sent)),
+  };
+}
+
 function persistDraftStore(store) {
   const cleaned = {};
   for (const [sessionId, entry] of Object.entries(store || {})) {
@@ -160,6 +201,7 @@ module.exports = {
   DRAFT_STORE_KEY,
   MAX_DRAFT_ENTRIES,
   emptyDraft,
+  isEmptyDraft,
   loadDraftStore,
   serializeDraft,
   deserializeDraft,
@@ -167,4 +209,6 @@ module.exports = {
   renamedDraftStore,
   resolveDraftAlias,
   persistDraftStore,
+  textAfterSend,
+  watchSent,
 };

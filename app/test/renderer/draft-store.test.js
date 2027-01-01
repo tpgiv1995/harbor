@@ -134,15 +134,20 @@ describe('draft-store', () => {
       assert.deepEqual(next['abc-123'].paths, ['/tmp/a.png']);
     });
 
-    it('never clobbers a draft already under the destination', () => {
+    it('keeps a draft already under the destination, behind the one being written', () => {
       // Trading one lost message for another is not a fix.
       const store = {
-        'pane:%1': serializeDraft({ text: 'from the provisional window', attachments: [] }),
-        'abc-123': serializeDraft({ text: 'newer intent', attachments: [] }),
+        'pane:%1': serializeDraft({ text: 'Review it. Send me the list.', attachments: [{ path: 'a.png' }] }),
+        'abc-123': serializeDraft({ text: 'saved before', attachments: [{ path: 'a.png' }, { path: 'b.png' }] }),
       };
       const next = renamedDraftStore(store, 'pane:%1', 'abc-123');
-      assert.equal(next['abc-123'].text, 'newer intent');
+      assert.equal(next['abc-123'].text, 'Review it. Send me the list.\n\nsaved before');
+      assert.deepEqual(next['abc-123'].paths, ['a.png', 'b.png']);
       assert.equal(next['pane:%1'], undefined);
+      const { watchSent } = require('../../src/renderer/draft-store.cjs');
+      assert.equal(watchSent('pane:%1', 'Review it.').left(next['abc-123'].text), 'Send me the list.\n\nsaved before', 'the sent words still leave it');
+      const twice = renamedDraftStore({ a: store['pane:%1'], b: serializeDraft({ text: 'Review it. Send me the list.', attachments: [] }) }, 'a', 'b');
+      assert.equal(twice.b.text, 'Review it. Send me the list.');
     });
 
     it('is a no-op when there is nothing to move', () => {
@@ -223,4 +228,27 @@ describe('draft-store', () => {
       assert.equal(store['abc-123'], undefined);
     });
   });
+});
+
+it('a finished send takes its own words out of the box, and what was typed meanwhile stays', () => {
+  const { textAfterSend } = require('../../src/renderer/draft-store.cjs');
+  assert.equal(textAfterSend('go on', 'go on'), '');
+  assert.equal(textAfterSend('go onReply with apple', 'go on'), 'Reply with apple');
+  assert.equal(textAfterSend('go on\n\nand then this', 'go on'), 'and then this');
+  assert.equal(textAfterSend('something else', 'go on'), 'something else');
+  assert.equal(textAfterSend('typed', ''), 'typed');
+  assert.equal(textAfterSend(undefined, 'go on'), '');
+});
+
+it('a text that took the place of the sent words is a new message, whatever it begins with', () => {
+  const { watchSent } = require('../../src/renderer/draft-store.cjs');
+  const typed = watchSent('a', 'Never');
+  typed.see('N');
+  assert.equal(typed.left('Never deploy'), 'Never deploy');
+  const behind = watchSent('a', 'Never');
+  behind.see('Never d');
+  assert.equal(behind.left('Never deploy'), 'deploy');
+  const same = watchSent('a', 'Never');
+  same.see('');
+  assert.equal(same.left('Never'), 'Never', 'the same word written again is a new message too');
 });

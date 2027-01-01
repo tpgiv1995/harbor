@@ -28,3 +28,18 @@ test('YOLO assignment tells Claude to locate the project and uses the requested 
   assert.match(prompt, /harbor-tasks done t-exact-42/);
   assert.match(prompt, /Do not add, complete, or modify any other Harbor task/);
 });
+
+test('task assignment follows its launched pane to the real id, including a link before the launch reply', async () => {
+  const { launchAssignment } = require('../../src/renderer/tasks/assign-to-claude.cjs');
+  let off = false, notify;
+  const api = { onLaunched(fn) { notify = fn; return () => { off = true; }; },
+    async newInProject(request) {
+      assert.equal(request.provider, 'gemini');
+      notify({ paneId: 'other', sessionId: 'wrong' });
+      notify({ paneId: 'mine', sessionId: 'pane:mine', provisional: true });
+      notify({ paneId: 'mine', sessionId: 'correct', provider: 'gemini' });
+      return { paneId: 'mine' };
+    } };
+  assert.equal(await launchAssignment(api, { provider: 'gemini' }), 'correct');
+  assert.equal(off, true);
+});

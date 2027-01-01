@@ -42,8 +42,8 @@ function field(lines, name) {
   return value.replace(/^['"]|['"]$/g, '') || null;
 }
 
-// { name, description } from a markdown file's frontmatter, or null when there is
-// no such file. The files are small, so the whole one is read once.
+// { name, description, hidden } from a markdown file's frontmatter, or null when there is
+// no such file. `hidden` is agy's `disable-slash-command: true`: a skill its menu leaves out. The files are small, so the whole one is read once.
 async function readFrontmatter(file) {
   let raw;
   try {
@@ -54,7 +54,7 @@ async function readFrontmatter(file) {
   const fence = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   const lines = (fence ? fence[1] : raw.slice(0, 600)).split(/\r?\n/);
   const description = field(lines, 'description');
-  return { name: field(lines, 'name'), description: description ? clip(description, 160) : null };
+  return { name: field(lines, 'name'), description: description ? clip(description, 160) : null, hidden: /^true$/i.test(field(lines, 'disable-slash-command') || '') };
 }
 
 function clip(value, max) {

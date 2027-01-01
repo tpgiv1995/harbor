@@ -25,6 +25,7 @@ test('it adds one entry, twice is the same as once, and --remove takes only ours
   assert.equal(run().status, 0);
   const once = read();
   assert.deepEqual(once['my-gate'], mine);
+  assert.equal(once.harbor.Stop[0].command, once.harbor.PreToolUse[0].hooks[0].command);
   assert.equal(once.harbor.PreToolUse[0].matcher, '^ask_question$');
   assert.equal(once.harbor.PreToolUse[0].hooks[0].timeout, 43200);
   assert.equal(run().status, 0);
@@ -93,4 +94,19 @@ test('it refuses a folder that is no account and an entry that is not ours, take
   fs.writeFileSync(file, JSON.stringify(theirs));
   for (const args of [[], ['--remove']]) assert.equal(run(...args).status, 1);
   assert.deepEqual(read(), theirs);
+});
+
+test('a Stop hook writes only the outcome for the launch and returns no decision', t => {
+  const { root } = setup(t);
+  const id = 'deaf0000-deaf-4111-bbbb-000000000001';
+  const record = { hookEventName: 'Stop', conversationId: id, terminationReason: 'ERROR', error: 'No room', fullyIdle: false, lastUserInput: 'ignored' };
+  const ran = spawnSync(process.execPath, [path.resolve(__dirname, '../../../bin/harbor-ask-hook')], {
+    input: JSON.stringify(record), encoding: 'utf8', windowsHide: true, timeout: 5000,
+    env: { ...process.env, HARBOR_CONTEXT_DIR: root, HARBOR_LAUNCH_MS: '123' },
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.stdout, '');
+  const stop = JSON.parse(fs.readFileSync(path.join(root, 'gemini-stop-' + id + '.json')));
+  assert.deepEqual([stop.id, stop.launchMs, stop.error, stop.fullyIdle], [id, 123, 'No room', false]);
+  assert.equal('lastUserInput' in stop, false);
 });

@@ -16,11 +16,7 @@
 //   claude auth login      (claude auth --help: "Sign in to your Anthropic account")
 //   codex login            (codex --help: "Manage login")
 //   cursor-agent login     (cursor-agent --help: "Authenticate with Cursor")
-//   agy                    (Google's Antigravity CLI, Harbor's Gemini provider: it has no login
-//                          subcommand Harbor runs. It signs in through Google in its OWN first-run
-//                          flow, and shows Google's own consent screens there, which only the person
-//                          answers. The wizard opens the CLI itself in a terminal and gets out of the
-//                          way: nothing in this module sees, reads or answers that sign-in.)
+//   agy login              (the CLI handles the Google sign-in)
 //
 // The second rule is NEVER DEAD-END. A machine with no terminal emulator we
 // recognize is common (a bare Windows install, a stripped container), so every
@@ -30,7 +26,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { CURSOR_STORE_ENV } = require('../../shared/cursor-auth.cjs');
-const { geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('../providers/gemini-config.js');
+const { OWN_SIGN_IN, geminiAccountRoot, geminiAccountArgs, geminiChildEnv } = require('../providers/gemini-config.js');
 
 const PROVIDER_LOGIN = {
   claude: { args: ['auth', 'login'], defaultBin: 'claude' },
@@ -38,7 +34,7 @@ const PROVIDER_LOGIN = {
   cursor: { args: ['login'], defaultBin: 'cursor-agent' },
   // No arguments: plain `agy` IS its sign-in. `agy acp --login` (the worker's out-of-band flow) is
   // deliberately NOT used: it is a different, unattended flow and is not what a person signs in with.
-  gemini: { args: [], defaultBin: 'agy' },
+  gemini: { args: ['login'], defaultBin: 'agy' },
 };
 
 // ---------------------------------------------------------------------------
@@ -229,6 +225,12 @@ function loginPlan(provider, options = {}, deps = {}) {
     const invocation = BARE_COMMAND_RE.test(bin) ? bin : `& ${powerShellQuote(bin)}`;
     display = `${assignments}${invocation} ${args.map((arg) => (/^[\w./:=-]+$/.test(arg) ? arg : powerShellQuote(arg))).join(' ')}`.trim();
   }
+  if (provider === 'gemini' && platformName === 'win32') {
+    const clear = env.HARBOR_GEMINI_HOME ? '' :
+      "if ($homeBefore -and $sshBefore -eq " + powerShellQuote(OWN_SIGN_IN) + ") { $env:SSH_CONNECTION = $null }; $env:HARBOR_GEMINI_HOME = $null; ";
+    display = "& { $homeBefore = $env:HARBOR_GEMINI_HOME; $sshBefore = $env:SSH_CONNECTION; $updateBefore = $env:AGY_CLI_DISABLE_AUTO_UPDATE; "
+      + "try { " + clear + display + " } finally { $env:HARBOR_GEMINI_HOME = $homeBefore; $env:SSH_CONNECTION = $sshBefore; $env:AGY_CLI_DISABLE_AUTO_UPDATE = $updateBefore } }";
+  }
   return {
     provider,
     command: bin,
@@ -329,10 +331,11 @@ async function launchLogin(provider, options = {}, deps = {}) {
   try {
     const spawnProcess = deps.spawn || spawn;
     const child = spawnProcess(terminal.command, terminal.args, {
-      detached: true,
       stdio: 'ignore',
-      windowsHide: false,
-      env: { ...process.env, ...plan.env },
+      windowsHide: true,
+      env: provider === 'gemini'
+        ? geminiChildEnv(deps.env || process.env, { account: geminiAccountRoot(options.configHome) })
+        : { ...process.env, ...plan.env },
     });
     child.unref?.();
     return {

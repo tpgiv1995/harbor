@@ -55,6 +55,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { execFile } = require('node:child_process');
 
@@ -741,7 +742,8 @@ function outstandingBackgroundWork(tasks, { since = 0, now, maxAgeMs }) {
 // lines carrying a marker are parsed. An absent file answers null; any other
 // read failure throws, which the sweep reads as "leave it alone".
 const backgroundScanCache = new Map(); // file -> { offset, carry, tasks, ended }
-async function scanBackgroundFile(file, { cache = backgroundScanCache, chunkBytes = 1024 * 1024 } = {}) {
+async function scanBackgroundFile(file, { cache = backgroundScanCache, chunkBytes = 1024 * 1024,
+  markers = BACKGROUND_LINE_MARKERS, apply = applyBackgroundRecord } = {}) {
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (error) {
     if (error.code === 'ENOENT') return null;
@@ -768,10 +770,10 @@ async function scanBackgroundFile(file, { cache = backgroundScanCache, chunkByte
       if (lastNewline < 0) { entry.carry = Buffer.from(buf); continue; }
       entry.carry = Buffer.from(buf.subarray(lastNewline + 1));
       for (const line of buf.subarray(0, lastNewline).toString('utf8').split('\n')) {
-        if (!BACKGROUND_LINE_MARKERS.some((marker) => line.includes(marker))) continue;
+        if (!markers.some((marker) => line.includes(marker))) continue;
         let record;
         try { record = JSON.parse(line); } catch { continue; }
-        applyBackgroundRecord(entry.tasks, record, line, entry.ended);
+        apply(entry.tasks, record, line, entry.ended);
       }
     }
     return entry;
@@ -917,7 +919,7 @@ const PROVIDER_ANSWER_MARKERS = {
     /^\s*┃ .+ needs approval for /mu,
     /Do you trust the contents of this project\?/i,
     /^\s*>\s*\d+\.\s+Yes\b/m,
-    /↑\/↓ Navigate · (?:tab Amend|enter (?:Confirm|Select))/,
+    /↑\/↓ Navigate · (?:tab Amend|enter (?:Confirm|Select))/i,
     /Terms of Service & Data Use/i,
   ],
 };
@@ -1107,16 +1109,37 @@ const oldCommands = (tee, now, maxMs) => Boolean(tee?.running?.tasks) && Number.
 async function geminiSweepScreen(state, screen, { contextDir, now = Date.now(), backgroundMaxMs = 9 * HOUR_MS }) {
   const id = typeof state.agent_session === 'string' ? state.agent_session : state.agent_session?.value;
   const tee = ofThisLaunch(await geminiStatusTee(id, contextDir), state.created_at);
+  // agy 1.6.7 counts timers alongside servers. A timer dies on exit, even on resume.
+  if (/^\s*\u25cf \[\d\d:\d\d:\d\d\].*\b(?:timer|cron|schedule)\b.* running/im.test(screen)) return screen;
   return oldCommands(tee, now, backgroundMaxMs) && !tee.running.agents?.length ? String(screen).replace(/^\s{1,4}● \[\d\d:\d\d:\d\d\].* running.*$/gmu, '') : screen;
 }
 
-async function geminiTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, contextDir = null, createdAt = null, backgroundMaxMs = 9 * HOUR_MS }) {
+// The count includes both servers and timers. Only after the server limit, check the actual
+// background steps incrementally: the timer row can scroll off the bottom of a crowded pane.
+function applyGeminiSchedule(tasks, step) {
+  const { geminiMessage, isStopNotice } = require('../main/providers/gemini-turns.js');
+  if (step.type === 'GENERIC' && step.status === 'RUNNING' && /^Task Description: (?:Timer|Schedule|Cron)\b/im.test(step.content)) {
+    tasks.set(step.step_index, Date.parse(step.created_at));
+  } else if (isStopNotice(step)) tasks.clear();
+  else {
+    const message = geminiMessage(step);
+    if (message?.ended) tasks.delete(message.task);
+  }
+}
+
+async function geminiTranscriptFresh({ sessionId, roots, now = Date.now(), freshMs, contextDir = null, createdAt = null, launchId = null, backgroundMaxMs = 9 * HOUR_MS }) {
   if (!sessionId) throw new Error('gemini session identity is unresolved');
   const file = await findGeminiTranscript(sessionId, roots);
   const tee = ofThisLaunch(await geminiStatusTee(sessionId, contextDir), createdAt);
-  if (tee && (tee.agent_state === 'working' || tee.agent_state === 'tool_use' || tee.tool_confirmation_pending === true)) return true;
+  if (launchId && tee?.launchId !== launchId) return true; // the new writer hasn't reported yet
+  if (tee && (require('../main/providers/gemini-status-tee.cjs').geminiForeground(tee) || tee.tool_confirmation_pending === true)) return true;
   // A child agent or a background command dies with its agy, and an idle parent writes nothing while they run.
   if (tee?.running?.agents?.length || (tee?.running?.tasks && !oldCommands(tee, now, backgroundMaxMs))) return true;
+  if (tee?.running?.tasks) {
+    const scan = await scanBackgroundFile(file, { markers: ['Task Description:', '/task-', '[Notice]'], apply: applyGeminiSchedule });
+    const start = Date.parse(createdAt || '');
+    if (scan && [...scan.tasks.values()].some(at => !(at + 999 < start))) return true;
+  }
   const { timestamp } = await newestTimestampedRecord(file, 'created_at');
   return now - timestamp < freshMs;
 }
@@ -1133,7 +1156,12 @@ async function providerTranscriptFresh(state, options = {}) {
   if (agent === 'gemini') {
     // The keeper records the USERPROFILE a Gemini pane runs under (provider_home), which is where its brain folder is.
     const roots = [...(state.provider_home ? [path.join(state.provider_home, '.gemini', 'antigravity-cli')] : []), ...(options.geminiRoots || options.roots || [])];
-    return geminiTranscriptFresh({ ...common, roots, contextDir: options.contextDir || null, backgroundMaxMs: options.backgroundMaxMs });
+    if (state.gemini_launch_id) {
+      const { launchConversation } = require('../main/providers/gemini-status-tee.cjs');
+      const current = launchConversation(options.contextDir, state.gemini_launch_id, state.provider_home || os.homedir());
+      if (!current || current !== state.agent_session) return true;
+    }
+    return geminiTranscriptFresh({ ...common, launchId: state.gemini_launch_id, roots, contextDir: options.contextDir || null, backgroundMaxMs: options.backgroundMaxMs });
   }
   // A codex pane's rollout is under the CODEX_HOME it runs with (provider_home
   // too). Looking only under ~/.codex, the pane of any other plan was never found,

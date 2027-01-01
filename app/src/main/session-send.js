@@ -22,6 +22,8 @@ const { parseWorkMeter } = require('./work-meter.js');
 const { isDividerLine, isPromptEdgeLine } = require('../shared/divider.cjs');
 const { cursorProjectDir } = require('../shared/cursor-project-dir.cjs');
 const { withLock } = require('../shared/os-lock.cjs');
+const { geminiSwitch, switchFits, sameFamily, footerModel, switchAnswer, keepingDefault } = require('./providers/gemini-switch.js');
+const { createCutChanges } = require('./providers/gemini-cut-change.js');
 const peerInbox = require('../shared/peer-inbox.cjs');
 const { paneProvider } = require('../shared/sidebar-model.cjs');
 const { mergeAsk, normalizeAsk, currentQuestionIndex, isReviewMenu, answeredFromStrip, CHAT_ROW_RE } = require('./ask-question.js');
@@ -34,10 +36,15 @@ const { parseCodexMenu, rawCodexScreen, isNoneOfAbove } = require('./codex-scree
 const { readCodexResumePermission } = require('./providers/codex-resume-settings.js');
 const { codexPermissionLabel } = require('../shared/codex-permission.cjs');
 const { geminiPermissionLabel } = require('../shared/gemini-permission.cjs');
-const { parseGeminiMenu, answerGeminiMenu } = require('./gemini-screen.js');
+const { parseGeminiMenu: parseGeminiPermission, answerGeminiMenu, SCREEN_CHANGED } = require('./gemini-screen.js');
+const { planWaits, markApproved } = require('./providers/gemini-plan-open.js');
+const { launchTrail } = require('./providers/gemini-status-tee.cjs');
+const { parseGeminiQuestion, answerGeminiQuestion, rawGeminiScreen, keyToGeminiScreen } = require('./gemini-question.js');
 const { sendNowChord, showsSendNowHint } = require('./send-now.js');
 const { sideChat, withoutSideChat, KEYS: SIDE_CHAT_KEYS } = require('./side-chat.js');
 const { createSentPictures, takeBackFromClaude } = require('./queue-take-back.js');
+const { waitingRows: geminiWaitingRows, submitStopped, recentMessages, takeBackFromGemini, sendGeminiNow } = require('./providers/gemini-queue.js');
+const OTHER_CONVERSATION = 'This window now shows another Gemini conversation, so nothing was pressed. Look at it again';
 const { stripInvisible, dropAllInvisible } = require('../shared/invisible-chars.cjs');
 const { resolveContextDir } = require('./isolation.js');
 const { dropSentFrom } = require('../shared/sent-from.cjs');
@@ -948,8 +955,9 @@ const GEMINI_RECOVERY_RE = /^\s*(?:Quota limit reached|Out of AI credits|Upgrade
 const GEMINI_PROMPT_ROW_RE = /^>(?:[ \t]|$)/;
 const GEMINI_MODE_HINT_RE = /^(?:Auto|Accept-edits|Plan) mode:.*\(shift\+tab to cycle\)$/;
 const GEMINI_DIALOG_WORDS_RE = /Run this command\?|Accept this file edit\?|Requesting permission for|^\s*Allow (?:creation of this file|calling this tool|access to this file)\?\s*$/m;
-const GEMINI_NAVIGATE_RE = /\u2191\/\u2193 Navigate/;
-const GEMINI_SLASH_MENU_RE = /tab Complete/;
+// agy 1.6.7 writes its hints in lowercase.
+const GEMINI_NAVIGATE_RE = /\u2191\/\u2193 Navigate/i;
+const GEMINI_SLASH_MENU_RE = /tab Complete/i;
 const GEMINI_FIRST_RUN_RE = /Terms of Service & Data Use|Choose your color scheme|Welcome to Antigravity CLI/;
 const GEMINI_TRUST_RE = /Do you trust the contents of this project/;
 // A big paste is drawn as ONE placeholder, not as text (measured 2026-11-23: a
@@ -1003,6 +1011,7 @@ function geminiQueuedShown(screen, text) {
 // agy's questions draw their own words or "↑/↓ Navigate" (every one measured: trust, first-run, permission;
 // AGY-FACTS.md). A numbered row alone is no mark: a reply's numbered list read as a permission question
 // (2026-11-25), and an echoed prompt that starts "1." would too.
+const parseGeminiMenu = (screen) => parseGeminiPermission(screen) || parseGeminiQuestion(screen);
 function geminiDialogRows(rows) {
   return rows.some((row) => GEMINI_RECOVERY_RE.test(row) || GEMINI_DIALOG_WORDS_RE.test(row)
     || (GEMINI_NAVIGATE_RE.test(row) && !rows.some((other) => GEMINI_SLASH_MENU_RE.test(other))));
@@ -1094,7 +1103,29 @@ function geminiBoxMatch(screen, { text = '' } = {}) {
   if (!box) return { state: 'noprompt', draft: null, menuOpen: false, status: 'unknown' };
   const shown = squashSpace(text);
   const state = box.attached ? 'other' : box.inside === '' ? 'empty' : box.inside === shown ? 'exact' : box.paste && geminiPasteFits(box.paste, text) ? 'placeholder' : 'other';
-  return { state, draft: box.inside, raw: box.attached ? '(attached media)' : box.raw, paste: box.paste, menuOpen: box.menuOpen, status: box.status };
+  return { state, draft: box.inside, raw: box.attached ? '(attached media)' : box.raw, drawn: box.raw, attached: Boolean(box.attached), paste: box.paste, menuOpen: box.menuOpen, status: box.status };
+}
+// Whether the box shows `text` with its spaces and lines. A row ends at a space agy does not draw, at a line break, or inside a
+// long word; an empty row is an empty line; a Tab is drawn as spaces.
+function geminiBoxShows(raw, text) {
+  let at = 0;
+  let empty = 0;
+  for (const [i, row] of String(raw || '').split('\n').entries()) {
+    if (!row.trim()) { empty += 1; continue; }
+    const gap = /^\s*/.exec(text.slice(at))[0];
+    const lines = gap.split('\n').length - 1;
+    const indent = gap.slice(gap.lastIndexOf('\n') + 1);
+    if (i && (lines ? lines !== empty + 1 : empty)) return false;
+    if (i && lines && !indent.includes('\t') && indent.length !== row.length - row.trimStart().length) return false;
+    at += gap.length;
+    empty = 0;
+    for (const part of row.trim().match(/\s+|\S+/g)) {
+      const tabs = /^\s+/.test(part) ? /^[ \t]*\t[ \t]*/.exec(text.slice(at)) : null;
+      if (!tabs && !text.startsWith(part, at)) return false;
+      at += (tabs?.[0] || part).length;
+    }
+  }
+  return !text.slice(at).trim();
 }
 const geminiBoxState = (screen, sent = {}) => geminiBoxMatch(screen, sent).state;
 // Why there is no box: 'first-run' (colour scheme, Terms of Service & Data Use:
@@ -1139,10 +1170,13 @@ function geminiDialogOwnsScreen(screen) {
 // follows it, so a message that quotes the tag is read whole.
 // Gemini's name in messages; the other providers keep the id they always showed.
 const providerLabel = (provider) => (provider === 'gemini' ? 'Gemini' : provider);
-// Written into the profile's settings.json by agy itself (docs: "persists across
-// sessions"), or purges the sign-in the Carrier Bridge worker shares: Harbor never
-// types them for anyone (AGY-FACTS sections 2 and 5).
-const GEMINI_PERSISTING_COMMAND_RE = /^\/(model|effort|logout)(?=\s|$)/i;
+// Commands Harbor never types for anyone: /logout ends the sign-in every session of the account shares, /statusline
+// replaces the line Harbor reads the session by, and a /model or /effort that is no switch (gemini-switch.js) opens a
+// list or goes to the model as a message. /resume and its other names open another conversation in this window with this
+// window's folders and permissions, not that conversation's own; Harbor's list opens it with those.
+const GEMINI_PERSISTING_COMMAND_RE = /^\/(model|effort|logout|statusline|resume|switch|conversation)(?=\s|$)/i;
+// In Plan mode agy writes "/plan " in front of what was typed, in the conversation and in its own history (1.6.7, 2026-12-31).
+const withoutPlanWord = (recorded, sent) => (/^\s*\/plan\b/i.test(sent) ? recorded : String(recorded).replace(/^\s*\/plan\s+/i, ''));
 function geminiUserRequest(content) {
   if (typeof content !== 'string') return null;
   const found = /^\s*<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>(?=\s*(?:<ADDITIONAL_METADATA>|<USER_SETTINGS_CHANGE>|$))/.exec(content);
@@ -2128,7 +2162,7 @@ function createSessionSend(deps) {
     if (rec.type === 'USER_INPUT') {
       if (rec.source !== 'USER_EXPLICIT' || images) return false;
       const said = geminiUserRequest(rec.content);
-      return said !== null && exactWords(said) === want;
+      return said !== null && (exactWords(said) === want || exactWords(withoutPlanWord(said, text)) === want);
     }
     return false;
   };
@@ -2300,7 +2334,8 @@ function createSessionSend(deps) {
           try { rec = JSON.parse(line); } catch { continue; }
           if (rec?.conversationId !== conversationId || typeof rec.display !== 'string') continue;
           if (!(Number(rec.timestamp) >= since)) continue;
-          if (exactWords(rec.display.replace(/\u0000/g, '')) === want) return true;
+          const shown = rec.display.replace(/\u0000/g, '');
+          if (exactWords(shown) === want || exactWords(withoutPlanWord(shown, text)) === want) return true;
         }
       }
       return false;
@@ -2420,13 +2455,22 @@ function createSessionSend(deps) {
   // could paste twice or press a second Enter into whatever came next (Sol's
   // review, round two); that send stops, and its pending record (written
   // before the keys went out) makes the next send wait for the text instead.
-  const typeInto = async (paneId, workspaceId, payload) => {
+  // `ready` is asked right before the keys go out, and once more before they are
+  // tried again: taking control can be a moment, and the page may have changed.
+  const typeInto = async (paneId, workspaceId, payload, { ready = null } = {}) => {
+    if (ready) await ready();
     let result = await sendPaneInputAcked(paneId, payload);
     if (result?.ok === false && !result.ambiguous) {
       await acquireControl(paneId, workspaceId);
+      if (ready) await ready();
       result = await sendPaneInputAcked(paneId, payload);
     }
     if (result?.ok === false) throw result.ambiguous ? inputUnconfirmedError(result.reason) : new Error(result.reason || 'input refused');
+  };
+  const screenChangedError = () => {
+    const error = new Error('Gemini shows something else now, so nothing more was pressed. Look at it again');
+    error.code = SCREEN_CHANGED;
+    return error;
   };
   const inputUnconfirmedError = (reason) => {
     const error = new Error(`Harbor could not confirm the session took the keys (${reason}), so nothing more was typed. Your text is kept; if it shows up in the prompt, the next send presses Enter for it instead of typing it again`);
@@ -3474,6 +3518,7 @@ function createSessionSend(deps) {
   const GEMINI_ENTER_POLL_MS = 250;
   const GEMINI_ENTER_QUIET_READS = 3;
   const GEMINI_ENTER_SPARES = 2;
+  const GEMINI_SWITCH_POLLS = 40;
   // agy drops keys typed within about a second of a dialog closing (AGY-FACTS
   // section 2), so typing waits this long after the survey lets go of the box.
   const GEMINI_AFTER_DIALOG_MS = 1200;
@@ -3531,6 +3576,11 @@ function createSessionSend(deps) {
     error.code = 'GEMINI_NOT_SUBMITTED';
     return error;
   };
+  const geminiCommandNotRunError = () => {
+    const error = new Error('Gemini did not run the command: it is still in Gemini\'s own message box. Open the >_ terminal and press Enter there, or clear it. Your text is kept');
+    error.code = 'GEMINI_NOT_SUBMITTED';
+    return error;
+  };
   const geminiUnconfirmedError = () => {
     const error = new Error('Harbor pressed Enter, but Gemini\'s box did not come back empty, so Harbor cannot tell whether your message went. Your text is kept. Check the >_ terminal before sending again');
     error.code = 'GEMINI_UNCONFIRMED';
@@ -3538,7 +3588,13 @@ function createSessionSend(deps) {
     return error;
   };
   const geminiCommandRefusedError = (command) => {
-    const error = new Error(`Harbor does not run ${command} in a Gemini window: agy writes it into the profile's settings (${command === '/logout' ? 'and it signs every Gemini session on this machine out' : 'so it would change every later Gemini session too'}). Start a new Gemini session with the model or effort you want, or run it yourself in the >_ terminal`);
+    const why = {
+      '/logout': 'it signs every session of this Google account out',
+      '/statusline': 'it replaces the status line Harbor follows the session by',
+      '/model': 'without a model\'s exact id it opens a list or goes to Gemini as a message. Use the model button in this window, or type for example /model gemini-4-neon-high',
+      '/effort': 'without a level it opens a list. Use the model button in this window, or type for example /effort high',
+    }[command] || 'it opens another conversation with the folders and permissions of this window. Open that conversation from Harbor\'s list, and it comes back with its own';
+    const error = new Error(`Harbor does not send ${command} to a Gemini window like this: ${why}. You can still run it yourself in the >_ terminal`);
     error.code = 'GEMINI_COMMAND_REFUSED';
     return error;
   };
@@ -3557,7 +3613,9 @@ function createSessionSend(deps) {
       return {
         state: String(tee.agent_state || ''),
         pending: tee.tool_confirmation_pending === true,
+        queued: Number(tee.pending_input_count) || 0,
         permission: tee.permission || null,
+        model: typeof tee.model === 'string' ? tee.model : tee.model?.display_name || tee.model?.id || null,
         cwd: typeof tee.cwd === 'string' ? tee.cwd : null,
         ageMs: Math.max(0, Date.now() - (Number.isFinite(written) ? written : stat.mtimeMs)),
       };
@@ -3623,7 +3681,9 @@ function createSessionSend(deps) {
   const watchGeminiEnter = async (paneId, workspaceId, sent, checkTarget = async () => {}, { spares: allowed = GEMINI_ENTER_SPARES } = {}) => {
     let held = 0;
     let spares = 0;
+    let polls = 0;
     for (let poll = 0; poll < GEMINI_ENTER_POLLS * (1 + allowed); poll += 1) {
+      polls += 1;
       await sleep(GEMINI_ENTER_POLL_MS);
       const screen = await readScreen(paneId, MENU_READ_LINES);
       const match = geminiBoxMatch(screen, sent);
@@ -3658,15 +3718,47 @@ function createSessionSend(deps) {
       await checkTarget();
       await typeInto(paneId, workspaceId, '\r');
     }
+    // A command that stood in the box through every look was not run. It gets no second Enter from here.
+    if (!allowed && held && held === polls) {
+      logSend({ paneId, phase: 'gemini-command-not-run' });
+      throw geminiCommandNotRunError();
+    }
     return 'unconfirmed';
   };
   // Single-line text is typed; multi-line (and anything long enough to be at
   // risk when typed) goes as ONE bracketed paste, which agy draws as a
   // multi-line prompt without submitting. A first character the prompt treats
   // as a key ("?" opens the help panel on an empty box) also goes as a paste.
-  const geminiPayload = (text, slash) => (slash ? text
+  const geminiPayload = (text, slash) => (slash && !text.includes('\n') ? text
     : /^[?!@#]/.test(text) && !mayCollapseToPlaceholder(text) ? asPaste(text) : typedPayload(text));
-  const deliverGemini = async (paneId, workspaceId, text, images, { onWait = null, checkTarget = async () => {}, sessionId = null, markEnter = () => {} } = {}) => {
+  // Another model or effort for this window alone: agy's answer is read, and the account's default put back.
+  const deliverGemini = async (paneId, workspaceId, text, images, options = {}) => {
+    const switching = geminiSwitch(text);
+    if (!switching) return typeGemini(paneId, workspaceId, text, images, options);
+    const { panes = [] } = await snapshot() || {};
+    const home = panes.find((pane) => (pane.pane_id ?? pane.paneId) === paneId)?.provider_home || os.homedir();
+    let sent = false;
+    let left = null;
+    const markEnter = () => { sent = true; options.markEnter?.(); };
+    // The model this window runs, off agy's own bottom line: an effort alone is saved with it.
+    const was = footerModel(await readPane(paneId, MENU_READ_LINES, 'visible').catch(() => '')) || (await readGeminiTee(options.sessionId))?.model || null;
+    if (!was && /^\/effort/.test(switching)) {
+      const error = new Error('Gemini has not said yet which model this window runs, so Harbor could not keep the account\'s default safe, and changed nothing. Pick the model together with the effort, or try again in a moment');
+      error.code = 'GEMINI_MODEL_UNKNOWN';
+      throw error;
+    }
+    const state = await keepingDefault(geminiStoreDir(home), () => typeGemini(paneId, workspaceId, switching, images, { ...options, switching, markEnter }), {
+      sent: () => sent, mine: (model) => switchFits(switching, model) && sameFamily(switching, model, was), failed: (model, error) => { left = { model, error }; },
+      lock: (name, work) => withLock(name, work, { waitMs: PANE_LOCK_WAIT_MS }), sleep, log: (message) => logSend({ paneId, phase: message }),
+    });
+    if (left) {
+      const error = new Error(`This window changed, but Harbor could not put the account's own default model back (${left.error.message}). New sessions of this account may start on ${left.model}`);
+      error.code = 'GEMINI_DEFAULT_CHANGED';
+      throw error;
+    }
+    return state;
+  };
+  const typeGemini = async (paneId, workspaceId, text, images, { onWait = null, checkTarget = async () => {}, sessionId = null, markEnter = () => {}, switching = null } = {}) => {
     if (images.length) throw new Error('pictures reach a Gemini window as a path line in the message; none can be pasted');
     const slash = isSlashCommand(text);
     const sent = { text };
@@ -3713,6 +3805,14 @@ function createSessionSend(deps) {
       await captureSendScreen(paneId, 'gemini-box-busy', drawn.screen);
       throw geminiBoxBusyError(here.raw);
     }
+    // An earlier try can have had a space less ("ReleaseNotes.docx"), or one line more: that one is another message. What Harbor
+    // typed itself it knows to the letter for as long as it stands there, and the box shows the rest. Only a Tab looks like spaces.
+    const typed = own && squashSpace(own.text) === squashSpace(text) ? own.text : null;
+    const same = typed === null ? !text.includes('\t') : typed === text;
+    if (here.state === 'exact' && !(same && geminiBoxShows(here.raw, text))) {
+      logSend({ paneId, phase: 'gemini-box-other-spaces' });
+      throw geminiBoxBusyError(here.raw);
+    }
     const alreadyInBox = here.state === 'exact' || ownPaste;
     if (alreadyInBox) logSend({ paneId, phase: 'already-in-prompt' });
     if (!alreadyInBox) {
@@ -3752,6 +3852,19 @@ function createSessionSend(deps) {
     debug('deliver: gemini enter written');
     const enterState = await watchGeminiEnter(paneId, workspaceId, sent, checkTarget, { spares: slash ? 0 : GEMINI_ENTER_SPARES });
     logSend({ paneId, phase: 'enter-state', state: enterState });
+    if (switching) {
+      let answer = null;
+      for (let poll = 0; poll < GEMINI_SWITCH_POLLS && !answer; poll += 1) {
+        if (poll) await sleep(GEMINI_ENTER_POLL_MS);
+        answer = switchAnswer(drawn.screen, await readScreen(paneId, MENU_READ_LINES), switching);
+      }
+      logSend({ paneId, phase: 'gemini-switch', answer: answer?.words?.slice(0, 120) || null });
+      if (!answer?.ok) {
+        const error = new Error(answer ? `Gemini did not change it: ${answer.words.slice(0, 240)}` : 'Gemini did not say whether it changed. Look at the bottom line in the >_ terminal: it names the model and effort');
+        error.code = answer ? 'GEMINI_SWITCH_REFUSED' : 'GEMINI_SWITCH_UNCONFIRMED';
+        throw error;
+      }
+    }
     return enterState;
   };
 
@@ -3763,7 +3876,7 @@ function createSessionSend(deps) {
     // The target is checked again at the input boundary (Sol's review, round
     // eleven): the composer reads between the in-lock check and the first
     // keystroke take long enough for a /clear typed in the raw terminal.
-    const checkTarget = typeof verifyTarget === 'function' ? verifyTarget : async () => {};
+    const checkTarget = typeof verifyTarget === 'function' ? () => verifyTarget({ entered: enterWritten }) : async () => {};
     let enterWritten = false;
     const assertExactDraft = screen => {
       if (exactDraftOnly && !ownsCodexBox(paneId, screen, { text })) {
@@ -4695,8 +4808,11 @@ function createSessionSend(deps) {
     // agy's own drawn prompt box means nothing is being asked (its questions replace the box): dialog words in a
     // reply above it are prose, and its slash-command list under it is a draft being completed (2026-11-24/25).
     if (geminiPromptBox(screen)) return null;
-    if (panePrograms.get(paneId) === 'gemini' && (GEMINI_RECOVERY_RE.test(screen) || geminiDialogRows(screen.split('\n').slice(-25)))) {
-      return { fallback: true, screen: screen.trimEnd().split('\n').slice(-FALLBACK_SCREEN_LINES) };
+    if (panePrograms.get(paneId) === 'gemini') {
+      if (!GEMINI_RECOVERY_RE.test(screen) && !geminiDialogRows(screen.split('\n').slice(-25)) && !classifyBlocked(screen, blockedHint)) return null;
+      const page = rawGeminiScreen(await readPane(paneId, MENU_READ_LINES, 'visible').catch(() => screen), FALLBACK_SCREEN_LINES);
+      if (!page.gemini.stop) await captureUnrecognized(paneId, screen);
+      return page;
     }
     // Said, never answered from here: a key would go into the draft, not to the question.
     const waiting = questionUnderDraft(screen);
@@ -5429,7 +5545,9 @@ function createSessionSend(deps) {
     paneId,
     async () => {
       if (typeof options?.verifyTarget === 'function') await options.verifyTarget();
-      return deliverUnlocked(paneId, workspaceId, text, images, provider, options);
+      const state = await deliverUnlocked(paneId, workspaceId, text, images, provider, options);
+      await options?.afterEnter?.();
+      return state;
     },
     options?.onWait || null,
   );
@@ -5590,7 +5708,7 @@ function createSessionSend(deps) {
   // Menu keystrokes take the pane's cross-process lock like a message does
   // (withPaneLock): an answer typed behind another process's unshown paste
   // lands in the wrong place (Sol's review, 2026-11-18).
-  const answerMenu = (paneId, workspaceId, action = {}, ask = null) => serializeOnPane(paneId, () => withPaneLock(paneId, async () => {
+  const answerMenu = (paneId, workspaceId, action = {}, ask = null, sessionId = null) => serializeOnPane(paneId, () => withPaneLock(paneId, async () => {
     terminalBridge.holdControl?.(paneId);
     try {
       await takeKeyboard(paneId, workspaceId);
@@ -5603,18 +5721,52 @@ function createSessionSend(deps) {
         });
       }
       // A Gemini request takes only an answer to itself: a key meant for the page before it would answer it too.
-      if ([null, 'gemini'].includes(panePrograms.get(paneId) ?? null) && (action.gemini || (await geminiRequest(paneId)).menu)) {
-        return await answerGeminiMenu(action, {
-          read: async () => (await geminiRequest(paneId)).screen,
-          type: (bytes) => typeInto(paneId, workspaceId, bytes),
-          paste: asPaste,
-          sleep,
-        });
+      if (!panePrograms.has(paneId)) await snapshot().catch(() => {});
+      const program = panePrograms.get(paneId) ?? null;
+      // An answer to one of Gemini's pages says so itself: the list of windows may not be there to name the program.
+      const forGemini = program === 'gemini' || Boolean(action.gemini);
+      // And the window has to say which conversation it holds, once it has one.
+      const known = !/^(?:pane|live):/.test(String(sessionId || ''));
+      // The window may show another conversation by now (/resume, /clear in the terminal), with a question just like it.
+      if (forGemini && sessionId) {
+        try { await verifyPaneServes(sessionId, { paneId }, { known }); } catch (error) {
+          if (!error.code) return { ok: false, reason: `Harbor could not check which conversation this window holds, so nothing was answered. Try again (${error.message})` };
+          if (error.code !== 'TARGET_CHANGED') throw error;
+          return { ok: false, reason: OTHER_CONVERSATION };
+        }
       }
+      const asked = [null, 'gemini'].includes(program) ? (await geminiRequest(paneId)).menu : null;
+      const keys = ['key', 'raw'].includes(action.type);
+      // A KEY FOR ONE PAGE OF GEMINI'S goes out while the window still serves the conversation the person saw, and on a frame
+      // that the key was meant for (`still`), read after everything else.
+      let shownWhole = null;
+      const io = { read: async () => (await geminiRequest(paneId)).screen, paste: asPaste, sleep, type: (bytes, still) => typeInto(paneId, workspaceId, bytes, { ready: async () => {
+        if (forGemini && sessionId) await verifyPaneServes(sessionId, { paneId }, { known });
+        if (shownWhole && (await wholeOf(asked, paneId, sessionId)).gemini.sign !== shownWhole) throw screenChangedError();
+        if (still && !still(await io.read())) throw screenChangedError();
+      } }) };
+      if (program === 'gemini' && keys && !asked) {
+        const bytes = action.type === 'key' ? FALLBACK_KEYS[action.key] : String(action.text || '');
+        if (!bytes) return { ok: false, reason: action.type === 'key' ? `unknown key ${action.key}` : 'nothing to type' };
+        return await keyToGeminiScreen(action, bytes, { ...io, shown: FALLBACK_SCREEN_LINES, asked: (screen) => Boolean(parseGeminiMenu(screen)) });
+      }
+      if (asked?.gemini.kind === 'question') return await answerGeminiQuestion(action, io);
+      // The card showed the whole change out of the record: the answer is for that one.
+      if (asked?.gemini.cut) {
+        const shown = (await wholeOf(asked, paneId, sessionId)).gemini.sign;
+        if (action.expect !== shown) return { ok: false, reason: 'Gemini asks about another change now, so nothing was answered. Look at it again' };
+        shownWhole = shown;
+        return await answerGeminiMenu({ ...action, expect: asked.gemini.sign }, io);
+      }
+      if (asked || (action.gemini && [null, 'gemini'].includes(program))) return await answerGeminiMenu(action, io);
       if (action.type === 'sheet') return await deliverSheet(paneId, workspaceId, action, ask);
       if (action.type === 'chat') return await chatAbout(paneId, workspaceId, action, ask);
       if (action.type === 'notes') return await noteOn(paneId, workspaceId, action, ask);
       return await performMenuAction(paneId, workspaceId, action);
+    } catch (error) {
+      if (error.code === SCREEN_CHANGED) return { ok: false, reason: error.message };
+      if (error.code === 'TARGET_CHANGED' && panePrograms.get(paneId) === 'gemini') return { ok: false, reason: OTHER_CONVERSATION };
+      throw error;
     } finally {
       terminalBridge.releaseControlHold?.(paneId);
     }
@@ -5709,10 +5861,33 @@ function createSessionSend(deps) {
   // Cycle the permission mode the only way the CLI exposes it: shift+tab
   // (ESC [ Z). We do not fake a "set bypass" button (bypass can be
   // org-disabled); we cycle and re-scrape so the UI reports the landed mode.
-  const cyclePermissionMode = (paneId, workspaceId) => withPaneLock(paneId, async () => {
+  const cyclePermissionMode = (paneId, workspaceId, { sessionId = null } = {}) => withPaneLock(paneId, async () => {
     // In Codex the same keys turn its plan mode on and off.
     if (await codexPane(paneId)) throw new Error('A Codex session keeps the permissions it started with. Use /permissions to change them');
-    if (notClaude(paneId, await readPane(paneId).catch(() => ''))) throw new Error('Only a Claude session changes its permission mode here');
+    // Gemini takes the same keys (Ask, Accept edits, Auto, Plan, and around) and names the mode in its status line a moment
+    // later. Full access stands over all of them, so there a press would change a word and nothing else.
+    if (panePrograms.get(paneId) === 'gemini') {
+      // The mode is read by conversation and the keys go to a window: both have to be the same one.
+      try { await verifyPaneServes(sessionId, { paneId }); } catch (error) {
+        throw error.code === 'TARGET_CHANGED' ? new Error(OTHER_CONVERSATION) : error;
+      }
+      const before = (await readGeminiTee(sessionId))?.permission;
+      if (!before) throw new Error('Gemini names its mode after the first message. Send one, then change it here');
+      if (before === 'full') throw new Error('Full access is set when a session starts. Close this one and reopen it in another mode');
+      if (geminiBoxMatch(await readPane(paneId, MENU_READ_LINES, 'visible'), { text: '' }).state === 'noprompt') throw new Error('Gemini is asking something. Answer it first');
+      await takeKeyboard(paneId, workspaceId);
+      await typeInto(paneId, workspaceId, '\x1b[Z', { ready: async () => {
+        try { await verifyPaneServes(sessionId, { paneId }); } catch (error) { throw error.code === 'TARGET_CHANGED' ? new Error(OTHER_CONVERSATION) : error; }
+        if (geminiBoxState(await readPane(paneId, MENU_READ_LINES, 'visible')) === 'noprompt') throw new Error('Gemini is asking something. Answer it first');
+      } });
+      for (let waited = 0; waited < 3000; waited += 100) {
+        await sleep(100);
+        const now = (await readGeminiTee(sessionId))?.permission;
+        if (now && now !== before) return { mode: geminiPermissionLabel(now) };
+      }
+      throw new Error('Gemini did not say that its mode changed. Look at the >_ terminal');
+    }
+    if (notClaude(paneId, await readPane(paneId).catch(() => ''))) throw new Error('Only a Claude or Gemini session changes its permission mode here');
     const state = terminalBridge.getState();
     if (state.controlledPaneId !== paneId) {
       await terminalBridge.requestFocusPane({ paneId, workspaceId }).catch(() => {});
@@ -5788,6 +5963,8 @@ function createSessionSend(deps) {
   // different chat or a child view, because typing there would be wrong and
   // resuming would be wrong too.
   const paneServes = async (sessionId, candidate, pane) => {
+    // agy's own record is newer than the list made from it: what it confirms needs no second word.
+    if (pane.agent === 'gemini' && await require('./providers/provider-session-link.js').assertGeminiTarget(pane, sessionId, geminiContextDir, sleep)) return true;
     // A raw-terminal child view or ephemeral /side chat is not the bound
     // root. Do not submit that root's message into a different composer.
     // Keep the link: returning to the root makes it usable again.
@@ -5862,7 +6039,59 @@ function createSessionSend(deps) {
     }
   };
 
-  const runSend = async ({ sessionId, text, images = [], pane, detectedHome, provider, resumeOnly = false, strictTarget = false }) => {
+  // A MESSAGE RIGHT BEHIND THE WINDOW'S OWN /clear IS FOR THAT WINDOW (Gemini, 2026-12-31). /clear and /fork give it another
+  // conversation, which the window hears of a second later; what was sent in between named the one it had just left and was
+  // refused. It goes into that window or nowhere: to the conversation the command made, which is the next one in agy's own record
+  // of the window, or to the old one when the window is back at it. Another session's message (strictTarget) and a go-ahead for a
+  // plan are for the conversation they name, and still are.
+  // paneId, the window that ran the command -> { from, names: every conversation a message written here may still name, asked: the
+  // window the command was sent to (another one, or none, when it opened this one), at, read, before: how many this one had held }
+  const leftBehind = new Map();
+  const LEFT_MS = 30_000;
+  const inOwnWindow = async (payload) => {
+    if (payload.strictTarget || payload.planStep) return payload;
+    const asked = payload.pane?.paneId || null;
+    const [paneId, left] = [...leftBehind].reverse().find(([id, one]) => (id === asked || (id !== one.asked && (!asked || asked === one.asked))) && one.names.has(payload.sessionId) && clock() - one.at <= LEFT_MS) || [];
+    if (!left) return payload;
+    // Written after a command that opened its own window, and the screen does not know of that window: it may be meant for the new
+    // conversation or for the old one. It goes to neither.
+    if (paneId !== asked && !(payload.askedAt <= left.at)) throw new Error('Your last command gave this conversation\'s window another one, so nothing was sent. Your text is kept; send it in the one you mean in a moment');
+    for (let tries = 0; tries < 40; tries += 1) {
+      const { now, trail } = left.read();
+      const made = trail.slice(left.before).find((id) => id !== left.from);
+      if (made && (now === made || now === left.from)) return { ...payload, sessionId: now, pane: { ...payload.pane, paneId, workspaceId: left.workspaceId || payload.pane?.workspaceId || null }, onlyPane: paneId };
+      if (made && now) break; // somebody has gone on to another one
+      await sleep(250);
+    }
+    throw new Error('Harbor could not tell which conversation this window holds after /clear, so nothing was sent. Your text is kept; send again');
+  };
+  const windowRecord = async (paneId) => {
+    for (let tries = 0; tries < 3; tries += 1) {
+      const pane = (await snapshot().catch(() => null))?.panes?.find((row) => row.pane_id === paneId);
+      if (pane) return { workspaceId: pane.workspace_id, read: () => launchTrail(geminiContextDir, pane.gemini_launch_id, pane.provider_home || os.homedir()) };
+      await sleep(250);
+    }
+    return { read: () => ({ now: null, trail: [] }) }; // nobody could say which window this is: what follows the command is refused, never guessed
+  };
+  const runSend = async (written) => {
+    const payload = await inOwnWindow(written);
+    const command = /^\s*\/(?:clear|fork)\s*$/i.test(String(payload.text || ''));
+    const asked = payload.pane?.paneId || null;
+    const known = command && asked ? await windowRecord(asked) : null;
+    const before = known?.read().trail.length;
+    const result = await sendOne(payload);
+    const paneId = result?.paneId || asked;
+    if (command && paneId && result?.ok && (panePrograms.get(paneId) || payload.provider) === 'gemini') {
+      const from = payload.sessionId;
+      const names = new Set([...(written === payload ? [] : leftBehind.get(asked)?.names || []), from]);
+      const at = clock();
+      const own = paneId === asked ? known : await windowRecord(paneId);
+      leftBehind.delete(paneId); // the newest is last
+      leftBehind.set(paneId, { from, names, asked, at, ...own, before: paneId === asked ? before : own.read().trail.lastIndexOf(from) + 1 });
+    }
+    return result;
+  };
+  const sendOne = async ({ sessionId, text, images = [], pane, detectedHome, provider, resumeOnly = false, strictTarget = false, planStep = null, onlyPane = null }) => {
     // Before any pane lookup or resume (round seven: with the pane gone, the
     // no-pane branch resumed the cleared id, and the resume's own hook would
     // then have replaced the tombstone).
@@ -5890,11 +6119,10 @@ function createSessionSend(deps) {
     }
     let imagePaths = Array.isArray(images) ? images.filter(Boolean) : [];
     if (!trimmed && imagePaths.length === 0 && !resumeOnly) throw new Error('nothing to send');
-    // A GEMINI PICTURE IS A PATH LINE IN THE MESSAGE (agy attaches from the
-    // clipboard only, and Harbor never writes Pat's clipboard): the words, with
-    // the line, are THE message from here on, typed, matched in the box and
-    // confirmed in the transcript as one text. Whether agy's own file tools
-    // open the picture is not measured (REPORT-send.md).
+    // A GEMINI PICTURE IS A PATH LINE IN THE MESSAGE: the words, with the line, are THE message from here on, typed,
+    // matched in the box and confirmed in the transcript as one text. Gemini opens the picture itself (`read_file`) and
+    // sees it, in every permission mode and with no request, whatever folder it is in (measured on 1.6.7, 2026-12-31).
+    // agy's own attachments come from the clipboard, which is the person's; a pasted path stays words on Windows.
     if (provider === 'gemini' && imagePaths.length) {
       for (const imagePath of imagePaths) {
         if (!(await imageFileReady(imagePath))) throw imageMissingError();
@@ -5915,10 +6143,20 @@ function createSessionSend(deps) {
     // Astra's round-2 review). A removal that would turn the message into a
     // Codex command ("✓/exit" -> "/exit") or into nothing sends nothing.
     if (provider === 'gemini' && slash) {
-      const persisting = GEMINI_PERSISTING_COMMAND_RE.exec(trimmed);
+      const persisting = geminiSwitch(trimmed) ? null : GEMINI_PERSISTING_COMMAND_RE.exec(trimmed);
       if (persisting) throw geminiCommandRefusedError(`/${persisting[1].toLowerCase()}`);
     }
+    // A go-ahead for a plan: typed only while that plan waits, and marked inside the lock, so whoever holds it next sees it.
+    const stillPlanned = async () => {
+      if (!planStep) return;
+      const meta = await Promise.resolve(getSessionMeta?.(sessionId)).catch(() => null);
+      const file = meta?.path || await Promise.resolve(resolveTranscriptPath?.(sessionId)).catch(() => null);
+      const waits = await planWaits(file, planStep, { contextDir: geminiContextDir, history: { file: geminiHistoryPathFor(file), conversationId: String(sessionId) } }).catch(() => false);
+      if (!waits) throw new Error('This plan was answered or replaced meanwhile, so nothing was sent');
+    };
+    const afterEnter = planStep ? () => markApproved(geminiContextDir, String(sessionId), planStep).catch((error) => logSend({ sessionId, phase: 'plan-mark-failed', error: error.message })) : null;
     const target = await resolvePane(sessionId, pane);
+    if (onlyPane && target?.paneId !== onlyPane) throw targetChangedError();
     // Every read below asks which program's screen it is.
     if (target) await codexPane(target.paneId, { tries: PROGRAM_TRIES });
     let normalizedNote = null;
@@ -6009,8 +6247,11 @@ function createSessionSend(deps) {
         // message inside preSize and guaranteeing a false timeout.
         const confirmation = trimmed ? await prepareDeliveryConfirmation(sessionId) : null;
         try {
-          const verifyTarget = () => verifyPaneServes(sessionId, target, { strict: strictTarget });
-          const enterState = await deliver(target.paneId, target.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, verifyTarget, onVerified, sessionId });
+          const verifyTarget = async ({ entered = false } = {}) => {
+            await verifyPaneServes(sessionId, target, { strict: strictTarget });
+            if (!entered) await stillPlanned();
+          };
+          const enterState = await deliver(target.paneId, target.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, verifyTarget, afterEnter, onVerified, sessionId });
           const entered = enteredSpan(enterState);
           const pictureOnly = claudePictureOutcome(enterState);
           if (pictureOnly) {
@@ -6066,6 +6307,7 @@ function createSessionSend(deps) {
       if (!providerMeta?.cwd || typeof launchActions.resumeProviderSession !== 'function') {
         throw new Error(`this ${providerLabel(provider)} session is not running in a pane and its working folder is unknown; cannot resume it`);
       }
+      await stillPlanned();
       status(sessionId, 'resuming');
       // One resume launch at a time across Harbor processes (round four): the
       // new pane after this launch is then this launch's, never a pane another
@@ -6102,7 +6344,17 @@ function createSessionSend(deps) {
         return { ok: true, paneId: providerFresh.paneId, resumed: true };
       }
       status(sessionId, 'sending');
-      const freshEnter = await deliver(providerFresh.paneId, providerFresh.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, verifyTarget: () => verifyPaneServes(sessionId, providerFresh), sessionId });
+      const boundary = provider === 'gemini' && trimmed ? await prepareDeliveryConfirmation(sessionId) : null;
+      const freshEnter = await deliver(providerFresh.paneId, providerFresh.workspaceId, trimmed, imagePaths, provider, { onWait: waitNotice, exactDraftOnly, afterEnter, sessionId,
+        verifyTarget: async ({ entered = false } = {}) => { await verifyPaneServes(sessionId, providerFresh); if (!entered) await stillPlanned(); } });
+      if (provider === 'gemini' && !slash && boundary && !boundary.skip) {
+        status(sessionId, freshEnter === 'unconfirmed' ? 'sending' : 'sent', freshEnter === 'unconfirmed' ? 'checking that Gemini took it' : freshEnter === 'queued' ? GEMINI_QUEUED_NOTE : normalizedNote || undefined);
+        const seq = statusSeq.get(sessionId);
+        reconcileDelivery(sessionId, trimmed, slash, boundary, () => {
+          if (freshEnter === 'unconfirmed' && statusSeq.get(sessionId) === seq) status(sessionId, 'sent', normalizedNote || undefined);
+        }, seq, imagePaths.length, { paths: imagePaths });
+        return { ok: true, paneId: providerFresh.paneId, resumed: true, delivery: 'confirming' };
+      }
       if ((provider === 'codex' || provider === 'gemini') && !slash && (trimmed || imagePaths.length) && freshEnter === 'unconfirmed') throw provider === 'gemini' ? geminiUnconfirmedError() : codexUnconfirmedError();
       status(sessionId, 'sent', normalizedNote || undefined);
       return { ok: true, paneId: providerFresh.paneId, resumed: true, delivery: 'delivered' };
@@ -6204,7 +6456,7 @@ function createSessionSend(deps) {
       id: `send-${nextSendId++}`,
       status: 'queued',
       textPreview: textPreview(text, images),
-      payload,
+      payload: { ...payload, askedAt: clock() },
     };
     const promise = new Promise((resolve, reject) => {
       item.resolve = resolve;
@@ -6375,6 +6627,64 @@ function createSessionSend(deps) {
   // one. The same chord on a prompt box that has text in it submits THAT text,
   // so a draft left in the terminal refuses it.
   const SEND_NOW_TOOK_MS = 4000;
+  // The same two for Gemini (providers/gemini-queue.js), under the locks the caller holds.
+  const withGeminiBox = async (sessionId, pane, work) => {
+    const { paneId } = pane;
+    terminalBridge.holdControl?.(paneId);
+    try {
+      return await work({
+        sleep,
+        senderOf: (text) => /^\[from: ([^\]]+)\]/.exec(text)?.[1]?.trim() || null,
+        waiting: () => geminiWaiting(paneId, sessionId),
+        match: (screen, text) => geminiBoxMatch(screen, { text }),
+        look: async () => { const screen = await readPane(paneId, MENU_READ_LINES, 'visible'); return { ...geminiBoxMatch(screen, {}), screen }; },
+        // `still` says of the box whether the key may go out on it, asked on the last frame before it does, a second try included.
+        press: (keys, still) => typeInto(paneId, pane.workspaceId, keys, { ready: async () => {
+          await verifyPaneServes(sessionId, pane, { known: true });
+          if (!still) return;
+          const screen = await readPane(paneId, MENU_READ_LINES, 'visible');
+          if (!still({ ...geminiBoxMatch(screen, {}), screen })) throw screenChangedError();
+        } }),
+      });
+    } finally { terminalBridge.releaseControlHold?.(paneId); }
+  };
+  const geminiWaiting = async (paneId, sessionId) => {
+    const { panes = [] } = await snapshot() || {};
+    const home = panes.find((row) => (row.pane_id ?? row.paneId) === paneId)?.provider_home || os.homedir();
+    return { count: (await readGeminiTee(sessionId))?.queued || 0, recent: await recentMessages({ file: path.join(geminiStoreDir(home), 'history.jsonl'), conversationId: sessionId }) };
+  };
+  // STOP. Claude ends its step and reads what waits in its queue. Gemini ends its turn and puts what waits back into its
+  // own box, unsent (measured 2026-12-31), where nobody sees it and the next message is refused behind it. So what waited
+  // is sent from there, as Claude does it, and only while the box holds exactly those words. The Escape goes out at once; what
+  // becomes of the queue is said on the session when it did not go in.
+  const interrupt = async (paneId, workspaceId = null, { sessionId: shown = null } = {}) => {
+    // Any other program gets its Escape at once.
+    const program = panePrograms.get(paneId);
+    const pane = program && program !== 'gemini' ? null
+      : ((await snapshot().catch(() => null))?.panes || []).find((row) => (row.pane_id ?? row.paneId) === paneId);
+    const sessionId = pane?.agent === 'gemini' ? pane.agent_session?.value : null;
+    const before = sessionId ? await readPane(paneId, MENU_READ_LINES, 'visible').catch(() => '') : '';
+    const count = sessionId ? Math.max((await readGeminiTee(sessionId))?.queued || 0, geminiWaitingRows(before)) : 0;
+    // The count can be late, and a person can have bound another key to "send now": the row itself is enough.
+    const waits = count > 0;
+    const own = geminiBoxState(before);
+    if (pane?.agent === 'gemini' && shown) {
+      try { await verifyPaneServes(shown, { paneId }); } catch (error) {
+        if (error.code !== 'TARGET_CHANGED') throw error;
+        return { ok: false, reason: OTHER_CONVERSATION };
+      }
+    }
+    const stopped = await terminalBridge.sendInput(paneId, '\x1b');
+    if (waits && stopped?.ok !== false) {
+      const unsent = own === 'empty' ? serializeOnPane(paneId, () => withPaneLock(paneId, () => withGeminiBox(sessionId, { paneId, workspaceId: workspaceId ?? pane.workspace_id }, (box) => submitStopped(box, count))))
+        : Promise.resolve('Words stood in Gemini\'s own box already, so what waited was not sent. Look at both in the >_ terminal');
+      unsent.catch((error) => `What waited may stand unsent in Gemini's own box: ${error.message}`).then((why) => {
+        logSend({ sessionId, phase: 'gemini-stop-queue', detail: why || 'sent' });
+        if (why) status(sessionId, 'error', why);
+      });
+    }
+    return stopped;
+  };
   const sendNow = ({ sessionId, pane } = {}) => {
     const paneId = pane?.paneId;
     if (!paneId) return Promise.resolve({ ok: false, reason: 'no live pane to send into' });
@@ -6391,6 +6701,7 @@ function createSessionSend(deps) {
         if (error.code !== 'TARGET_CHANGED') throw error;
         return { ok: false, reason: 'That session\'s window closed or started a different conversation, so nothing was pressed' };
       }
+      if (await resolveProvider(sessionId, null, pane) === 'gemini') return await withGeminiBox(sessionId, pane, sendGeminiNow);
       const look = async () => composerBox(withoutSideChat(await readPane(paneId, MENU_READ_LINES, 'visible')));
       let screen = await visibleFrame(paneId);
       if (sideChat(screen)?.keyboard) {
@@ -6440,7 +6751,13 @@ function createSessionSend(deps) {
         if (error.code !== 'TARGET_CHANGED') throw error;
         return refused('That session\'s window closed or started a different conversation, so nothing was pressed');
       }
-      if (await resolveProvider(sessionId, null, pane) !== 'claude') return refused('Only Claude can hand a waiting message back. Use the >_ terminal');
+      const provider = await resolveProvider(sessionId, null, pane);
+      if (provider === 'gemini') {
+        const result = await withGeminiBox(sessionId, pane, takeBackFromGemini);
+        logSend({ sessionId, phase: result.ok ? 'taken-back' : 'take-back-refused', detail: result.ok ? String(result.texts.length) : result.reason });
+        return result;
+      }
+      if (provider !== 'claude') return refused('Only Claude and Gemini can hand a waiting message back. Use the >_ terminal');
       // Text Harbor typed that has not shown yet would land in the box we clear.
       const typed = unshownTyped.get(paneId);
       if (typed && typed.phase !== 'enter') return refused('Text Harbor typed into this session has not shown yet, so nothing was pressed. Try again in a moment');
@@ -6488,7 +6805,9 @@ function createSessionSend(deps) {
       const pane = ((await snapshot())?.panes || []).find((p) => p.pane_id === paneId);
       if (!pane) return refused('That session\'s window has closed');
       await verifyPaneServes(sessionId, { paneId });
-      if (await resolveProvider(sessionId, null, { paneId }) !== 'claude') return refused('Side questions work in Claude sessions');
+      const provider = await resolveProvider(sessionId, null, { paneId });
+      const gemini = provider === 'gemini';
+      if (provider !== 'claude' && !gemini) return refused('Side questions work in Claude and Gemini sessions');
       const workspaceId = pane.workspace_id || null;
       const look = () => readPane(paneId, MENU_READ_LINES, 'visible');
       await acquireControl(paneId, workspaceId);
@@ -6499,14 +6818,22 @@ function createSessionSend(deps) {
         if (!chat) return refused('A side question is already open in the >_ terminal. Press Esc there, then ask again');
         return refused(`A side chat is already open in the >_ terminal. ${chat.keyboard ? 'Press Ctrl+X, then X there' : 'Type /btw there to hide it'}, then ask again`);
       }
-      if (classifyBlocked(screen)) return refused('A question or approval is waiting in this session. Answer it first');
-      const box = composerBox(screen);
-      if (!box) return refused('Claude\'s prompt box is not on screen, so nothing was typed. Check the >_ terminal');
-      const drawn = box.raw.trim();
-      const predicted = await dimSuggestion(paneId);
-      if (box.shell || box.hiddenAbove || box.hiddenBelow
-        || (drawn && !isClaudeBoxHint(drawn) && squashSpace(predicted) !== box.inside)) {
-        return refused('There is unsent text in this session\'s own prompt box. Send or clear it in the >_ terminal first');
+      const unsent = 'There is unsent text in this session\'s own prompt box. Send or clear it in the >_ terminal first';
+      if (gemini) {
+        const { state } = geminiBoxMatch(screen, { text: '' });
+        if (state === 'noprompt') {
+          return refused(['permission', 'trust', 'first-run', 'survey'].includes(geminiBlockedKind(screen)) ? 'A question or approval is waiting in this session. Answer it first'
+            : 'Gemini\'s prompt box is not on screen, so nothing was typed. Check the >_ terminal');
+        }
+        if (state !== 'empty') return refused(unsent);
+      } else if (classifyBlocked(screen)) return refused('A question or approval is waiting in this session. Answer it first');
+      const box = gemini ? null : composerBox(screen);
+      if (!gemini) {
+        if (!box) return refused('Claude\'s prompt box is not on screen, so nothing was typed. Check the >_ terminal');
+        const drawn = box.raw.trim();
+        const predicted = await dimSuggestion(paneId);
+        if (box.shell || box.hiddenAbove || box.hiddenBelow
+          || (drawn && !isClaudeBoxHint(drawn) && squashSpace(predicted) !== box.inside)) return refused(unsent);
       }
       const transcript = async () => {
         const meta = await Promise.resolve(getSessionMeta?.(sessionId)).catch(() => null);
@@ -6518,11 +6845,14 @@ function createSessionSend(deps) {
         const verify = () => verifyPaneServes(sessionId, { paneId }, { known: Boolean(pane.agent_session?.value) });
         const result = await fn({
           screen: look,
-          type: async (keys) => {
+          // `still` says of a screen whether the keys may go out on it, asked on the last frame before they do.
+          type: (keys, still) => typeInto(paneId, workspaceId, keys, { ready: async () => {
             await verify();
-            return typeInto(paneId, workspaceId, keys);
-          },
-          cols: box.lines[box.bottom].trimEnd().length,
+            if (still && !still(await look())) throw screenChangedError();
+          } }),
+          cols: box ? box.lines[box.bottom].trimEnd().length : Math.max(...screen.split('\n').map((row) => row.trimEnd().length)),
+          provider,
+          ...(gemini ? { holds: (shown, line) => geminiBoxMatch(shown, { text: line }).state === (line ? 'exact' : 'empty') } : {}),
           transcript,
         });
         if (result?.ok) await verify();
@@ -6657,7 +6987,13 @@ function createSessionSend(deps) {
   // there and may be typing into it, so an observing poll never sends a key or
   // resizes: no batch walk, no first-run Enter, no dialog sizing.
   const getMenu = (args) => pollReads.run({ reads: new Map(), gens: new Map(), sharing: true }, () => getMenuOnce(args));
-  const getMenuOnce = async ({ pane, blockedHint, ask, observe = false } = {}) => {
+  // A change Gemini cut short, whole (providers/gemini-cut-change.js).
+  const cutChanges = createCutChanges();
+  const wholeOf = async (menu, paneId, sessionId) => {
+    const meta = await Promise.resolve(getSessionMeta?.(sessionId)).catch(() => null);
+    return cutChanges.show(paneId, menu, meta?.path || await Promise.resolve(resolveTranscriptPath?.(sessionId)).catch(() => null));
+  };
+  const getMenuOnce = async ({ pane, blockedHint, ask, sessionId = null, observe = false } = {}) => {
     if (!pane?.paneId) return null;
     // Not known yet what runs in it: no card this time, and the next poll asks again.
     try { await codexPane(pane.paneId); } catch { return null; }
@@ -6671,6 +7007,7 @@ function createSessionSend(deps) {
     // recovers rows the pane never held.
     if (!observe) terminalBridge?.ensureDialogSize?.(pane.paneId).catch?.(() => {});
     const menu = await readMenu(pane.paneId);
+    if (!menu?.gemini?.cut) cutChanges.forget(pane.paneId);
     // A dialog still coming back clipped means the pane is still small (the daemon
     // re-laid it out, or the first attempt was refused). Try again, because
     // Ink redraws on SIGWINCH: this heals a dialog that is already on screen.
@@ -6681,6 +7018,7 @@ function createSessionSend(deps) {
     // question text).
     if (!menu || !questionTabs(menu).length) discoveries.delete(pane.paneId);
     if (!menu) return readFallback(pane, Boolean(blockedHint), { observe });
+    if (menu.gemini?.cut) return wholeOf(menu, pane.paneId, sessionId);
     let merged = ask ? mergeAsk(menu, ask) : menu;
     if (merged.asked) return merged;
     // The transcript had nothing (see discoverBatch): a batch is discovered by
@@ -6700,11 +7038,11 @@ function createSessionSend(deps) {
     if (!found) return after ? (ask ? mergeAsk(after, ask) : after) : merged;
     return mergeAsk(after || menu, found);
   };
-  const answerMenuFor = async ({ pane, action, ask = null } = {}) => {
+  const answerMenuFor = async ({ pane, action, ask = null, sessionId = null } = {}) => {
     if (!pane?.paneId) return { ok: false, reason: 'no live pane to answer the menu on' };
     // A sheet navigates by the question set the card was built from: the
     // transcript when it had one, else the batch discovered off the dialog.
-    return answerMenu(pane.paneId, pane.workspaceId, action, ask || discoveredFor(pane.paneId));
+    return answerMenu(pane.paneId, pane.workspaceId, action, ask || discoveredFor(pane.paneId), sessionId);
   };
 
   // The command bar offers this on Tab. Null whenever the pane is not sitting
@@ -6762,6 +7100,7 @@ function createSessionSend(deps) {
     moveQueued,
     takeBack,
     sendNow,
+    interrupt,
     giveBackKeyboard,
     holdPrompt,
   };

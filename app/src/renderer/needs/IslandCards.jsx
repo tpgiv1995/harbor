@@ -32,7 +32,7 @@ export function PlanActions({ plan, selected, header, profiles, onNewSession, cl
     }
   };
   return <div className="island-actions">
-    {provider === 'codex' && !account ? <span>Add this plan in Setup to start a session here.</span> :
+    {['codex', 'gemini'].includes(provider) && !account ? <span>Add this plan in Setup to start a session here.</span> :
       <button disabled={busy} onClick={() => { close(); onNewSession({ provider, account, immediate: true, exactPlan: true }); }}>New session here</button>}
     {canMove && <button disabled={busy} onClick={move}>{busy ? 'Moving…' : confirm ? 'Confirm move to ' + plan.label : 'Move this session here'}</button>}
     {confirm && canMove && !busy && <span>Stops and reopens {selected.title || selected.project} on this plan.</span>}
@@ -142,4 +142,22 @@ export function IslandCard({ card, tools, close, problem, children }) {
   if (card === 'Plans') return tools.plans(close);
   const Part = parts[card];
   return Part ? <Part {...tools} close={close} problem={problem} /> : children;
+}
+
+export function GeminiProjectNotice({ dir }) {
+  const [message, setMessage] = useState(null);
+  useEffect(() => {
+    let live = true;
+    const key = path => 'harbor-gemini-rules:' + (/^[a-z]:/i.test(path)
+      ? path.toLowerCase().replace(/\\/g, '/') : path).replace(/\/+$/, '');
+    if (localStorage.getItem(key(dir))) return undefined;
+    window.harbor.session.folderFacts(dir, { geminiRules: true }).then(notice => {
+      if (!live || !notice?.message || localStorage.getItem(key(notice.project))) return;
+      setMessage(notice.message);
+      localStorage.setItem(key(notice.project), '1');
+      localStorage.setItem(key(dir), '1');
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [dir]);
+  return message && <button type="button" className="drop-toast" style={{ width: 'max-content', maxWidth: '96vw' }} title="Dismiss" onClick={() => setMessage(null)}>{message}</button>;
 }
