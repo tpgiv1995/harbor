@@ -55,4 +55,10 @@ module.exports = {
   '9d6b4997b116cc68': 'de855f9475efa9c4',
   '2ccc5d85414aa60b': '1491d28f2cab1809',
   'b6a53c2a8be784fd': '1491d28f2cab1809',
+  // Messages between Claude sessions whose queue entry has no words. The saved facts of Codex, Cursor, and Gemini files are
+  // the same (every file on this computer read by both readers).
+  '73d204dc8dafc6f4': 'de855f9475efa9c4',
+  'a585fe25eb257fb8': 'de855f9475efa9c4',
+  '8a16cc01a2079700': '1491d28f2cab1809',
+  '2923dd27af1ced7c': '1491d28f2cab1809',
 };

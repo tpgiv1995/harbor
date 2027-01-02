@@ -44,6 +44,7 @@ const crypto = require('node:crypto');
 const shared = path.join(path.dirname(__dirname), 'app', 'src', 'shared');
 const inbox = require(path.join(shared, 'peer-inbox.cjs'));
 const { withLock } = require(path.join(shared, 'os-lock.cjs'));
+const peerWords = require(path.join(shared, 'peer-words.cjs'));
 
 const SESSION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUSY_CODES = new Set(['EBUSY', 'EAGAIN', 'ECONNREFUSED']);
@@ -150,7 +151,9 @@ async function postAndConfirm(sessionId, text, { from, replyTo, env, confirmMs }
   for (let busy = 0; ; ) {
     const content = contentFor(record, text, { from, replyTo, env });
     const since = inbox.transcriptSize(record);
+    peerWords.note(record.sessionId, content, env); // what the recipient's window shows while it waits
     const posted = await inbox.postMessage(record, content);
+    if (!posted.ok && posted.definite) peerWords.forget(record.sessionId, content, env);
     if (posted.ok || !posted.definite) {
       const proof = posted.ok
         ? await inbox.confirmDelivery(record, content, { since, timeoutMs: confirmMs })

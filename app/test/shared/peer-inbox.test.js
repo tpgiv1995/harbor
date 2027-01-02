@@ -385,6 +385,9 @@ test('harbor-msg delivers through the inbox; a dead inbox is dropped and reporte
     assert.deepEqual(sent, { ok: true, route: 'inbox', delivered: true, via: 'enqueue' });
     assert.match(session.lines[1].message.content, /^<cross-session-message hop-chain="[0-9a-f]{24}" from-name="Router">\nstatus please\n<\/cross-session-message>$/);
     assert.equal(session.lines[1].session_id, SID);
+    // The recipient's window shows these while the message waits.
+    const left = () => require('../../src/shared/peer-words.cjs').find(SID, new Date().toISOString(), env)?.text;
+    assert.equal(left(), session.lines[1].message.content);
   } finally { await session.close(); }
   const gone = await harborMsg.viaInbox(SID, 'again', { env, confirmMs: 500 });
   assert.equal(gone.ok, false);
@@ -452,6 +455,42 @@ test('a busy pipe is retried, then delivered', { skip: !isWin }, async () => {
 // Every message carries its own id (the wrapper's hop-chain field; measured:
 // Claude keeps it in the enqueue record), so a send can only be proven by its
 // OWN record, never by an earlier identical one.
+// A session with Harbor's own plugin queues a message without its words; they come when Claude reads it, with the id
+// in `origin` and no longer in the wrapper (records as Claude 2.1.358 writes them).
+const wordless = JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: '2027-01-02T04:02:15.509Z', sessionId: SID });
+const idOf = (content) => /hop-chain="([0-9a-f]+)"/.exec(content)[1];
+const unmarked = (content) => content.replace(/ hop-chain="[0-9a-f]+"/, '');
+const readMidTurn = (content) => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: unmarked(content), origin: { kind: 'peer', name: 'Router', hopChain: [idOf(content)] } }, isMeta: true });
+const openedTurn = (content) => JSON.stringify({ type: 'user', isMeta: true, origin: { kind: 'peer', name: 'Router', hopChain: [idOf(content)] }, message: { role: 'user', content: `Another Claude session sent a message:\n${unmarked(content)}` } });
+
+test('a message queued without its words is confirmed at once, so it never holds up the next sender', async () => {
+  const { transcript } = freshInbox();
+  const record = { transcriptPath: transcript };
+  const content = inbox.wrapMessage('hi', { fromName: 'Router', messageId: inbox.newMessageId() });
+  fs.writeFileSync(transcript, `${wordless}\n`);
+  const waits = [];
+  const proof = await inbox.confirmDelivery(record, content, { since: 0, sleep: async (ms) => { waits.push(ms); } });
+  assert.deepEqual([proof, waits.length], [{ confirmed: true, via: 'queued' }, 1]);
+  // A session that read it at once gives the full proof in the same second.
+  const readAtOnce = await inbox.confirmDelivery(record, content, { since: 0, sleep: async () => { fs.appendFileSync(transcript, `${openedTurn(content)}\n`); } });
+  assert.deepEqual(readAtOnce, { confirmed: true, via: 'read' });
+  // What was there before the post proves nothing.
+  const late = await inbox.confirmDelivery(record, content, { since: fs.statSync(transcript).size, timeoutMs: 0 });
+  assert.equal(late.confirmed, false);
+});
+
+test('a receipt is settled by the id in the record of the reading, never by an entry without words', async () => {
+  const { transcript, env } = freshInbox();
+  const [content, other] = [1, 2].map(() => inbox.wrapMessage('same words', { fromName: 'Router', messageId: inbox.newMessageId() }));
+  const id = inbox.writeReceipt({ sessionId: SID, transcriptPath: transcript, since: 0, content }, env);
+  fs.writeFileSync(transcript, `${wordless}\n${readMidTurn(other)}\n`);
+  assert.equal(inbox.checkReceipt(id, env).delivered, 'pending');
+  for (const how of [readMidTurn, openedTurn]) {
+    fs.writeFileSync(transcript, `${wordless}\n${how(content)}\n`);
+    assert.deepEqual([inbox.checkReceipt(id, env).delivered, inbox.checkReceipt(id, env).via], [true, 'read']);
+  }
+});
+
 test('two sends of the same words are two messages, each proven by its own record', { skip: !isWin }, async () => {
   const { transcript, env } = freshInbox();
   const session = await fakeSession({ transcript, dedupe: true });

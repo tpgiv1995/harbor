@@ -31,6 +31,7 @@ const { processAliveFromEvidence } = require('../../shared/session-run-state.cjs
 const { pastTense, progressive, unfinished } = require('./plain-english.js');
 const { noteQueuePop } = require('./queue-pop.js');
 const { isTextlessEnqueue, sentWords } = require('./sent-words.js');
+const peerWords = require('../../shared/peer-words.cjs');
 const { sessionChanges } = require('./session-changes.js');
 const { readStepDetail, failureOf, testTotals, partsText } = require('./step-detail.js');
 const own = require('./own-messages.cjs');
@@ -1509,6 +1510,10 @@ class TranscriptParser {
     // applyLine): { key, ts, from: 'you' | 'peer' | 'task', priority, block },
     // oldest first.
     this.queuePending = [];
+    this.guessedEntry = null; // the wordless entry a typed pick-up was credited with, until its record gives the time
+    this.takenTs = null; // when the last mid-turn pick-up happened
+    this.wordless = null; // excerpts only: do this log's messages between sessions wait without their words?
+    this.peerKeys = new Set(); // excerpts only: the ones drawn
     // Entries the last content-less dequeues were credited with, until the
     // record that opens the next turn says which messages Claude really took.
     this.recentDequeues = [];
@@ -1658,6 +1663,14 @@ class TranscriptParser {
       : parts ? parts.filter((part) => part?.type === 'text').map((part) => part.text || '').join('\n') : '';
     if (obj.promptSource === 'typed') this.settleQueuedBefore(ts, changed);
     const taken = this.reconcileDequeues(text, ts, changed);
+    const reading = own.peerReading(obj);
+    if (reading && this.deliveriesOnly) { if (this.wordless !== false) this.drawExcerptPeer(reading, ts); }
+    else if (reading && !taken.length) {
+      // Its entry came without words, so nothing could name it: the one the dequeue was credited with.
+      const at = this.recentDequeues.findIndex((item) => item.entry.textless);
+      const entry = at >= 0 ? this.recentDequeues.splice(at, 1)[0].entry : this.queuePending.find((item) => item.textless && !item.key);
+      if (entry) { this.queuePending = this.queuePending.filter((item) => item !== entry); this.settlePeer(entry, reading, ts, changed); taken.push(entry); }
+    }
     // A turn opened by another session's message or a background result is a
     // task like any other: the header's clock and token count belong to it, not
     // to the last typed prompt (2026-11-06: `Thinking... 28m 39s · ↓ 84k` on
@@ -1867,6 +1880,48 @@ class TranscriptParser {
     entry.block.text = user.text;
     entry.block.command = user.command;
     if (this.blocks.includes(entry.block)) this.queuedByText.set(normalizeQueuedKey(user.text), entry.block);
+  }
+
+  // The record of a mid-turn reading carries the time of its queue entry, to the millisecond (53 of 53 on 2027-01-01).
+  // That names an entry without words, and corrects a pick-up that had to guess among several.
+  takeByTime(ts) {
+    const guessed = this.guessedEntry;
+    this.guessedEntry = null;
+    const at = Date.parse(ts);
+    const here = (entry) => Math.abs(Date.parse(entry.ts) - at) <= 5;
+    if (guessed && here(guessed)) return null;
+    const index = this.queuePending.findIndex((entry) => entry.textless && here(entry));
+    if (index < 0) return null;
+    const [entry] = this.queuePending.splice(index, 1);
+    if (guessed && !guessed.block) this.queuePending.push(guessed);
+    this.queuePending.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+    this.noteQueue();
+    return entry;
+  }
+
+  // Another session's message whose entry came without words, now that Claude has read it. One with a key was drawn
+  // while it waited (a shortened reading of a long log lets go of the row, never of the key).
+  settlePeer(entry, raw, takenTs, changed) {
+    const user = userTextFor(raw);
+    if (user && entry.block) {
+      Object.assign(entry.block, { text: user.text, command: false, peer: true, peerFrom: user.peerFrom || null, queueState: 'delivered', deliveredTs: takenTs });
+      if (this.blocks.includes(entry.block) && !changed.includes(entry.block.key)) changed.push(entry.block.key);
+    } else if (user && !entry.key) {
+      const block = this.push({ kind: 'user', text: user.text, command: false, ts: entry.ts, queued: true, queueState: 'delivered', deliveredTs: takenTs, peer: true, peerFrom: user.peerFrom || null });
+      entry.block = this.blocks.includes(block) ? block : null;
+      this.header.lastSignal = 'user-turn';
+    }
+    entry.key = normalizeQueuedKey(raw);
+    this.noteQueue();
+  }
+
+  // An excerpt around a search hit shows each message between sessions once, from whichever record has its words.
+  drawExcerptPeer(raw, ts) {
+    const key = normalizeQueuedKey(raw);
+    const user = this.peerKeys.has(key) ? null : userTextFor(raw);
+    if (!user) return;
+    this.peerKeys.add(key);
+    this.push({ kind: 'user', ...user, peer: true, ts });
   }
 
   userBlock(raw, user, ts, changed) {
@@ -2181,9 +2236,11 @@ class TranscriptParser {
       // session replies alone live only on the enqueue. A historic excerpt
       // cannot tell whether anything is still waiting in the live queue.
       if (this.deliveriesOnly) {
-        if (obj.operation === 'enqueue' && /^\s*<cross-session-message[\s>]/.test(obj.content || '')) {
-          const peer = userTextFor(obj.content);
-          if (peer) this.push({ kind: 'user', ...peer, peer: true, ts });
+        if (obj.operation !== 'enqueue') return changed;
+        if (isTextlessEnqueue(obj)) this.wordless = true;
+        else if (/^\s*<cross-session-message[\s>]/.test(obj.content || '')) {
+          this.wordless = false;
+          this.drawExcerptPeer(obj.content, ts);
         }
         return changed;
       }
@@ -2194,7 +2251,9 @@ class TranscriptParser {
         // (sent-words.js). Drawn from what Harbor sent; with no words to be had
         // it is still a person's message that waits, never a background result.
         const textless = isTextlessEnqueue(obj);
-        const content = textless ? sentWords.find(obj.sessionId, ts) : obj.content;
+        const typed = textless && sentWords.row(obj.sessionId, ts);
+        const relayed = textless && peerWords.find(obj.sessionId, ts);
+        const content = textless ? (relayed && !(typed?.at > relayed.at) ? relayed : typed)?.text ?? null : obj.content;
         const user = userTextFor(content);
         const peer = isPeerMessage(content);
         const entry = { key: normalizeQueuedKey(content), ts, from: user ? (peer ? 'peer' : 'you') : textless ? 'you' : 'task', priority: queuePriority(content), block: null, ...(textless ? { textless } : {}) };
@@ -2216,12 +2275,14 @@ class TranscriptParser {
         // this read began, or was settled) changes nothing.
         let index = -1;
         if (typeof obj.content === 'string' && obj.content.trim()) {
+          this.takenTs = ts;
           const key = normalizeQueuedKey(obj.content);
           index = this.queuePending.findIndex((item) => item.key === key);
           // By the pick-up Claude has the words of a message it queued without.
           if (index < 0 && userTextFor(obj.content) && !isPeerMessage(obj.content)) {
-            index = this.queuePending.findIndex((item) => item.textless);
+            index = this.queuePending.findIndex((item) => item.textless && item.from !== 'peer');
             if (index >= 0) this.settleTextless(this.queuePending[index], obj.content);
+            this.guessedEntry = this.queuePending[index] || null;
           }
         } else if (this.queuePending.length) {
           index = this.nextDequeueIndex();
@@ -2243,6 +2304,10 @@ class TranscriptParser {
       return changed;
     }
     if (obj.type === 'attachment' && obj.attachment?.type === 'queued_command') {
+      const reading = own.peerReading(obj);
+      const entry = this.takeByTime(ts);
+      if (reading && this.deliveriesOnly) { if (this.wordless !== false) this.drawExcerptPeer(reading, ts); }
+      else if (reading && entry) this.settlePeer(entry, reading, this.takenTs || ts, changed);
       if (obj.attachment.origin && obj.attachment.origin.kind !== 'human' && !own.fromHarbor(obj.attachment.origin)) return changed;
       const prompt = typeof obj.attachment.prompt === 'string'
         ? [{ type: 'text', text: obj.attachment.prompt }]

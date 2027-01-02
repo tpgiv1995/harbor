@@ -10,6 +10,10 @@
 // send keeps it here and the transcript reader asks for it by session and time.
 // In memory, bounded, and per process: a message sent from the phone or before
 // a restart is counted as waiting, without its words.
+//
+// Since 2027-01-01 that is EVERY message in a session with Harbor's own plugin
+// (claude-line/mod), other sessions' among them: their words are in
+// shared/peer-words.cjs until Claude reads them.
 
 const isTextlessEnqueue = (record) => record?.type === 'queue-operation'
   && record.operation === 'enqueue' && typeof record.content !== 'string';
@@ -33,11 +37,12 @@ function createSentWords({ keep = 8, sessions = 100, windowMs = 30_000 } = {}) {
       if (latest && latest.through == null) latest.through = through;
     },
     // The newest words typed before `ts`, unless that was too long before it.
-    find(sessionId, ts) {
+    find(sessionId, ts) { return this.row(sessionId, ts)?.text ?? null; },
+    row(sessionId, ts) {
       const when = typeof ts === 'number' ? ts : Date.parse(ts);
       if (!Number.isFinite(when)) return null;
       const row = (sent.get(sessionId) || []).findLast((one) => one.at <= when);
-      return row && when - row.at <= windowMs && when <= (row.through ?? Infinity) ? row.text : null;
+      return row && when - row.at <= windowMs && when <= (row.through ?? Infinity) ? row : null;
     },
   };
 }

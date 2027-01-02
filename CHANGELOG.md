@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.18.1 (2027-01-01)
+
+- **Messages between your agents are back in the window, and the "queued" count is right.** In sessions started with the newest Harbor, a message from another agent was counted as waiting long after it had been read, and never appeared in the conversation. Each one now shows with its sender, marked Waiting until the agent reads it.
+- **Agents reach each other without the delay.** A message could hold up the next one to the same agent for 15 seconds. It is confirmed in under a second again.
+
 ## 0.18.0 (2027-01-01)
 
 - **See which session is using your computer.** On Windows, click the three bars at the top right. The Computer card now lists every session with its share of the CPU and its memory, the biggest first, and under it the scripts that use the most and the hidden browsers. Click a session to open it. Quiet sessions are folded into one line, and the last two lines hold everything else, so the list adds up to the memory in use.

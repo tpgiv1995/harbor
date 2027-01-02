@@ -49,6 +49,13 @@
 //     relay-loop detection). Measured: Claude delivers it, keeps it in the
 //     transcript's enqueue record and hides it from the model, so the proof of
 //     delivery matches THIS send only, never an earlier identical one.
+//   - Since 2027-01-01 Claude writes that enqueue WITHOUT its words in a session
+//     that carries Harbor's own plugin (claude-line/mod: an in-process prompt
+//     hook). The words come when Claude reads the message, in a record whose
+//     `origin.hopChain` names our id. Waiting for words alone held the line to a
+//     recipient for 15 s a message and called every one unconfirmed: 60 of 94
+//     gaps between one session's messages were 15 s. So a wordless enqueue ends
+//     the wait, and the id is the proof a receipt looks for.
 // The pipe gives no reply, so delivery is proven from the transcript.
 
 const crypto = require('node:crypto');
@@ -423,9 +430,12 @@ function postMessage(record, content, { timeoutMs = 10_000, connect = net.connec
 }
 
 // Did the recipient take it? Its transcript gets a queue-operation "enqueue"
-// holding exactly the wrapped text when the message lands (or, for a session
-// that read it at once, the isMeta user record carrying it). Reads only what the
-// transcript grew by since `since` (its size before the post).
+// holding exactly the wrapped text when the message lands, or one without words,
+// and a record with our id when Claude reads it. Reads only what the transcript
+// grew by since `since` (its size before the post). A wordless enqueue counts
+// ('queued') only here, right after the post and under the sender's lock on this
+// recipient; it lands a fifth of a second after the post. One more look lets a
+// session that read the message at once give the full proof.
 async function confirmDelivery(record, content, { since = 0, timeoutMs = 15_000, pollMs = 250, sleep } = {}) {
   const file = record?.transcriptPath;
   if (!file) return { confirmed: false, reason: 'no transcript path' };
@@ -433,17 +443,20 @@ async function confirmDelivery(record, content, { since = 0, timeoutMs = 15_000,
   const deadline = Date.now() + timeoutMs;
   const scan = newScan(since);
   const want = normalized(content);
+  let wordless = false;
   do {
     const found = scanTranscript(file, scan, want);
     if (found.via) return { confirmed: true, via: found.via };
-    if (Date.now() >= deadline) break;
+    if (wordless) return { confirmed: true, via: 'queued' };
+    wordless = scan.wordless;
+    if (Date.now() >= deadline) { if (wordless) return { confirmed: true, via: 'queued' }; break; }
     await wait(pollMs);
   } while (Date.now() < deadline);
   return { confirmed: false, reason: scan.missing ? 'the recipient\'s transcript could not be read' : 'not in the transcript yet' };
 }
 
 function newScan(offset) {
-  return { offset, decoder: new StringDecoder('utf8'), carry: '', missing: false };
+  return { offset, decoder: new StringDecoder('utf8'), carry: '', missing: false, wordless: false };
 }
 
 // Claude may escape a closing tag we did not (a lookalike form): compare with
@@ -452,12 +465,15 @@ function normalized(text) {
   return String(text).replace(/<\\\//g, '</');
 }
 
+const idOf = (content) => /^<cross-session-message\b[^>]*\bhop-chain="([0-9a-f]{24})"/.exec(content)?.[1] || null;
+
 // Reads what the transcript grew by since the scan's offset, to the end, in
 // chunks, with one UTF-8 decoder across them (a character split between two
 // reads survives); never throws (a transcript that vanished or is mid-rename
 // reads as nothing new, and scan.missing says so).
 const SCAN_CHUNK = 8 * 1024 * 1024;
 function scanTranscript(file, scan, want) {
+  const id = idOf(want);
   let size = 0;
   try { size = fs.statSync(file).size; scan.missing = false; } catch { scan.missing = true; return {}; }
   if (size < scan.offset) { scan.offset = size; scan.carry = ''; scan.decoder = new StringDecoder('utf8'); return {}; }
@@ -473,10 +489,16 @@ function scanTranscript(file, scan, want) {
       const lines = (scan.carry + scan.decoder.write(buffer.subarray(0, read))).split('\n');
       scan.carry = lines.pop();
       for (const line of lines) {
-        if (!line.includes('cross-session-message')) continue;
+        if (!line.includes('cross-session-message') && !line.includes('"enqueue"')) continue;
         let obj;
         try { obj = JSON.parse(line); } catch { continue; }
-        if (obj.type === 'queue-operation' && obj.operation === 'enqueue' && normalized(obj.content) === want) return { via: 'enqueue' };
+        if (obj.type === 'queue-operation' && obj.operation === 'enqueue') {
+          if (typeof obj.content !== 'string') scan.wordless = true;
+          else if (normalized(obj.content) === want) return { via: 'enqueue' };
+        }
+        // Read: the message opened a turn (user), or came in between two steps (attachment).
+        const origin = obj.type === 'attachment' ? obj.attachment?.origin : obj.type === 'user' ? obj.origin : null;
+        if (id && origin?.kind === 'peer' && Array.isArray(origin.hopChain) && origin.hopChain.includes(id)) return { via: 'read' };
       }
     }
     return {};

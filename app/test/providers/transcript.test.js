@@ -631,6 +631,84 @@ test('a relayed message taken mid-turn settles although its remove drops the hop
   assert.deepEqual(changed, [p.blocks[0].key]);
 });
 
+// 2027-01-01, "29 queued" in a session that had read all of them, and not one of them in the window: with Harbor's own
+// plugin in a session, Claude queues a message without its words. Record shapes as Claude 2.1.358 writes them.
+const readMidTurn = (body, enqueuedAt) => ({
+  type: 'attachment', isMeta: true, timestamp: enqueuedAt, uuid: `read-${enqueuedAt}`,
+  attachment: { type: 'queued_command', prompt: relayed(body, false), commandMode: 'prompt', origin: { kind: 'peer', name: 'lane-2d', hopChain: ['71eded9884b5'], body } },
+});
+const peers = (p) => p.blocks.filter((b) => b.peer).map((b) => [b.text, b.peerFrom, b.queueState]);
+
+test('messages between sessions queued without their words are drawn when read, and none waits for ever', () => {
+  const p = new TranscriptParser();
+  const at = (s) => `2027-01-02T04:0${s}Z`;
+  p.applyLine(queueOp('enqueue', undefined, at('2:15.509')));
+  p.applyLine(queueOp('enqueue', undefined, at('2:16.100')));
+  p.applyLine(queueOp('enqueue', undefined, at('2:20.000'))); // still waits at the end
+  assert.equal(p.header.queue.waiting, 3);
+  // Two are taken together in the middle of a turn; the records follow in order, each with its entry's own time.
+  p.applyLine({ ...queueOp('remove', relayed('First letter.', false), at('2:31.000')), reason: 'absorbed_mid_turn' });
+  p.applyLine({ ...queueOp('remove', relayed('Second letter.', false), at('2:31.000')), reason: 'absorbed_mid_turn' });
+  p.applyLine(readMidTurn('First letter.', at('2:15.508'))); // a millisecond off, as measured
+  p.applyLine(readMidTurn('Second letter.', at('2:16.100')));
+  assert.deepEqual(peers(p), [['First letter.', 'lane-2d', 'delivered'], ['Second letter.', 'lane-2d', 'delivered']]);
+  assert.deepEqual(p.blocks.filter((b) => b.peer).map((b) => [b.ts, b.deliveredTs]), [[at('2:15.509'), at('2:31.000')], [at('2:16.100'), at('2:31.000')]]);
+  assert.equal(p.header.queue.waiting, 1);
+  // The third opens the next turn.
+  p.applyLine(queueOp('dequeue', undefined, at('3:00.000')));
+  p.applyLine(peerOpener('Third letter.', at('3:00.009'), 7));
+  assert.deepEqual(peers(p).at(-1), ['Third letter.', 'lane-2d', 'delivered']);
+  assert.equal(p.header.queue, null, 'nothing waits');
+  assert.equal(p.header.turn.startTs, at('3:00.009'));
+  assert.equal(peers(p).length, 3);
+});
+
+test('a typed message and another session\'s, both queued without words, each settle their own entry', () => {
+  const p = new TranscriptParser();
+  const at = (s) => `2027-01-02T04:0${s}Z`;
+  p.applyLine(queueOp('enqueue', undefined, at('2:15.000'))); // another session's
+  p.applyLine(queueOp('enqueue', undefined, at('2:18.000'))); // typed on the phone
+  // The typed one is taken first: its words name nothing, so the older entry is credited until the record gives the time.
+  p.applyLine(queueOp('remove', 'print the list', at('2:30.000')));
+  p.applyLine({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'print the list', origin: { kind: 'human' } }, timestamp: at('2:18.000'), uuid: 'typed' });
+  assert.equal(p.header.queue.oldestTs, at('2:15.000'), 'the other session\'s message still waits');
+  p.applyLine(queueOp('remove', relayed('Letter.', false), at('2:40.000')));
+  p.applyLine(readMidTurn('Letter.', at('2:15.000')));
+  assert.equal(p.header.queue, null);
+  assert.deepEqual(p.blocks.map((b) => b.text), ['print the list', 'Letter.']);
+});
+
+test('a waiting message shows the words its sender left, once, and the sender\'s note is never looked for in an old log', () => {
+  const words = require('../../src/shared/peer-words.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-words-'));
+  const before = process.env.HARBOR_INBOX_DIR;
+  process.env.HARBOR_INBOX_DIR = path.join(dir, 'inboxes');
+  try {
+    const sessionId = '0a1b2c3d-1111-2222-3333-444455556666';
+    const now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString();
+    words.note(sessionId, relayed('Ready for the check.'), undefined, now - 150);
+    const p = new TranscriptParser();
+    p.applyLine({ ...queueOp('enqueue', undefined, iso(now)), sessionId });
+    assert.deepEqual(peers(p), [['Ready for the check.', 'lane-2d', 'waiting']]);
+    assert.deepEqual(p.header.queue.from, { you: 0, peer: 1, task: 0 });
+    p.applyLine({ ...queueOp('remove', relayed('Ready for the check.', false), iso(now + 9000)), sessionId });
+    p.applyLine(readMidTurn('Ready for the check.', iso(now)));
+    assert.deepEqual(peers(p), [['Ready for the check.', 'lane-2d', 'delivered']]);
+    assert.equal(p.header.queue, null);
+    assert.equal(words.find(sessionId, iso(now - 400)), null, 'posted after the entry');
+    assert.equal(words.find(sessionId, iso(now + 11_000)), null, 'long before the entry');
+    assert.equal(words.find(sessionId, iso(now), undefined, now + 11 * 60_000), null, 'an old entry');
+    words.forget(sessionId, relayed('Ready for the check.'));
+    assert.equal(words.find(sessionId, iso(now)), null);
+    for (let i = 0; i < 20; i += 1) words.note(sessionId, `m${i}`, undefined, now + i);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'waiting', `${sessionId}.json`), 'utf8')).length, 12);
+  } finally {
+    if (before === undefined) delete process.env.HARBOR_INBOX_DIR; else process.env.HARBOR_INBOX_DIR = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a dequeue is credited the way Claude picks: a relayed message before an older background result', () => {
   const p = new TranscriptParser();
   p.applyLine(queueOp('enqueue', notice('bk0bwqp9d'), '2026-11-04T17:05:35.783Z'));

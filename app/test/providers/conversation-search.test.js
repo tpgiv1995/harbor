@@ -277,6 +277,20 @@ test('current and legacy sender messages, worker requests, and user prompts rema
   assert.equal(search('private output').rows.length, 0);
 });
 
+test('a message between sessions is found once, whether its queue entry had the words or not', async t => {
+  const { source, search, update } = fixture(t);
+  const wrapped = body => '<cross-session-message from-name="Lookout">\n' + body + '\n</cross-session-message>';
+  const entry = body => ({ type: 'queue-operation', operation: 'enqueue', ...(body ? { content: wrapped(body) } : {}), timestamp: time });
+  const read = body => ({ type: 'attachment', isMeta: true, timestamp: time, attachment: { type: 'queued_command', prompt: wrapped(body), origin: { kind: 'peer', name: 'Lookout' } } });
+  const opened = body => ({ ...prompt('Another Claude session sent a message:\n' + wrapped(body)), isMeta: true, origin: { kind: 'peer', name: 'Lookout' } });
+  await update(source('claude', [entry(), read('Anchor at dawn.'), entry(), opened('Raise the lantern.')]));
+  await update(source('claude', [entry('Mind the reef.'), read('Mind the reef.'), entry('Lower the boat.'), opened('Lower the boat.')]));
+  for (const words of ['anchor dawn', 'raise lantern', 'mind reef', 'lower boat']) {
+    const rows = search(words).rows;
+    assert.deepEqual(rows.map(r => [r.speaker, r.sender]), [['peer', 'Lookout']], words);
+  }
+});
+
 test('a selected queued delivery has one bubble, and a distinct repeat still has its own', async t => {
   const { createTranscriptProvider } = require('../../src/main/providers/transcript.js');
   const { source, search, update, reader } = fixture(t);

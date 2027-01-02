@@ -27,6 +27,17 @@ function candidate(provider, row) {
     && content.some(p => p?.type === 'image' || p?.type === 'text') && !content.some(p => p?.type === 'tool_result'));
 }
 
+// The words of another session's message in the record Claude writes when it reads it: one that opened a turn, or one
+// that came in between two steps.
+function peerReading(row) {
+  const attached = row?.type === 'attachment' && row.attachment?.type === 'queued_command';
+  const origin = attached ? row.attachment.origin : row?.type === 'user' && row.isMeta ? row.origin : null;
+  if (origin?.kind !== 'peer' || row.isSidechain) return null;
+  const words = attached ? row.attachment.prompt : row.message?.content;
+  const text = typeof words === 'string' ? words : Array.isArray(words) ? words.filter((part) => part?.type === 'text').map((part) => part.text || '').join('\n') : '';
+  return /<cross-session-message[\s>][\s\S]*<\/cross-session-message>/.exec(text)?.[0] || null;
+}
+
 function personal(block) {
   return block.kind === 'user' && !block.peer && !(block.command && block.text === 'Interrupted')
     && !/^(?:\[from: |<cross-session-message\b|<task-notification\b|<system-reminder\b|\[SYSTEM NOTIFICATION|<environment_context>|# AGENTS\.md instructions for )/i.test(block.text?.trim());
@@ -64,4 +75,4 @@ function indexer(parser, release) {
   }
   return { rows, accept };
 }
-module.exports = { candidate, personal, indexer, fromHarbor };
+module.exports = { candidate, personal, peerReading, indexer, fromHarbor };
