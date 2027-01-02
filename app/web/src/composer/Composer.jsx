@@ -466,7 +466,7 @@ export function Composer({
               <path d="M10 4.4v11.2M4.4 10h11.2" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
             </svg>
           </button>
-          {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone commands={currentCaps?.sharedCommands} text={text} keepFocus={keepFocus}
+          {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone commands={currentCaps?.sharedCommands} byUse={currentCaps?.commandsByUse} text={text} keepFocus={keepFocus}
             onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={applyCommand} />}
           {!disabled && !questionReply && !offline && (
             <button type="button" className="composer-comment" aria-label="Comment on a page or picture"

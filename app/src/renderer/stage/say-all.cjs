@@ -1,6 +1,6 @@
 'use strict';
 
-// ONE MESSAGE TO SEVERAL OPEN SESSIONS ("Losing wifi" and "I'm back" in the message box's + menu): who is listed,
+// ONE MESSAGE TO SEVERAL OPEN SESSIONS ("Losing wifi" and "I'm back" in the message box's Commands list): who is listed,
 // who is ticked, what the button says and what happens to each session. SayAll.jsx draws it. Nothing here types: a
 // send is the command bar's own send to one session, handed in and called in turn, and it never wakes a session.
 

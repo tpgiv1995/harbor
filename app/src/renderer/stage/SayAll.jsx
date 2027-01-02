@@ -5,7 +5,7 @@ import { Caret, CheckMark, CloseMark } from '../Marks.jsx';
 import say from './say-all.cjs';
 import './say-all.css';
 
-// "Losing wifi" and "I'm back" from the message box's + menu: one message to the ticked open sessions.
+// "Losing wifi" and "I'm back" from the message box's Commands list: one message to the ticked open sessions.
 // Every rule is in say-all.cjs. `input` is what say.roster() reads, taken fresh on each render; `send(row, words)`
 // is the command bar's send to that one session; `errorOf(id)` is a send that was found to have failed afterwards.
 export function SayAll({ kind, input, send, errorOf, onClose }) {

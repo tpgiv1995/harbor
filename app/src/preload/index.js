@@ -322,6 +322,11 @@ const api = {
       return () => ipcRenderer.removeListener('system-memory:update', handler);
     },
   },
+  // The browsers agents run without a window: asked only while the Computer card is open.
+  hiddenPrograms: {
+    look: () => ipcRenderer.invoke('hidden-programs:look'),
+    stop: (ids) => ipcRenderer.invoke('hidden-programs:stop', ids),
+  },
   // Questions from the hook lane (bin/harbor-ask-hook -> main/providers/ask-inbox.js).
   asks: {
     list: () => ipcRenderer.invoke('ask:list'),

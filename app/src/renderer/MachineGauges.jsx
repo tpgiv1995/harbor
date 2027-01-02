@@ -42,7 +42,7 @@ function Gauge({ name, pct, tone = 'ok', says }) {
   if (!Number.isFinite(pct)) return null;
   const whole = Math.round(pct);
   return (
-    <span className={`mem-chip tone-${tone}`} title={says.filter(Boolean).join('\n')} role="img" aria-label={`${name} ${whole} percent`} data-gauge={name}>
+    <span className={`mem-chip tone-${tone}`} title={[...says, 'Click to see what your agents have running.'].filter(Boolean).join('\n')} role="img" aria-label={`${name} ${whole} percent`} data-gauge={name}>
       <span className="mem-donut" style={{ background: `conic-gradient(currentColor ${Math.max(2, Math.min(100, pct))}%, rgba(255,255,255,.12) 0)` }}><span /></span>
       <span className="mem-label"><em>{name}</em><b>{whole}%</b></span>
     </span>
@@ -56,7 +56,8 @@ export function MachineGauges({ sample }) {
   const span = load?.cpuSpanPct;
   const commit = sample?.commitPct;
   return (
-    <span className="machine">
+    <button type="button" className="machine" aria-label="What is using this computer"
+      onClick={() => window.dispatchEvent(new Event('harbor-open-computer'))}>
       <Gauge name="CPU" pct={load?.cpuPct} tone={span >= 90 ? 'danger' : 'ok'} says={[
         `Processor: ${Math.round(load?.cpuPct)}% busy`,
         Number.isFinite(span) && `Last 30 seconds: ${Math.round(span)}%`,
@@ -70,6 +71,6 @@ export function MachineGauges({ sample }) {
         'Memory promised to programs, in RAM and the page file.',
         'At 100% programs fail and sessions stop.',
       ]} />
-    </span>
+    </button>
   );
 }

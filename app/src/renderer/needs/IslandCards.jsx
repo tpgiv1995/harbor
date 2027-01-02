@@ -6,6 +6,7 @@ import { formatGB } from '../MachineGauges.jsx';
 import { sizes, gridDimensions } from '../stage/grid-nav.cjs';
 import { ProjectIcon } from '../stage/ProjectIcon.jsx';
 import { LayoutButtons } from '../Marks.jsx';
+import { HiddenPrograms } from './HiddenPrograms.jsx';
 
 export function PlanActions({ plan, selected, header, profiles, onNewSession, close }) {
   const [confirm, setConfirm] = useState(null);
@@ -105,7 +106,7 @@ function Screen({ sharing, saveSharing, cycleSharing, onOpenPreferences, onOpenH
   </>;
 }
 
-function Computer({ sample, updates, problem, close }) {
+function Computer({ sample, updates, problem, close, sessions, onOpen }) {
   const [service, set] = useState(null);
   const [attempt, retry] = useState(0);
   const disconnected = Boolean(problem);
@@ -122,6 +123,7 @@ function Computer({ sample, updates, problem, close }) {
     <div className="island-fact">Memory in use<strong>{sample?.physTotalMB ? formatGB(sample.physUsedMB) + ' of ' + formatGB(sample.physTotalMB) : 'Unavailable'}</strong></div>
     {sample && <div className="island-fact">Committed<strong>{formatGB(sample.commitUsedMB)} of {formatGB(sample.commitLimitMB)}</strong></div>}
     {sample?.commitPct >= 75 && <p>Save your work and close unused programs to free memory.</p>}
+    <HiddenPrograms {...{ sessions, onOpen, close }} />
     <div className="island-fact">{space?.drive || 'Profile drive'}<strong>{space ? Math.floor(space.freeGB) + ' GB free' : 'Space unavailable'}</strong></div>
     {space?.freeGB < 60 && <p>Move large files to another drive or empty the Recycle Bin.</p>}
     <button className="island-command" disabled={updates.checking} onClick={() => {

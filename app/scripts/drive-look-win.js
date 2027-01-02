@@ -21,6 +21,9 @@
 // pulse of the working dots costs, off and on by turns), update (a newer version of Harbor is out: the title bar, the list, what is new, the page, skip),
 // steady (the words being typed stay where they are, whatever Harbor has to say beside them; the microphone from the + menu),
 // panel (a working session's new pictures come into the open side panel),
+// commands (the Commands list in the order of use, what acts at once above it, and the + menu without those),
+// browsers (real browsers without a window, started here for two sessions: the gauges open the card that names them, and
+// Close ends one session's and leaves the other's. The computer's own others are listed too, and never touched),
 // whole (the window as somebody has it at work: real icons with --icons <folder>, the format strip open and closed, a note
 // showing, 1 and 9 windows; look at the WHOLE picture before calling any change to the message box done).
 // A scene's assertions are geometry only; the captures are read by a person.
@@ -271,6 +274,17 @@ async function main() {
     })),
     setup: { completed: true, completedAt: null, appVersion: null },
   };
+  if (SCENES.includes('commands')) {
+    config.workflows = [{ id: 'tools', label: 'Update the tools', command: '/update-tools', cwd: APP_DIR, provider: 'claude', profile: 'current', model: 'default', effort: 'default' }];
+    const said = (text, times) => `${JSON.stringify({ display: text, timestamp: Date.now() - 60_000, sessionId: 'x' })}\n`.repeat(times);
+    fs.mkdirSync(path.join(claudeHome, 'commands'), { recursive: true });
+    fs.mkdirSync(path.join(claudeHome, 'skills', 'research'), { recursive: true });
+    fs.writeFileSync(path.join(claudeHome, 'skills', 'research', 'SKILL.md'), '---\nname: research\ndescription: Look up how the best people do it, then apply it here. More words.\n---\n');
+    const list = ['alpha', 'brief', 'handoff', 'log-session', 'orchestrate', 'pickup', 'publish', 'text'];
+    for (const name of list) fs.writeFileSync(path.join(claudeHome, 'commands', `${name}.md`), 'x');
+    fs.writeFileSync(path.join(claudeHome, 'history.jsonl'), said('/brief', 2) + said('now /pickup', 9) + said('/research this', 4));
+    fs.writeFileSync(path.join(userData, 'shared-commands.json'), JSON.stringify({ version: 1, commands: list.map((name) => ({ name, description: `What ${name} does, in a few words` })) }));
+  }
   fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify(config, null, 2));
   // Statusline tee samples, so the Plans panel shows real bars, including a nearly
   // full plan and a capped one.
@@ -417,6 +431,95 @@ async function main() {
       if (moved.includes(false)) problems.push('gauges: a figure drew more of the title bar than itself');
       step(seen.join(' | ') + ` ; ${moved.length} changes`);
       await cdp.shot('gauges-pat');
+    }
+    if (SCENES.includes('commands')) {
+      const rows = () => cdp.eval("[...document.querySelectorAll('.commands-rows button span')].map((e) => e.innerText)");
+      // A real press: the message box takes the focus back from a script's click while the cursor is in it.
+      const openList = async () => {
+        const at = await cdp.eval("(() => { const r = document.querySelector('.ubar .commands-trigger').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+        await sleep(400);
+      };
+      const acts = () => cdp.eval("[...document.querySelectorAll('.commands-acts button')].map((e) => e.innerText.trim())");
+      const key = async (k) => { for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: { Enter: 13, ArrowUp: 38, Escape: 27 }[k] }); await sleep(250); };
+      for (const [sizeName, size] of [['pat', SIZE_TABLE.pat], ['own', SIZE_TABLE.own]]) {
+        await show(2, size);
+        await waitFor(cdp, "document.querySelector('.ubar .commands-trigger') && true", 'the Commands button', 20_000);
+        await sleep(600);
+        await openList();
+        const [names, now] = [await rows(), await acts()];
+        step(names.join(' ') + ' | ' + now.join(', '));
+        // The rest is in the order of this computer's own Codex history, which is real.
+        if (names.slice(0, 3).join() !== '/pickup,/research,/brief') problems.push(`commands: not in the order of use, ${names}`);
+        if (now.join() !== "Losing wifi,I'm back,Update the tools,Handoff and compact") problems.push(`commands: at once, ${now}`);
+        await cdp.shot(`commands-${sizeName}`);
+      }
+      await cdp.send('Input.insertText', { text: 'wifi' });
+      await sleep(300);
+      await cdp.shot('commands-search');
+      if ((await rows()).length || (await acts()).join() !== 'Losing wifi') problems.push('commands: the search does not reach what acts at once');
+      await key('Enter');
+      if (!await cdp.eval("Boolean(document.querySelector('.say-all'))")) problems.push('commands: Losing wifi did not open its panel');
+      await cdp.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+      await sleep(300);
+      await openList();
+      await key('Enter');
+      const draft = await cdp.eval("document.querySelector('.ubar [contenteditable]').innerText.trim()");
+      if (draft !== '/pickup') problems.push(`commands: Enter wrote "${draft}"`);
+      await cdp.eval("document.querySelector('.ubar .attach').click()");
+      await sleep(600);
+      await cdp.shot('commands-plus');
+      const plus = await cdp.eval("[...document.querySelectorAll('.plus-menu .plus-action')].map((el) => el.innerText.trim()).join()");
+      step(plus);
+      if (/wifi|back|Handoff|Update/.test(plus) || !/Add files or photos/.test(plus)) problems.push(`commands: the + menu holds ${plus}`);
+    }
+    if (SCENES.includes('browsers')) {
+      const walk = path.join(tmp, 'walk.cjs');
+      fs.writeFileSync(walk, `require(${JSON.stringify(path.join(APP_DIR, 'node_modules', 'playwright-core'))}).chromium.launch({ headless: true, args: process.argv.slice(2) })
+        .then(async (b) => { b.on('disconnected', () => process.exit(7)); for (const page of ['Checkout', 'A page with a long title that has to end before the site beside it does, whatever the size']) await (await b.newPage()).goto(${JSON.stringify(require('node:url').pathToFileURL(tmp).href)} + '/' + page.slice(0, 8).trim() + '.html'); console.log('up'); setTimeout(() => process.exit(0), 120000); });`);
+      for (const title of ['Checkout', 'A page with a long title that has to end before the site beside it does, whatever the size']) fs.writeFileSync(path.join(tmp, `${title.slice(0, 8).trim()}.html`), `<title>${title}</title>`);
+      const started = ([session, ...args]) => new Promise((resolve, reject) => {
+        const script = spawn(process.execPath, [walk, ...args], { cwd: tmp, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, CODEX_THREAD_ID: '', CLAUDE_CODE_SESSION_ID: '', ...session } });
+        script.stdout.once('data', () => resolve(script));
+        script.once('exit', () => reject(new Error('a test browser did not start')));
+      });
+      const scripts = [];
+      try {
+        scripts.push(...await Promise.all([[{ CLAUDE_CODE_SESSION_ID: 'look-03' }], [{ CLAUDE_CODE_SESSION_ID: 'look-03' }], [{ CODEX_THREAD_ID: 'look-08' }], [{}, `--remote-debugging-port=${PORT + 7}`]].map(started)));
+        const ended = scripts.map((script) => new Promise((resolve) => { script.once('exit', resolve); }));
+        const row = (id) => `document.querySelector('[data-group="session:${id}"]')`;
+        const press = (id) => cdp.eval(`${row(id)}.querySelector('.hidden-program-end button').click()`);
+        await show(2, SIZE_TABLE.pat);
+        await cdp.eval("document.querySelector('.machine').click()");
+        await waitFor(cdp, `${row('look-03')} && ${row('look-08')} && true`, 'both sessions in the Computer card', 20_000);
+        const said = await cdp.eval(`${row('look-03')}.innerText`);
+        step(said.replace(/\s+/g, ' '));
+        if (!said.includes('2 hidden browsers · walk.cjs')) problems.push(`browsers: the row says "${said}"`);
+        for (const name of ['pat', 'max', 'wide']) { await cdp.size(SIZE_TABLE[name]); await sleep(400); await cdp.shot(`browsers-${name}`); }
+        const pages = `[...document.querySelectorAll('[data-group]')].find((el) => el.innerText.includes('2 pages open') && el.dataset.group.startsWith('folder:'))`;
+        await cdp.eval(`${pages}.querySelector('.needs-open').click()`);
+        await sleep(400);
+        if (await cdp.eval(`${pages}.querySelectorAll('li').length`) !== 2) problems.push('browsers: the pages of an open browser are not listed');
+        await cdp.shot('browsers-pages');
+        await cdp.hover('.machine');
+        await cdp.shot('browsers-gauges');
+        await cdp.hover('[data-group="session:look-03"] .needs-open');
+        await cdp.shot('browsers-hover');
+        await cdp.unhover();
+        await press('look-03');
+        await sleep(400);
+        await cdp.shot('browsers-asks');
+        if (await Promise.race([ended[0], sleep(300)]) !== undefined) problems.push('browsers: one press closed them');
+        await press('look-03');
+        const codes = await Promise.race([Promise.all(ended.slice(0, 2)), sleep(10_000)]);
+        if (!codes || codes.some((code) => code !== 7)) problems.push(`browsers: Close did not end both, ${codes}`);
+        await waitFor(cdp, `!${row('look-03')}`, 'the closed row to go', 10_000);
+        if (!await cdp.eval(`Boolean(${row('look-08')})`) || scripts[2].exitCode !== null) problems.push("browsers: the other session's browser went too");
+        await cdp.shot('browsers-closed');
+        await cdp.eval("document.querySelector('.machine').click()");
+        await sleep(400);
+        if (await cdp.eval("Boolean(document.querySelector('.needs-panel'))")) problems.push('browsers: the gauges did not close the card again');
+      } finally { for (const script of scripts) script.kill(); }
     }
     if (SCENES.includes('rail')) {
       const size = SIZE_TABLE.pat;

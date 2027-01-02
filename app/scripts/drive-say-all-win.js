@@ -41,6 +41,7 @@ function fixture() {
     'usage.getPlans': { generatedAt: new Date().toISOString(), plans: [] }, 'accounts.readEmails': {}, 'orchestration.watchSummaries': {},
     'projectIcons.list': { icons, dir: 'C:/example/icons' }, 'panel.read': { ok: true, updates: [], items: [] },
     'capabilities.get': { ok: true, capabilities: { commands: [], mcpServers: [], plugins: [], models: [], efforts: [] } },
+    'session.screen': { ok: true, configured: true, eligible: true, id: 'list', windows: [{ id: 'w1', app: 'Notepad', title: 'Plan' }] },
     'systemMemory.get': { commitPct: 41, commitUsedMB: 22000, commitLimitMB: 54000, physUsedMB: 17000, physTotalMB: 32000 },
     'cliUpdates.getState': { providers: {} },
   };
@@ -166,14 +167,27 @@ async function drive(BrowserWindow) {
     for (const slip of await run('(' + ALIGN + ')()')) if (!slips.has(slip)) slips.set(slip, name);
   }
   const panel = () => run('panel()');
-  const openMenu = async () => { await call('click(".ubar .attach")', 500); };
+  const openMenu = async () => { await call('document.querySelector(".ubar .commands-trigger").focus(); click(".ubar .commands-trigger")', 500); };
   const open = async (kind) => { await openMenu(); await call(`click('[data-act=say-${kind}]')`, 500); };
   const escape = () => call("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
 
+  // What goes into a message is behind +, Comment and Use screen with it; the line under the box holds neither.
   await setup(1422, 889, 1.8);
+  await call('click(".ubar .attach")', 500);
+  const plus = await run(`[...document.querySelectorAll('.plus-menu .plus-action')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())`);
+  assert.ok(plus.includes('Comment on a page Ctrl+Shift+P') && plus.includes('Use screen F9 to speak'), 'in the + menu: ' + plus.join(', '));
+  assert.ok(!plus.some((name) => /wifi|back|Handoff/.test(name)), 'not in the + menu: ' + plus.join(', '));
+  assert.ok(!/Comment|Use screen/.test(await run(`document.querySelector('.compose-line').innerText`)), 'not on the line');
+  await shot('0-plus');
+  await call(`click('[data-act=screen]')`, 600);
+  assert.equal(await run(`document.querySelector('dialog.screen-sheet[open] h2')?.innerText || ''`), 'Use a window with Claude');
+  await shot('0-screen');
+  await call(`[...document.querySelectorAll('.screen-sheet footer button')].find((b) => b.innerText === 'Cancel').click()`, 400);
+  assert.ok(await run(`document.querySelector('.ubar').contains(document.activeElement) && document.activeElement.isContentEditable`), 'the cursor is back in the message box, not ' + await run(`document.activeElement.outerHTML.slice(0, 200)`));
   await openMenu();
   assert.ok(await run(`!!document.querySelector('[data-act=say-wifi]') && !!document.querySelector('[data-act=say-back]')`), 'both in the menu');
-  await shot('1-plus-menu');
+  assert.equal(await run(`[...document.querySelectorAll('.commands-acts button')].map((e) => e.innerText.trim()).join()`), "Losing wifi,I'm back,Handoff and compact");
+  await shot('1-commands');
   await call(`click('[data-act=say-wifi]')`, 500);
 
   let p = await panel();
@@ -206,7 +220,7 @@ async function drive(BrowserWindow) {
   await shot('4-sending');
   await call('window.hold = null; for (const go of holding) go()', 900);
   p = await panel();
-  assert.match(p.notes.busy, /^Skipped: Claude's prompt already has text/);
+  assert.equal(p.notes.busy, 'Skipped: Something is already typed in its box. Send or clear it there first');
   assert.equal(p.notes.asks, 'Skipped: A question is open in its window');
   for (const id of ['map', 'cards', 'jobs']) assert.equal(p.notes[id], 'Sent');
   assert.equal(p.summary, 'Sent to 3 sessions. 2 sessions skipped.');

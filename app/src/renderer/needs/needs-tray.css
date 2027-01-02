@@ -160,6 +160,26 @@
 .island-grids span { display: grid; width: 34px; height: 24px; gap: 2px; margin: 0 auto 4px; }
 .island-grids i { border: 1px solid currentColor; border-radius: 1px; }
 .island-fact + p, .island-command + p { margin: -4px 10px 9px; }
+/* Browsers agents run out of sight (HiddenPrograms.jsx): one row for each session, its size in one column and the
+   way to end them in the next, whether or not a row has one. */
+.hidden-programs { margin: 4px 0 8px; padding: 4px 0; border-block: 1px solid var(--ln); }
+.hidden-program-row { display: flex; align-items: center; gap: 4px; }
+.hidden-program-row .needs-open { flex: 1; min-width: 0; }
+.hidden-program-row .needs-open:disabled { opacity: 1; cursor: default; background: transparent; }
+.hidden-program-row .needs-line { margin-left: 28px; color: var(--sub); }
+.hidden-program-size { flex: none; color: var(--tx); }
+.hidden-program-end { flex: 0 0 82px; display: flex; justify-content: flex-end; padding-right: 10px; }
+.hidden-program-end button {
+  border: 0; border-radius: 8px; padding: 6px 10px; background: var(--surface-1); color: var(--text-soft);
+  font: 400 12px/1.3 var(--font-ui); white-space: nowrap; cursor: pointer;
+}
+.hidden-program-end button:hover { background: var(--surface-3); color: var(--tx); }
+.hidden-program-end .asks, .hidden-program-end .asks:hover { background: color-mix(in srgb, var(--err) 20%, transparent); color: var(--err-text); }
+.hidden-program-pages { list-style: none; margin: 0 0 6px; padding: 0 96px 0 38px; max-height: 210px; overflow: auto; }
+.hidden-program-pages li { display: flex; gap: 10px; padding: 3px 0; font-size: 12px; color: var(--text-soft); }
+.hidden-program-pages span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden-program-pages small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--sub); }
+.hidden-programs [role=alert] { margin: 2px 10px 6px; color: var(--err); }
 .island-plans .plan-usage-row { position: relative; padding-inline: 5px; }
 .island-plans .plan-usage-row:has(.island-plan-hit:hover) { background: var(--surface-1); }
 .island-plan-hit { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; width: 100%; border-radius: 8px; }

@@ -39,8 +39,3 @@
 .sp .pv-bar .pv-comment:hover { border-color: var(--ac); }
 .sp .pv-tip { padding-inline: 6px 2px; color: var(--tx); }
 .sp-comment-intro { margin: 4px 12px; font-size: 13px; color: var(--sub); }
-.ubar-comment {
-  display: inline-flex; align-items: center; gap: 4px; background: none; color: var(--sub);
-  font: 600 12px/1.3 var(--font-ui); border: none; border-radius: 6px; padding: 2px 5px; cursor: pointer;
-}
-.ubar-comment:hover { background: var(--surface-2); color: var(--tx); }

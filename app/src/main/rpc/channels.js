@@ -2,6 +2,8 @@
 
 const LOCAL_ONLY = new Set([
   'new-session:recent', 'daemon:details',
+  // Reads this computer's programs, and closes one.
+  'hidden-programs:look', 'hidden-programs:stop',
   'session:message-path', 'session:folder-facts',
   'session:later',
   'session:edit-send', 'session:move-send', 'session:take-back', 'session:side-question', 'session:screen',
@@ -344,6 +346,8 @@ const METHOD_NAMES = [
   'usage:get-lean',
   'usage:set-lean',
   'system-memory:get',
+  'hidden-programs:look',
+  'hidden-programs:stop',
   'ask:list',
   'ask:answer',
   'ask:decline',

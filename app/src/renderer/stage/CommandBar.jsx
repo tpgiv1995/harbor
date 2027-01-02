@@ -14,7 +14,7 @@ import reference from './session-reference.cjs';
 import { SessionLine } from './WindowSwitch.jsx';
 import { CommentIcon, useCommentDraft } from '../panel/PointComments.jsx';
 import { SharedCommands } from './SharedCommands.jsx';
-import { ScreenControl } from './ScreenControl.jsx';
+import { Display, ScreenControl } from './ScreenControl.jsx';
 import slashTokens from './slash-tokens.cjs';
 import handoffChainLib from './handoff-chain.cjs';
 import { ComposeEditor } from './ComposeEditor.jsx';
@@ -158,6 +158,7 @@ export function CommandBar({
   appendSessionDraft,
 }) {
   const screenSlot = useRef(null);
+  const [screenReady, setScreenReady] = useState(false);
   const questionReply = useQuestionReply(session?.id);
   const [questionReplyError, setQuestionReplyError] = useState(null);
   const { profiles, workflows } = useProfiles();
@@ -686,8 +687,7 @@ export function CommandBar({
   };
 
   const togglePlusMenu = () => {
-    // "Losing wifi" and "I'm back" go to other sessions, so they are there whatever the selected one can take.
-    if (!canType && !liveVoice && !onSayAll) return;
+    if (!canType && !liveVoice) return;
     if (!plusMenuOpen && attachRef.current) {
       const rect = attachRef.current.getBoundingClientRect();
       setPlusMenuPos({ bottom: window.innerHeight - rect.top + 8, right: window.innerWidth - rect.right });
@@ -702,11 +702,6 @@ export function CommandBar({
     setText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${snippet}`);
     setPlusMenuOpen(false);
     inputRef.current?.focus();
-  };
-
-  const launchWorkflow = async (id) => {
-    setPlusMenuOpen(false);
-    await onRunWorkflow(id);
   };
 
   const displayTitle = session
@@ -742,9 +737,21 @@ export function CommandBar({
                 : null;
   const runHandoffChain = () => {
     if (handoffDisabledReason) return;
-    setPlusMenuOpen(false);
     onHandoffChain?.();
   };
+  // What the Commands list does at once (until 2027-01-01 in the + menu, which is for what goes into a message).
+  // The two wifi messages go to other sessions, so they are there whatever the selected one can take.
+  const barActions = [
+    onSayAll && { id: 'say-wifi', label: 'Losing wifi', icon: <IconWifiOff />, run: () => onSayAll('wifi'),
+      title: 'Tell the sessions you tick to get to a safe stopping point' },
+    onSayAll && { id: 'say-back', label: "I'm back", icon: <IconWifi />, run: () => onSayAll('back'),
+      title: 'Tell the sessions you tick to check what died and carry on' },
+    ...(canType && caps ? availableWorkflows : []).map(({ id, label, slash }) => ({ id: 'workflow-' + id, label, icon: <IconWorkflow />,
+      run: () => onRunWorkflow(id), title: 'Opens a new window and runs ' + (slash || label) })),
+    session && (session.provider || 'claude') === 'claude' && { id: 'handoff', icon: <IconHandoff />, run: runHandoffChain,
+      label: chainActive ? 'Handoff running…' : 'Handoff and compact', disabled: Boolean(handoffDisabledReason),
+      title: handoffDisabledReason || 'Runs /handoff, then /compact, then /pickup in this session' },
+  ].filter(Boolean);
   const projectName = session?.project || '~';
   const provider = providerIdentity(session?.provider);
   const displayModel = header?.model || providerModel(session?.model, session?.modelLabel);
@@ -1014,9 +1021,9 @@ export function CommandBar({
               ref={attachRef}
               type="button"
               className={`attach${plusMenuOpen ? ' open' : ''}`}
-              title="Voice, files, folders, slash commands…"
+              title="Files, comment, use screen, voice, send later…"
               onClick={togglePlusMenu}
-              disabled={!canType && !liveVoice && !onSayAll}
+              disabled={!canType && !liveVoice}
               aria-expanded={plusMenuOpen}
               aria-haspopup="menu"
             >
@@ -1114,15 +1121,11 @@ export function CommandBar({
               </button>
             ) : null}
             </div>
-              {session && <ScreenControl key={'screen-' + session.id} session={session} slot={screenSlot} working={pending || atWork}
+              {session && <ScreenControl key={'screen-' + session.id} session={session} slot={screenSlot} working={pending || atWork} onReady={setScreenReady}
                 compact={!canType || !!questionReply || !mentionSessions} micBusy={['recording', 'requesting', 'transcribing'].includes(voiceState.phase)} />}
-              {canType && !questionReply && onComment && (
-                <button type="button" className="ubar-comment" title="Comment on a page or picture (Ctrl+Shift+P)" onClick={onComment}>
-                  <CommentIcon size={14} />Comment
-                </button>
-              )}
-              {canType && !questionReply && <SharedCommands key={session?.id} lastPick={lastPick} commands={currentCaps?.sharedCommands} text={text}
-                onOpen={() => setSlashDismissed(true)} onPick={applyCommand} />}
+              <SharedCommands key={session?.id} lastPick={lastPick} commands={canType && !questionReply ? currentCaps?.sharedCommands : undefined}
+                byUse={currentCaps?.commandsByUse} actions={barActions} text={text}
+                onOpen={() => setSlashDismissed(true)} onPick={applyCommand} />
               {session ? (
                 <button
                   type="button"
@@ -1220,20 +1223,6 @@ export function CommandBar({
                 onSchedule({ sessionId: session.id, provider: session.provider, home: session.home, title: session.title || session.project,
                   text, attachments: attachments.map(({ kind, path }) => ({ kind, path })) });
               }}>Send later</button>}
-            {onSayAll ? <div className="cap-sec">
-              <button type="button" className="plus-action" role="menuitem" data-act="say-wifi"
-                title="Tell the sessions you tick to get to a safe stopping point"
-                onClick={() => { setPlusMenuOpen(false); onSayAll('wifi'); }}>
-                <IconWifiOff />
-                <span>Losing wifi</span>
-              </button>
-              <button type="button" className="plus-action" role="menuitem" data-act="say-back"
-                title="Tell the sessions you tick to check what died and carry on"
-                onClick={() => { setPlusMenuOpen(false); onSayAll('back'); }}>
-                <IconWifi />
-                <span>I&apos;m back</span>
-              </button>
-            </div> : null}
             <div className="cap-sec">
               {/* Two different things: the first writes what is said into this draft, the second is a spoken
                   conversation with an agent that can read and drive the open sessions. */}
@@ -1284,24 +1273,28 @@ export function CommandBar({
                 </>
               ) : null}
             </div>
+            {canType && ((onComment && !questionReply) || screenReady) ? <div className="cap-sec">
+              {onComment && !questionReply ? <button type="button" className="plus-action" role="menuitem" data-act="comment"
+                title="Pick a page or picture, mark a spot, and say what to change"
+                onClick={() => { setPlusMenuOpen(false); onComment(); }}>
+                <CommentIcon size={16} />
+                <span>Comment on a page</span>
+                <kbd>Ctrl+Shift+P</kbd>
+              </button> : null}
+              {screenReady ? <button type="button" className="plus-action" role="menuitem" data-act="screen" aria-haspopup="dialog"
+                title="Give this agent one task in a window you pick"
+                onClick={() => { setPlusMenuOpen(false); window.dispatchEvent(new CustomEvent('harbor-screen', { detail: session.id })); }}>
+                <Display size={16} />
+                <span>Use screen</span>
+                <kbd>F9 to speak</kbd>
+              </button> : null}
+            </div> : null}
             {!canType ? null : capsError ? (
               <div className="cap-empty">could not read capabilities: {capsError}</div>
             ) : !caps ? (
               <div className="cap-empty">reading capabilities…</div>
             ) : (
               <>
-                {availableWorkflows.length ? (
-                  <div className="cap-sec">
-                    <div className="cap-sec-h">Workflows</div>
-                    {availableWorkflows.map(({ id, label }) => (
-                      <button key={id} type="button" className="plus-action" role="menuitem" onClick={() => launchWorkflow(id)}>
-                        <IconWorkflow />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-
                 <div className="cap-sec">
                   <button type="button" className="plus-action" role="menuitem" onClick={attach}>
                     <IconAttach />
@@ -1310,17 +1303,6 @@ export function CommandBar({
                   <button type="button" className="plus-action" role="menuitem" onClick={attachFolder}>
                     <IconFolder />
                     <span>Add folder</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="plus-action"
-                    role="menuitem"
-                    disabled={Boolean(handoffDisabledReason)}
-                    title={handoffDisabledReason || 'Runs /handoff, then /compact, then /pickup in this session'}
-                    onClick={runHandoffChain}
-                  >
-                    <IconHandoff />
-                    <span>{chainActive ? 'Handoff chain running…' : 'Handoff and compact'}</span>
                   </button>
                 </div>
 

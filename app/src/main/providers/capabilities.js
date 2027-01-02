@@ -11,6 +11,7 @@
 
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { aliasTargetsFrom, createModelCatalog, labelForId, pickerIdsFrom } = require('./model-catalog.js');
 const planModels = require('./plan-models.js');
@@ -23,6 +24,7 @@ const { GEMINI_PERMISSIONS } = require('../../shared/gemini-permission.cjs');
 const { codexDefaultPermission, geminiDefaultPermission } = require('../../shared/preferences.cjs');
 const { readDir, isFolder, readFrontmatter } = require('./skill-files.js');
 const { codexMenu } = require('./codex-commands.js');
+const { base, createCommandUses } = require('./command-uses.js');
 const { workflowSupport } = require('../../shared/workflow-support.cjs');
 const { geminiMenu } = require('./gemini-commands.js');
 const { geminiModelOptions, readGeminiCatalog } = require('./gemini-model-catalog.js');
@@ -421,7 +423,15 @@ async function enumeratePlugins(home, settings) {
 // A local command list is an opt-in shared by both clients. Only the names and
 // descriptions travel. A shared prompt is never a CLI capability: first commands,
 // workflows, and older clients must not mistake one for a native slash command.
-async function withSharedCommands(menu, configFile) {
+//
+// The list stands in the order of use (command-uses.js), and a skill or command of this session's own that is typed
+// often stands in it too: the ones typed most were not in the shared list at all.
+const OFTEN = 3; // times in the last 90 days
+const brief = (text) => {
+  const first = String(text || '').split(/(?<=[.!?])\s/)[0];
+  return first.length <= 110 ? first : first.slice(0, 110).replace(/[\s,;:.-]+\S*$/, '') + '…';
+};
+async function withSharedCommands(menu, configFile, uses) {
   if (!configFile || !['claude', 'codex', 'gemini', 'cursor'].includes(menu.provider || 'claude')) return menu;
   const file = path.join(path.dirname(configFile), 'shared-commands.json');
   const doc = await readJson(file);
@@ -438,7 +448,18 @@ async function withSharedCommands(menu, configFile) {
     sharedCommands.push({ name, source: claude ? 'user' : 'shared',
       description: typeof row.description === 'string' ? row.description : '' });
   }
-  return sharedCommands.length ? { ...menu, sharedCommands } : menu;
+  if (!sharedCommands.length) return menu;
+  const used = await uses?.counts().catch(() => null);
+  if (!used) return { ...menu, sharedCommands };
+  for (const row of menu.commands) {
+    const key = '/' + base(row.name);
+    if (row.source === 'built-in' || seen.has(key) || used(row.name).recent < OFTEN) continue;
+    seen.add(key);
+    sharedCommands.push({ name: row.name, source: row.source, description: brief(row.description) });
+  }
+  const count = new Map(sharedCommands.map((row) => [row, used(row.name)]));
+  sharedCommands.sort((a, b) => count.get(b).recent - count.get(a).recent || count.get(b).all - count.get(a).all);
+  return { ...menu, sharedCommands, commandsByUse: count.get(sharedCommands[0]).all > 0 };
 }
 
 function createCapabilitiesProvider(deps = {}) {
@@ -446,6 +467,10 @@ function createCapabilitiesProvider(deps = {}) {
   if (!accounts || typeof accounts.resolveSession !== 'function') {
     throw new TypeError('capabilities provider requires an accounts provider with resolveSession(id)');
   }
+  const uses = deps.commandUses || (deps.profiles ? createCommandUses({ homes: () => [
+    ...['.claude', '.codex'].map((name) => path.join((deps.homedir || os.homedir)(), name)),
+    ...deps.profiles().filter((p) => ['claude', 'codex'].includes(p.provider || 'claude')).map((p) => p.configHome),
+  ] }) : null);
 
   // Static scaffolding present regardless of whether a home resolves; the
   // live/per-home lists are layered on when a home is known.
@@ -613,7 +638,7 @@ function createCapabilitiesProvider(deps = {}) {
     return result;
   };
 
-  return { get: async (sessionId, hints) => withSharedCommands(await get(sessionId, hints), deps.configFile) };
+  return { get: async (sessionId, hints) => withSharedCommands(await get(sessionId, hints), deps.configFile, uses) };
 }
 
 module.exports = {

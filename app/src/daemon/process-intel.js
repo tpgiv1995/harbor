@@ -18,8 +18,9 @@ function loadNative() {
   const openProcess = kernel32.func('OpenProcess', 'void*', ['uint32', 'int32', 'uint32']);
   const closeHandle = kernel32.func('CloseHandle', 'int32', ['void*']);
   const lastError = kernel32.func('GetLastError', 'uint32', []);
+  const readMemory = kernel32.func('ReadProcessMemory', 'int32', ['void*', 'uint64', 'void*', 'uint64', 'void*']);
   const mismatch = 0xc0000004 | 0;
-  const offsets = { next: 0, created: 0x20, user: 0x28, kernel: 0x30, nameLen: 0x38, namePtr: 0x40, pid: 0x50, ppid: 0x58, workingSet: 0x90, privateBytes: 0xc8 };
+  const offsets = { next: 0, privateSet: 0x08, created: 0x20, user: 0x28, kernel: 0x30, nameLen: 0x38, namePtr: 0x40, pid: 0x50, ppid: 0x58, workingSet: 0x90, privateBytes: 0xc8 };
   let buffer = Buffer.alloc(2 * 1024 * 1024);
   const returned = Buffer.alloc(4);
   return {
@@ -45,6 +46,7 @@ function loadNative() {
           created: buffer.readBigInt64LE(offset + offsets.created),
           cpuUsec: Number((buffer.readBigInt64LE(offset + offsets.user) + buffer.readBigInt64LE(offset + offsets.kernel)) / 10n),
           workingSet: Number(buffer.readBigUInt64LE(offset + offsets.workingSet)),
+          privateSet: Number(buffer.readBigUInt64LE(offset + offsets.privateSet)),
           privateBytes: Number(buffer.readBigUInt64LE(offset + offsets.privateBytes)),
         });
         const next = buffer.readUInt32LE(offset + offsets.next);
@@ -68,6 +70,32 @@ function loadNative() {
         const relative = Number(output.readBigUInt64LE(8) - BigInt(koffi.address(output)));
         if (relative < 0 || relative + length > output.length) return { ok: false, error: 'cmdline pointer outside buffer' };
         return { ok: true, cmdline: output.toString('utf16le', relative, relative + length) };
+      } finally { closeHandle(handle); }
+    },
+    // A process's folder, and the variables it was started with that are NAMED here. An environment holds keys and
+    // passwords too: nothing but the names asked for leaves this function.
+    origin(pid, names) {
+      const handle = openProcess(0x1010, 0, pid);
+      if (!handle) return null;
+      const read = (address, size) => {
+        const out = Buffer.alloc(size);
+        return size && readMemory(handle, address, out, size, null) ? out : null;
+      };
+      try {
+        const basic = Buffer.alloc(48);
+        if (queryProcess(handle, 0, basic, basic.length, null) !== 0) return null;
+        const params = read(basic.readBigUInt64LE(8) + 0x20n, 8)?.readBigUInt64LE(0);
+        const block = params ? read(params, 0x3f8) : null;
+        if (!block) return null;
+        const folder = read(block.readBigUInt64LE(0x40), block.readUInt16LE(0x38))?.toString('utf16le') || null;
+        const size = Math.min(Number(block.readBigUInt64LE(0x3f0)), 1024 * 1024);
+        const text = read(block.readBigUInt64LE(0x80), size)?.toString('utf16le') || '';
+        const env = {};
+        for (const line of text.split('\0')) {
+          const at = line.indexOf('=');
+          if (at > 0 && names.includes(line.slice(0, at))) env[line.slice(0, at)] = line.slice(at + 1);
+        }
+        return { folder, env };
       } finally { closeHandle(handle); }
     },
   };
@@ -163,4 +191,4 @@ function createProcessIntel(options = {}) {
   return { start, stop, refresh, info, tree, find, cmdline, alive, cpuTable, orphanTable, age, get available() { return !failure && Boolean(table); }, get reason() { return failure?.message || null; } };
 }
 
-module.exports = { createProcessIntel, FILETIME_EPOCH_MS, DEFAULT_REFRESH_MS, DEFAULT_STALE_MS };
+module.exports = { createProcessIntel, loadNative, FILETIME_EPOCH_MS, DEFAULT_REFRESH_MS, DEFAULT_STALE_MS };

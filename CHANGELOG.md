@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16.0 (2027-01-01)
+
+- **See the browsers your agents run out of sight.** On Windows, click the gauges at the top right, or open Computer in the control center. Each session that has browsers without a window is listed with how many, the script that runs them, their memory and their share of the processor. Click a session to open it, or press Close twice to end its browsers. A browser your agents share shows its open pages, and a running Linux machine, where Android test phones live, is listed too.
+- **Commands you use most come first.** The Commands list under the message box stands in the order you typed them over the last 90 days, in Claude and in Codex. A skill you type often joins the list, even if it is not a shared command.
+- **What acts at once moved from + to Commands.** Losing wifi, I'm back, your own workflows, and Handoff and compact are buttons above the list. Commands is there without a shared list, too.
+- **Comment and Use screen moved into +.** The line under the message box holds the chat's name, Commands, and the model. Ctrl+Shift+P and F9 work as before, and a running screen task keeps its Stop above the message box.
+
 ## 0.15.2 (2027-01-01)
 
 - **Read screen tasks on a phone.** The chat now shows the task you typed or spoke. Tap its label to see the instructions Harbor sent with it, just as on the desktop.

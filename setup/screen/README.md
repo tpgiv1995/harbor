@@ -1,6 +1,6 @@
 # Screen control
 
-In a live Harbor chat on Windows, choose **Use screen** under the message box. Select one open window and tell the current agent what to do.
+In a live Harbor chat on Windows, choose **+** beside the message box, then **Use screen**. Select one open window and tell the current agent what to do.
 
 * **In background** uses Windows accessibility controls. Your pointer and the front window stay where you left them. You can use your mouse. Typing stops the task. If the window exposes no controls, try Watch.
 * **Watch** brings that app forward. A strip names the agent and has a **Stop** button. Clicking, moving the pointer, typing, or pressing Esc stops the task.

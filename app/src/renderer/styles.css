@@ -4413,10 +4413,11 @@ a.upd-btn { text-decoration: none; }
   color: var(--text-soft);
   font: 600 12px var(--font-ui);
 }
-.plus-action-icon {
+.plus-action > svg {
   flex: 0 0 auto;
   opacity: 0.82;
 }
+.plus-action kbd { margin-left: auto; font: 400 11.5px var(--font-ui); color: var(--sub); white-space: nowrap; }
 .plus-action:hover { background: var(--surface-2); color: var(--tx); }
 .plus-action:disabled { opacity: 0.45; cursor: default; }
 .plus-action:disabled:hover { background: none; color: inherit; }
@@ -9769,8 +9770,13 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 
 /* Processor, RAM and commit in the title bar (MachineGauges.jsx): a ring, and beside it the name over the figure, so
    three fit where one long line stood. The figure keeps the room of "100%": nothing beside it moves as it changes. */
-.machine { display: flex; align-items: center; gap: 2px; padding: 0 6px; }
-.machine .mem-chip { gap: 7px; padding: 0 6px; cursor: default; }
+.machine {
+  display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px; border: 0; border-radius: 10px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer; -webkit-app-region: no-drag;
+}
+.machine:hover { background: var(--surface-2); }
+.machine:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
+.machine .mem-chip { gap: 7px; padding: 0 6px; cursor: inherit; }
 .mem-donut {
   width: 20px;
   height: 20px;

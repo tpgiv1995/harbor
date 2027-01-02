@@ -4,7 +4,7 @@ import { dictate } from './screen-voice.js';
 import './screen.css';
 
 const names = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', cursor: 'Cursor' };
-function Display({ size = 15 }) {
+export function Display({ size = 15 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d="M9 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v7M6 21h5m-1 0v-4" />
@@ -235,15 +235,21 @@ export function useScreenStatus(sessionId, paneId) {
   return current?.sessionId === sessionId && current?.paneId === paneId ? current : null;
 }
 
-export function ScreenControl({ session, compact, slot, micBusy, working }) {
+// Use screen stands in the message box's + menu (Pat, 2027-01-01), which opens this by the `harbor-screen` event.
+// `onReady` tells the menu whether this session can. What runs, and its Stop, stay in the strip above the box.
+export function ScreenControl({ session, compact, slot, micBusy, working, onReady }) {
   const [sheet, open] = useState(null);
-  const trigger = useRef(null);
   const sessionId = session?.id;
   const api = window.harbor?.session;
   const agent = names[session?.provider] || 'Claude';
   const state = useScreenStatus(sessionId, session?.paneId);
   const running = state?.running, request = state?.pending, ended = state?.ended;
   const enabled = state?.configured && state.eligible && !compact;
+  const ready = Boolean(enabled && !running);
+  useEffect(() => {
+    onReady(ready);
+    return () => onReady(false);
+  }, [ready, onReady]);
   const stop = () => api.screen({ sessionId, action: 'stop' });
   const show = spoken => {
     if (sheet || running || !enabled) return;
@@ -273,10 +279,6 @@ export function ScreenControl({ session, compact, slot, micBusy, working }) {
   const owner = running && (names[running.provider] || 'An agent');
   const banner = running || request || ended;
   return <>
-    {enabled && !running && <button ref={trigger} type="button" className="ubar-comment screen-trigger"
-      title="Use a window. Press F9 to speak a task and watch." aria-haspopup="dialog" aria-expanded={!!sheet} onClick={() => show(false)}>
-      <Display />Use screen <kbd>F9<span> to speak</span></kbd>
-    </button>}
     {slot.current && banner && createPortal(<div className="screen-banner" role="status">
       <Display size={17} />
       {running ? <>
@@ -293,6 +295,6 @@ export function ScreenControl({ session, compact, slot, micBusy, working }) {
       </>}
     </div>, slot.current)}
     {sheet && <ScreenSheet {...sheet} working={working} sessionId={sessionId} agent={agent} api={api}
-      close={() => { open(null); trigger.current?.focus({ preventScroll: true }); }} />}
+      close={() => { open(null); requestAnimationFrame(() => window.dispatchEvent(new Event('harbor-focus-composer'))); }} />}
   </>;
 }

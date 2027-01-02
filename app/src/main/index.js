@@ -23,6 +23,7 @@ const {
 const { createHistoryProvider } = require('./providers/history.js');
 const { createSystemMemoryProvider } = require('./providers/system-memory.js');
 const { createLoadReader } = require('./providers/system-load.js');
+const { createHiddenPrograms } = require('./providers/hidden-programs.js');
 const { createAskInbox } = require('./providers/ask-inbox.js');
 const { createTitlesProvider, createDescriber, scheduleTitler: scheduleTitlesProvider } = require('./providers/titles.js');
 const { createConfigStore, resolveConfigFile } = require('./config/store.js');
@@ -387,6 +388,7 @@ let rendererDeaths = { count: 0, at: 0 };
 let badgeUnsupportedLogged = false;
 let daemonBanner = null; // 'ok' | { error, protocol?, schemaVersion? }
 let systemMemory = null; // the commit meter (providers/system-memory.js)
+let hiddenPrograms = null; // the browsers agents run without a window (providers/hidden-programs.js)
 let askInbox = null; // questions arriving through bin/harbor-ask-hook (providers/ask-inbox.js)
 let sessionStorePolicy = null;
 let pendingNewSessionIntent = null;
@@ -1655,6 +1657,8 @@ function registerIpc() {
   });
 
   ipcMain.handle('system-memory:get', () => systemMemory?.current() || null);
+  ipcMain.handle('hidden-programs:look', () => hiddenPrograms?.look() || { supported: false, items: [] });
+  ipcMain.handle('hidden-programs:stop', (_event, ids) => hiddenPrograms?.stop(ids) || { ok: false, reason: 'Harbor is still starting' });
   // The hook lane for questions: list what is pending, answer, or decline.
   ipcMain.handle('ask:list', () => askInbox?.list() || []);
   ipcMain.handle('ask:answer', (_event, { id, ...payload } = {}) => (
@@ -3570,7 +3574,7 @@ app.whenReady().then(async () => {
     profiles: harborConfig.profiles,
     launchedHome: (id) => sidebarBridge?.getLaunchedHome?.(id) ?? null,
   });
-  capabilitiesProvider = createCapabilitiesProvider({ accounts: accountsProvider, configFile: resolveConfigFile({ app }) });
+  capabilitiesProvider = createCapabilitiesProvider({ accounts: accountsProvider, configFile: resolveConfigFile({ app }), profiles: () => harborConfig.profiles || [] });
   connectionsProvider = createMcpConnections({
     // The session's config home (the same resolution the capability menu
     // uses, with the window's plan as the fallback a brand-new session needs)
@@ -3725,6 +3729,7 @@ app.whenReady().then(async () => {
     notify: e2eMode ? null : (title, body) => platform.notify(title, body),
     log: (line) => { console.warn(line); lifecycle.note('system-memory', { message: line }); },
   });
+  hiddenPrograms = createHiddenPrograms({ kill: guardedKill, log: (message) => lifecycle.note('hidden-programs', { message }) });
   systemMemory.subscribe((sample) => sendToRenderer('system-memory:update', sample));
   systemMemory.start();
 
@@ -3883,6 +3888,7 @@ function shutdownApp() {
   shuttingDown = true;
   clearInterval(usageTimer);
   systemMemory?.stop();
+  hiddenPrograms?.close();
   askInbox?.stop();
   daemonWatchdog?.stop();
   notifier?.destroy();

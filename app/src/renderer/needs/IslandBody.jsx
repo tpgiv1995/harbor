@@ -68,14 +68,18 @@ export function useIsland(waiting, reset) {
       e.preventDefault();
       e.stopImmediatePropagation();
     };
-    const outside = e => { if (!bar.current?.contains(e.target)) close(); };
+    // The gauges are a button for the Computer card: their own click closes it again.
+    const outside = e => { if (!bar.current?.contains(e.target) && !e.target.closest?.('.machine')) close(); };
     const plans = () => choose('Plans');
+    const computer = () => { if (shape === 'card' && card === 'Computer') close(); else choose('Computer'); };
     window.addEventListener('keydown', key, true);
     window.addEventListener('harbor-open-plans', plans);
+    window.addEventListener('harbor-open-computer', computer);
     if (open) window.addEventListener('pointerdown', outside, true);
     return () => {
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('harbor-open-plans', plans);
+      window.removeEventListener('harbor-open-computer', computer);
       window.removeEventListener('pointerdown', outside, true);
     };
   }, [view, waiting, last]);

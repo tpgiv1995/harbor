@@ -1,5 +1,4 @@
-.screen-trigger { white-space: nowrap; flex-shrink: 0; }
-.screen-trigger kbd, .screen-banner kbd {
+.screen-banner kbd {
   color: inherit; opacity: .83; font: 550 11px/1.2 var(--font-ui); font-variant-numeric: tabular-nums;
 }
 .screen-banner {
@@ -54,25 +53,6 @@
 .screen-banner .screen-stop { background: #ac2938; color: #fff; }
 .screen-banner .screen-stop:hover { background: #c73342; }
 .screen-sheet button:disabled { opacity: .55; cursor: default; }
-/* The rail can use 420px even in a 960px window. Leave room for both
-   the destination and the current send state on the same line. */
-.compose-line:has(.screen-trigger) .ubar-status:not(:empty) { flex: 1 0 108px; }
-.compose-line:has(.screen-trigger) .mswitch { max-width: 212px; }
-@container ubar (max-width: 805px) {
-  .screen-trigger kbd span { display: none; }
-  .compose-line:has(.screen-trigger) { gap: 4px; padding-inline: 2px; }
-  .compose-line:has(.screen-trigger) > button { padding-inline: 3px; }
-}
-@container ubar (max-width: 688px) {
-  .compose-line:has(.screen-trigger) > .ubar-comment > svg { display: none; }
-  .compose-line:has(.screen-trigger) .ubar-status:not(:empty) { flex-basis: 84px; }
-  .compose-line:has(.screen-trigger) .mswitch { gap: 3px; max-width: clamp(138px, 100cqi - 378px, 212px); }
-  .compose-line:has(.screen-trigger) .mswitch .eff { flex: none; }
-}
-@container ubar (max-width: 625px) {
-  .compose-line:has(.screen-trigger) .ustat-title :is(.pjdot, .pj-icon),
-  .compose-line:has(.ubar-status:not(:empty)) .screen-trigger kbd { display: none; }
-}
 .screen-inner .screen-full { margin-top: -10px; overflow-wrap: anywhere; }
 .screen-mode .screen-remote { color: var(--ac2); }
 .screen-inner select { padding-inline-end: 26px; text-overflow: ellipsis; }

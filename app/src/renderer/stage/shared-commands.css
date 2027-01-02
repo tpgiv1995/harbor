@@ -28,15 +28,24 @@
 }
 .commands-picker input::placeholder { color: var(--sub); }
 .commands-picker.phone input { min-height: 44px; font-size: 16px; }
+.commands-list { display: flex; flex-direction: column; min-height: 0; }
 .commands-rows { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* What acts at once, apart from what goes into the draft: two to a line, or one when a name needs the room. */
+.commands-acts { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 6px; margin-bottom: 6px; }
+.commands-acts:not(:last-child) { border-bottom: 1px solid var(--ln); }
+.commands-acts button { flex: 1 0 40%; display: flex; align-items: center; gap: 8px; min-width: max-content; min-height: 34px; padding: 6px 10px; text-align: left; background: var(--surface-1); }
+.commands-acts button:disabled { opacity: 0.45; cursor: default; }
+.commands-acts button:disabled:hover { background: var(--surface-1); }
+.commands-acts svg { flex: none; width: 15px; height: 15px; color: var(--sub); }
+.commands-acts span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commands-rows button { display: block; width: 100%; min-height: 44px; padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
 .commands-rows span { font-weight: 600; }
 .commands-rows small { display: block; margin-top: 2px; font-size: 0.94em; color: var(--sub); }
 .commands-picker p { margin: 8px 10px; color: var(--sub); }
 .commands-picker button:hover { background: var(--ln2); }
-.commands-picker input:focus ~ .commands-rows [aria-selected="true"] { background: rgb(var(--ac-rgb) / 18%); }
+.commands-picker input:focus ~ .commands-list [aria-selected="true"] { background: rgb(var(--ac-rgb) / 18%); }
 .commands-trigger:focus-visible, .commands-picker :focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
-.commands-heading strong span { color: var(--sub); font-weight: 400; margin-left: 3px; font-variant-numeric: tabular-nums; }
+.commands-heading strong span { color: var(--sub); font-weight: 400; margin-left: 3px; }
 /* In the space above a phone keyboard the close button shares the search row. */
 .commands-picker.phone.compact .commands-heading { position: absolute; right: 8px; top: 8px; padding: 0; }
 .commands-picker.phone.compact .commands-heading strong { display: none; }
