@@ -86,9 +86,8 @@ test('MOBILE-PARITY-7: composer ships voice-to-draft, slash palette, formatting 
   const live = source('voice/use-live-voice.js');
 
   assert.match(voiceDraft, /whisper:transcribe/);
-  assert.match(composer, /composer-mic/);
-  assert.match(composer, /composer-live-voice/);
-  assert.match(composer, /composer-format-toggle/);
+  for (const id of ['photos', 'comment', 'format', 'dictate', 'live-voice']) assert.match(composer, new RegExp(`id: '${id}'`), `${id} is in the + menu`);
+  for (const id of ['say-wifi', 'say-back']) assert.match(composer, new RegExp(`id: '${id}'`), `${id} is above the list of commands`);
   assert.match(slash, /classifySlashTokens/);
   assert.match(slash, /SlashPalette/);
   assert.match(format, /applyFormat/);

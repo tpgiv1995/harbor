@@ -6,15 +6,14 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   font: 15px/1.4 var(--font-ui); text-align: left;
 }
-.phone-points button, .composer-comment {
+.phone-points button {
   display: inline-flex; align-items: center; justify-content: center;
   font: 600 14px/1.35 var(--font-ui); background: none; color: var(--sub);
   min-width: 44px; min-height: 44px; border: none; border-radius: 10px; cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.phone-points button:active, .composer-comment:active { background: var(--surface-2); }
-.phone-points button:focus-visible, .composer-comment:focus-visible { outline: 2px solid var(--ac); }
-.composer-comment { gap: 5px; flex: none; padding: 0 5px; font-size: 13px; }
+.phone-points button:active { background: var(--surface-2); }
+.phone-points button:focus-visible { outline: 2px solid var(--ac); }
 .pp-head, .pp-foot { display: flex; align-items: center; gap: 4px; padding: 5px 8px; }
 .pp-head { border-bottom: 1px solid var(--ln); }
 .pp-head strong {
@@ -44,29 +43,6 @@
 .pp-empty, .pp-status { padding: 18px; line-height: 1.5; color: var(--sub); }
 .pp-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   flex-direction: column; gap: 16px; text-align: center; z-index: 3; background: rgb(12 13 18 / 88%); color: var(--tx); }
-/* Stop and Send keep their full targets and separation. Compact the
-   labels first so both choices still have words on a narrow phone. */
-@media (max-width: 400px) {
-  .composer-bar:has(.composer-stop) .composer-comment { padding: 0 2px; }
-  .composer-bar:has(.composer-stop) .composer-comment { gap: 3px; }
-  .composer-bar:has(.composer-stop) .composer-comment svg { width: 14px; }
-  .composer-bar:has(.composer-stop) .commands-trigger { padding-inline: 4px; font-size: 13px; }
-}
-@media (max-width: 374px) {
-  .composer-comment { font-size: 12px; padding: 0 2px; }
-  .composer-comment svg { display: none; }
-}
-@media (max-width: 352px) {
-  .composer-bar:has(.composer-stop) { padding-inline: 10px; gap: 4px; }
-  .composer-bar:has(.composer-stop) .commands-trigger { font-size: 12px; padding: 0; gap: 2px; }
-  .composer-bar:has(.composer-stop) .commands-trigger svg { width: 8px; }
-  .composer-bar:has(.composer-stop) .composer-comment { padding-inline: 0; }
-  .composer-bar:has(.composer-stop) .commands-trigger::after {
-    content: ''; width: 1px; height: 14px; background: var(--ln); transform: translateX(1px);
-  }
-}
-
-
 .phone-point-label, .composer .point-chip, .conv-user .point-chip {
   display: inline-block; vertical-align: middle; max-width: 100%;
   background: rgb(67 127 254 / 16%); color: #a8c5ff; padding: 1px 6px;

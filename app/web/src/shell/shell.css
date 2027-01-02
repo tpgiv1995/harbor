@@ -198,10 +198,10 @@
 .hdr-kicker .hdr-status { flex: none; max-width: min(11em, max(5em, 100% - 6em)); }
 @container identity (max-width: 230px) {
   .hdr-status .hdr-meter { display: none; }
-  .hdr-kicker :is(.hdr-status-blocked, .hdr-status-off) { max-width: calc(100% - 3.5em); }
+  .hdr-kicker .hdr-status-off { max-width: calc(100% - 3.5em); }
 }
 @container identity (max-width: 108px) {
-  .hdr-kicker .hdr-status:not(.hdr-status-blocked) { width: 6px; text-overflow: clip; }
+  .hdr-kicker .hdr-status { width: 6px; text-overflow: clip; }
 }
 .hdr-status {
   flex: 0 1 auto;
@@ -212,8 +212,7 @@
   font-weight: 500;
   text-overflow: ellipsis;
 }
-.hdr-status::before {
-  content: '';
+.hdr-dot {
   display: inline-block;
   width: 6px;
   height: 6px;
@@ -223,14 +222,14 @@
   background: var(--fnt);
 }
 .hdr-status-working { color: var(--ac2); }
-.hdr-status-working::before { background: var(--ac); }
+.hdr-status-working .hdr-dot { background: var(--ac); }
 .hdr-status-blocked { color: var(--wait); }
-.hdr-status-blocked::before { background: var(--wait); }
-.hdr-status-idle::before { background: var(--live); }
+.hdr-status-blocked .hdr-dot { background: var(--wait); }
+.hdr-status-idle .hdr-dot { background: var(--live); }
 .hdr-status-off { color: var(--fnt); }
 .hdr-status-background { color: var(--ac2); }
-.hdr-status-background::before { background: var(--ac); }
-.hdr-status:is(.hdr-status-quiet, .hdr-status-off)::before { background: none; box-shadow: inset 0 0 0 1.5px var(--dormant); }
+.hdr-status-background .hdr-dot { background: var(--ac); }
+.hdr-status:is(.hdr-status-quiet, .hdr-status-off) .hdr-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--dormant); }
 .hdr-status-stale { color: var(--fnt); }
 .hdr-cache {
   flex: 0 0 auto;
@@ -247,7 +246,7 @@
 /* Disconnected: what the header shows is what was true when the link dropped,
    so its state colours step back to grey instead of claiming a live session. */
 .app-shell.is-disconnected .hdr-state,
-.app-shell.is-disconnected .hdr-status::before {
+.app-shell.is-disconnected .hdr-status .hdr-dot {
   background: var(--fnt);
   box-shadow: none;
 }
@@ -520,11 +519,8 @@
   align-self: start;
 }
 
-.header-top.has-session .hdr-state {
-  grid-area: 2 / 3;
-  align-self: start;
-  margin-top: 6px;
-}
+/* The project line has the light and the word; this one is for typing, when that line steps aside. */
+.app-shell:not([data-typing="true"]) .header-top.has-session .hdr-state { display: none; }
 
 .header-top.has-session .hdr-chev {
   grid-area: 2 / 4;
@@ -547,11 +543,6 @@
 /* The new-session and copy-id buttons are the settings button's own style (a
    .btn-ghost: 44px square, no chrome), so the three read as one set. */
 .hdr-act-new svg { transform: translateY(0.8px); }
-.hdr-act-id-text {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-}
 
 .btn-ghost:disabled { opacity: 0.4; cursor: default; }
 .btn-ghost:disabled:active { background: transparent; }

@@ -3,7 +3,7 @@
   font: 600 12px var(--font-ui); color: var(--sub); background: transparent;
   cursor: pointer; height: 24px; padding: 0 6px; border: 0; border-radius: 7px;
 }
-.composer-bar .commands-trigger { min-height: 44px; font-size: 14px; padding: 0 9px; }
+.composer-bar .commands-trigger { min-height: 44px; margin: -2px 0; font-size: 14px; padding: 0 9px; }
 .commands-trigger:hover, .commands-trigger[aria-expanded="true"] { color: var(--tx); background: var(--ln2); }
 .commands-picker {
   position: fixed; z-index: 12001;
@@ -51,3 +51,4 @@
 .commands-picker.phone.compact .commands-heading strong { display: none; }
 .commands-picker.phone.compact input { width: calc(100% - 50px); }
 .commands-picker.phone.compact .commands-rows button { padding-block: 6px; }
+.commands-picker.phone .commands-acts button { min-height: 44px; }

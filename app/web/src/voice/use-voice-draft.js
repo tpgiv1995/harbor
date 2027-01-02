@@ -58,7 +58,7 @@ export function useVoiceDraft({ disabled, onTranscribed }) {
         }
       };
       recorder.start();
-      setVoiceState({ phase: 'recording', message: 'Recording… tap the mic to stop.' });
+      setVoiceState({ phase: 'recording', message: 'Recording…' });
     } catch (error) {
       streamRef.current?.getTracks?.().forEach((track) => track.stop());
       streamRef.current = null;

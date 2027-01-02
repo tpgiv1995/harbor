@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { canCopySessionId } from './session-actions.cjs';
 import { copyText } from './copy-text.js';
+import { HeaderIcon } from '../../../src/renderer/Marks.jsx';
 
 // The two session buttons in the phone header (2026-10-31): start a new session
 // from an existing chat, and copy the session ID in one click. Both are the
-// desktop window header's own buttons (the `+` and `id` in
+// desktop window header's own buttons (the plus and the two sheets in
 // stage/SessionTile.jsx). They are ghost buttons,
 // like the settings button beside them, so the tap area is the full 44px square
 // and they inherit its look; they sit on the project line with the title on its
@@ -77,7 +78,7 @@ export function CopySessionIdButton({ sessionId }) {
           <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
       ) : (
-        <span className="hdr-act-id-text" aria-hidden="true">id</span>
+        <HeaderIcon name="copy" size={20} />
       )}
     </button>
     <span className="hdr-live" role="status" aria-live="polite">{announcement}</span>

@@ -299,7 +299,8 @@ async function makeFixture(root) {
       async send(payload) { sends.push(payload); await new Promise((resolve) => setTimeout(resolve, 1200)); return { ok: true }; },
     },
     // The real provider on the fixture's own plan: until 2026-12-29 a made-up answer here left the sheet without its models.
-    capabilities: { async get(id) { return { ...await capabilities.get(id), commands: [{ name: '/compact', description: 'Compact the conversation' }, { name: '/effort', description: 'Set reasoning effort' }], plugins: [] }; } },
+    capabilities: { async get(id) { return { ...await capabilities.get(id), commands: [{ name: '/compact', description: 'Compact the conversation' }, { name: '/effort', description: 'Set reasoning effort' }], plugins: [], commandsByUse: true,
+      sharedCommands: [{ name: '/handoff', source: 'user', description: 'Write down where the work stands' }, { name: '/pickup', source: 'user', description: 'Go on from the last handoff' }, { name: '/researchbp', source: 'user', description: 'Look online for how the best people do it' }] }; } },
     usage: { async getUsage(id) { return { ok: true, fiveHour: { pct: id === 'gordon' ? 58 : 12 }, weekly: { pct: id === 'gordon' ? 19 : 66 } }; } },
     accounts: { readEmails: async () => ({}) },
   });
@@ -539,6 +540,90 @@ const STATES = {
     await page.locator('.conv-peer-head').tap();
     await expect(page.locator('.conv-peer-body')).toContainText('the only thing left');
     await shot(page, '42-another-session-open');
+  },
+  // The + menu (2027-01-01): what goes into a message, in words, over the conversation. Nothing that is being typed moves for it.
+  async plusMenu(page, { fx }) {
+    await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+    const box = page.locator('.composer-field .composer-input'), plus = page.getByRole('button', { name: 'Add to message' }), menu = page.locator('.composer-menu');
+    const places = () => page.evaluate(() => ['.composer-card', '.composer-input', '.composer-send', '.composer-plus'].map((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [sel, r.x, r.y, r.width, r.height].join(' '); }));
+    for (const [width, height] of [[PHONE.width, PHONE.height], [390, VISIBLE_WITH_KEYBOARD], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      await box.click();
+      await box.fill('Look at the wage column');
+      await page.waitForTimeout(350);
+      const before = await places();
+      await plus.click();
+      await expect(menu).toBeVisible();
+      assert.deepEqual(await places(), before, `nothing in the message box moves at ${width}`);
+      assert.equal(await page.evaluate(() => document.activeElement.className.includes('composer-input')), true, 'the keyboard stays');
+      assert.deepEqual((await menu.locator('button').allInnerTexts()).map((words) => words.trim()), ['Add photos', 'Comment on a page', 'Formatting', 'Record voice to draft', 'Start live voice']);
+      const seen = await menu.evaluate((el) => { const m = el.getBoundingClientRect(), top = document.querySelector('.composer-card').getBoundingClientRect().top;
+        return { inside: m.left >= 0 && m.right <= innerWidth && m.top >= 0 && m.bottom <= top, slack: el.scrollHeight - el.clientHeight, low: Math.min(...[...el.children].map((b) => b.getBoundingClientRect().height)),
+          cut: [...el.querySelectorAll('span')].filter((s) => s.scrollWidth > s.clientWidth + 1).length }; });
+      assert.ok(seen.inside && seen.cut === 0 && seen.low >= 44, `the menu at ${width}x${height}: ${JSON.stringify(seen)}`);
+      if (width !== 320) assert.equal(seen.slack, 0, `every line is in sight at ${width}x${height}`);
+      await shot(page, `45-plus-${width}x${height}`);
+      await page.mouse.click(width - 4, 4);
+      await expect(menu).toHaveCount(0);
+      await expect(box).toHaveText('Look at the wage column');
+    }
+    await page.setViewportSize(PHONE);
+    await plus.click();
+    await menu.locator('[data-act=comment]').click();
+    await expect(menu).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await shot(page, '46-plus-comment');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), plus.click().then(() => menu.locator('[data-act=photos]').click())]);
+    await chooser.setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+    await expect(page.locator('.attach-chip')).toHaveCount(1, { timeout: 8000 });
+    await shot(page, '47-plus-photo');
+  },
+  // "Losing wifi" and "I'm back" from Commands: one message to the ticked sessions, each with this phone's mark, never to one that waits.
+  async sayAll(page, { fx }) {
+    await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
+    await page.locator('.commands-trigger').click();
+    await expect(page.locator('.commands-acts button')).toHaveText(['Losing wifi', "I'm back"]);
+    await shot(page, '48-commands');
+    for (const width of [320, PHONE.width]) {
+      await page.setViewportSize({ width, height: PHONE.height });
+      if (!await page.locator('.commands-acts').count()) await page.locator('.commands-trigger').click();
+      await page.locator('.commands-acts button', { hasText: 'Losing wifi' }).click();
+      await expect(page.locator('.say-all')).toBeVisible();
+      const wide = await page.locator('.say-all').evaluate((el) => [...el.querySelectorAll('*')].filter((n) => { const r = n.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5); }).map((n) => n.className));
+      assert.deepEqual(wide, [], `the sheet stays on the screen at ${width}`);
+      await shot(page, `49-losing-wifi-${width}`);
+      if (width === 320) { await page.locator('.say-all-x').click(); await expect(page.locator('.say-all')).toHaveCount(0); }
+    }
+    const before = fx.sends.length;
+    const ticked = await page.locator('.say-all-row input:checked').count();
+    if (!ticked) await page.locator('.say-all-row', { hasText: 'Orchestrating cdt-app push 16 kickoff' }).click();
+    const waits = page.locator('.say-all-row', { hasText: 'Kill and resume queued Claude sessions' });
+    if (!await waits.locator('input').isChecked()) await waits.click();
+    const many = await page.locator('.say-all-row input:checked').count();
+    await page.locator('.say-all-go').click();
+    await expect(waits).toContainText('A question is open in its window');
+    await expect(page.locator('.say-all-note.sent')).toHaveCount(many - (await page.locator('.say-all-note.skipped').count()), { timeout: 20000 });
+    const went = fx.sends.slice(before);
+    assert.ok(went.length >= 1 && went.every((one) => one.liveOnly && one.pane?.paneId && /^I'm about to lose wifi/.test(one.text)), JSON.stringify(went.map((one) => [one.sessionId, one.liveOnly, one.text.slice(0, 20)])));
+    assert.equal(new Set(went.map((one) => one.sessionId)).size, went.length, 'nobody gets it twice');
+    await shot(page, '50-losing-wifi-sent');
+  },
+  // The header says what the session does once: one light with its word, and the title's own light only while typing.
+  async header(page) {
+    for (const [title, name] of [['Orchestrating cdt-app push 16 kickoff', 'chat'], ['Kill and resume queued Claude sessions', 'waiting']]) {
+      await openChat(page, title);
+      for (const width of [PHONE.width, 390, 320]) {
+        await page.setViewportSize({ width, height: PHONE.height });
+        await page.waitForTimeout(250);
+        const lights = await page.evaluate(() => [...document.querySelectorAll('.app-header .hdr-dot, .app-header .hdr-state')].filter((n) => n.getBoundingClientRect().width > 0).length);
+        assert.equal(lights, 1, `one light in the header of ${name} at ${width}`);
+        await shot(page, `51-header-${name}-${width}`, { clip: { x: 0, y: 0, width, height: 150 } });
+      }
+      await page.setViewportSize(PHONE);
+    }
   },
   async typingResize(page) {
     await openChat(page, 'Orchestrating cdt-app push 16 kickoff');
@@ -846,8 +931,8 @@ const STATES = {
 
     // Formatting a selection works by character offsets, as on the textarea.
     await box.fill('make this bold');
-    await page.getByRole('button', { name: 'Show composer tools' }).click();
-    await page.getByRole('button', { name: 'Show formatting options' }).click();
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Formatting' }).click();
     await box.evaluate((el) => {
       const node = el.firstChild;
       const range = document.createRange();
@@ -861,11 +946,14 @@ const STATES = {
     await expect(box).toHaveText('make this **bold**');
     // The selection lands where the format put it (the wrapped word), and the
     // caret carries on from its end.
-    assert.equal(await page.evaluate(() => getSelection().toString()), '**bold**', 'the formatted text stays selected');
+    await expect.poll(() => page.evaluate(() => getSelection().toString()), { message: 'the formatted text stays selected' }).toBe('**bold**');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.type('!');
     await expect(box).toHaveText('make this **bold**!');
-    await page.getByRole('button', { name: 'Hide formatting options' }).click();
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Formatting' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemcheckbox', { name: 'Formatting' }).click();
+    await expect(page.locator('.composer-format-bar')).toHaveCount(0);
     await sendAndExpect('make this **bold**!', 'formatted');
   },
   // Second review, P1: focus with no keyboard (hardware keyboard), or a keyboard

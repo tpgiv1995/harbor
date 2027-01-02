@@ -19,6 +19,8 @@ import './composer.css';
 import points from '../../../src/shared/preview.cjs';
 import { MobileComments } from './MobileComments.jsx';
 import { useCommentDraft, CommentIcon } from '../../../src/renderer/panel/PointComments.jsx';
+import { PlusMenu } from './PlusMenu.jsx';
+import { IconAttach, IconFormat, IconMic, IconWaves, IconWifi, IconWifiOff } from '../../../src/renderer/stage/PlusIcons.jsx';
 import { replyStore, useQuestionReply } from '../../../src/renderer/stage/use-question-reply.js';
 import { askerOf } from '../../../src/renderer/stage/question-reply.cjs';
 import draftStore from '../../../src/renderer/draft-store.cjs';
@@ -55,6 +57,8 @@ export function Composer({
   // its command menu must not default to Claude's.
   provider,
   home,
+  // "Losing wifi" and "I'm back", one message to several sessions (shell/SayAllSheet.jsx).
+  onSayAll,
 }) {
   const questionReply = useQuestionReply(sessionId);
   const currentSession = useRef(sessionId);
@@ -82,6 +86,8 @@ export function Composer({
   // The message box is a plain-text editable element, not a textarea: Safari's
   // AutoFill offers contact details only in input/textarea/select (plain-text.cjs).
   const boxRef = useRef(null);
+  const fileRef = useRef(null);
+  const plusRef = useRef(null);
   const [following, setFollowing] = useState(false); // a message sent from this conversation's box before this one is still on its way
   const onItsWay = useRef(null); // the message on its way out of this box, with the box as it changes since (draft-store watchSent)
   useLayoutEffect(() => {
@@ -177,8 +183,7 @@ export function Composer({
     const resize = () => {
       const viewport = window.visualViewport?.height || window.innerHeight;
       const style = getComputedStyle(composer);
-      const extras = composer.querySelector('.composer-extras').scrollHeight
-        + (composer.querySelector('.composer-tools')?.offsetHeight || 0);
+      const extras = composer.querySelector('.composer-extras').scrollHeight;
       const chrome = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 1;
       // The card around the text box (border, attachment chips, the toolbar) is
       // part of the budget too; the box's own height cancels out, so the answer
@@ -206,7 +211,7 @@ export function Composer({
     window.visualViewport?.addEventListener('resize', resize);
     window.addEventListener('resize', resize);
     return () => { observer.disconnect(); widthObserver.disconnect(); window.visualViewport?.removeEventListener('resize', resize); window.removeEventListener('resize', resize); };
-  }, [text, formatOpen, toolsOpen, attachments, sessionId, working]);
+  }, [text, formatOpen, attachments, sessionId, working]);
 
   useEffect(() => {
     setSlashDismissed(false);
@@ -284,6 +289,21 @@ export function Composer({
     boxRef.current?.focus();
   };
 
+  // What goes into the message; what acts at once stands above the list of commands. The same split as on the desktop.
+  const plus = [
+    { id: 'photos', label: 'Add photos', icon: <IconAttach />, run: () => fileRef.current.click(), disabled: disabled || uploading },
+    !questionReply && !offline && { id: 'comment', label: 'Comment on a page', icon: <CommentIcon size={16} />, disabled,
+      run: () => { setSlashDismissed(true); comment(sessionId); } },
+    { id: 'format', label: 'Formatting', icon: <IconFormat />, on: formatOpen, disabled, run: toggleFormat },
+    { id: 'dictate', label: voiceState.phase === 'recording' ? 'Stop voice recording' : 'Record voice to draft', icon: <IconMic />, run: toggleVoice,
+      disabled: disabled || ['requesting', 'transcribing'].includes(voiceState.phase) },
+    liveVoice && { id: 'live-voice', label: ['connecting', 'live'].includes(liveVoice.phase) ? 'End live voice' : 'Start live voice', icon: <IconWaves />, run: liveVoice.toggle },
+  ].filter(Boolean);
+  const acts = onSayAll && !offline ? [
+    { id: 'say-wifi', label: 'Losing wifi', icon: <IconWifiOff />, run: () => onSayAll('wifi'), title: 'Tell your open sessions to save their work and stop safely' },
+    { id: 'say-back', label: "I'm back", icon: <IconWifi />, run: () => onSayAll('back'), title: 'Tell your open sessions to check what died and carry on' },
+  ] : undefined;
+
   const placeholder = questionReply ? `Reply to ${askerOf(questionReply)}'s questions` : 'Message this session';
 
   // Slash validity colours the card's border (it was an inset bar down the text
@@ -326,7 +346,8 @@ export function Composer({
       {attachmentError ? <p className="composer-status error" role="alert">{attachmentError}</p> : null}
       {capsError && !offline ? <p className="composer-status error" role="alert">{capsError}</p> : null}
       {voiceState.message ? (
-        <p className={`voice-status ${voiceState.phase === 'error' ? 'error' : ''}`} role="status">{voiceState.message}</p>
+        <p className={`voice-status ${voiceState.phase === 'error' ? 'error' : ''}`} role="status"><span>{voiceState.message}</span>
+          {voiceState.phase === 'recording' && <button type="button" onPointerDown={keepFocus} onClick={toggleVoice}>Stop</button>}</p>
       ) : null}
       <LiveVoiceBar liveVoice={liveVoice} />
       {formatOpen ? (
@@ -338,56 +359,9 @@ export function Composer({
         />
       ) : null}
       </div>
-      {/* Secondary tools share the tray so the typing row stays spacious. The
-          tray sits OUTSIDE the scrolling extras (2026-10-06): with the keyboard
-          up the composer gets 40% of what is visible, an attachment chip plus
-          Stop filled that, and the tray scrolled out of sight while the plus
-          still read as open, so Pat had no way back to the paperclip. Picking a
-          file closes the tray, so the attachment's own x is the only x. */}
-      {toolsOpen ? (
-        <div className="composer-tools" role="group" aria-label="Composer tools">
-        <label className="composer-attach" aria-label="Attach images">
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            disabled={disabled || uploading}
-            onChange={(event) => {
-              addFiles(event.target.files);
-              event.target.value = '';
-              setToolsOpen(false);
-            }}
-          />
-          <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-            {/* A document with a plus, never a paperclip (Pat's standing rule for every attach button). */}
-            <path d="M6 2.6h5.3l4.2 4.2V16a1.4 1.4 0 0 1-1.4 1.4H6A1.4 1.4 0 0 1 4.6 16V4A1.4 1.4 0 0 1 6 2.6Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-            <path d="M11 2.8v4.2h4.2M10 10.4v4.4M7.8 12.6h4.4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </label>
-        <button
-          type="button"
-          className={`composer-format-toggle${formatOpen ? ' on' : ''}`}
-          aria-label={formatOpen ? 'Hide formatting options' : 'Show formatting options'}
-          aria-pressed={formatOpen}
-          disabled={disabled}
-          onClick={toggleFormat}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M3 17 7 7l4 10M4.2 14h5.6M20.2 11.6V17M20.2 14.3a2.7 2.7 0 1 1-5.4 0 2.7 2.7 0 0 1 5.4 0Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          className={`composer-mic ${voiceState.phase}`}
-          aria-label={voiceState.phase === 'recording' ? 'Stop voice recording' : 'Record voice message'}
-          disabled={disabled || ['requesting', 'transcribing'].includes(voiceState.phase)}
-          onClick={toggleVoice}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="10" rx="3" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><line x1="12" y1="18" x2="12" y2="21" stroke="currentColor" strokeWidth="1.8" /></svg>
-        </button>
-        {liveVoice ? <button type="button" className={`composer-live-voice ${liveVoice.phase}${liveVoice.speaking ? ' speaking' : ''}`} aria-label={liveVoice.phase === 'live' ? 'End live voice mode' : 'Start live voice mode'} aria-pressed={liveVoice.phase === 'live'} onClick={liveVoice.toggle}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line x1="4" y1="10" x2="4" y2="14" stroke="currentColor" strokeWidth="1.9" /><line x1="8" y1="7" x2="8" y2="17" stroke="currentColor" strokeWidth="1.9" /><line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" strokeWidth="1.9" /><line x1="16" y1="7" x2="16" y2="17" stroke="currentColor" strokeWidth="1.9" /><line x1="20" y1="10" x2="20" y2="14" stroke="currentColor" strokeWidth="1.9" /></svg></button> : null}
-        </div>
-      ) : null}
+      {/* Always here: a picker that left the page with its menu would never report what was chosen. */}
+      <input ref={fileRef} className="composer-file" type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true"
+        onChange={(event) => { addFiles(event.target.files); event.target.value = ''; }} />
       {/* ONE CARD holds the whole composer (2026-10-31): attachment chips on top,
           the text box at the card's full width, a toolbar along the bottom edge
           with the tools toggle on the left and Stop / Send on the right. */}
@@ -456,9 +430,11 @@ export function Composer({
         <div className="composer-bar">
           <button
             type="button"
+            ref={plusRef}
             className={`composer-plus${toolsOpen ? ' on' : ''}`}
             onPointerDown={keepFocus}
-            aria-label={toolsOpen ? 'Hide composer tools' : 'Show composer tools'}
+            aria-label="Add to message"
+            aria-haspopup="menu"
             aria-expanded={toolsOpen}
             onClick={() => setToolsOpen((v) => !v)}
           >
@@ -466,14 +442,9 @@ export function Composer({
               <path d="M10 4.4v11.2M4.4 10h11.2" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
             </svg>
           </button>
-          {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone commands={currentCaps?.sharedCommands} byUse={currentCaps?.commandsByUse} text={text} keepFocus={keepFocus}
+          {toolsOpen && <PlusMenu button={plusRef.current} items={plus} keepFocus={keepFocus} close={() => setToolsOpen(false)} />}
+          {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone actions={acts} commands={currentCaps?.sharedCommands} byUse={currentCaps?.commandsByUse} text={text} keepFocus={keepFocus}
             onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={applyCommand} />}
-          {!disabled && !questionReply && !offline && (
-            <button type="button" className="composer-comment" aria-label="Comment on a page or picture"
-              onClick={() => { setToolsOpen(false); setSlashDismissed(true); comment(sessionId); }}>
-              <CommentIcon />Comment
-            </button>
-          )}
           {commenting && commenting === sessionId && !disabled && !questionReply &&
             <MobileComments client={client} sessionId={sessionId} count={points.split(text).filter(part => part.point).length} close={() => comment(null)} />}
           <div className="composer-actions">

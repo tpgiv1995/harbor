@@ -191,6 +191,8 @@ async function makeFixture(root) {
       async answerMenu() { return { ok: true }; },
       async getWorkMeter() { return null; },
       async readPermissionMode() { return { mode: 'default' }; },
+      // Stop goes through the send engine since 97de29cc; for Claude it ends in this one Escape.
+      async interrupt(paneId) { interrupts.push({ paneId, data: '\x1b' }); return { ok: true }; },
       async send(payload) { sends.push(payload); await new Promise((resolve) => setTimeout(resolve, 900)); return { ok: true }; },
     },
     capabilities: { async get() { return { models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5' }], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], commands: [{ name: '/model', source: 'built-in', description: 'Switch the model' }, { name: '/compact', source: 'built-in', description: 'Summarize the conversation so far' }, { name: '/review', source: 'skill', description: 'Review the pending changes' }], plugins: [] }; } },
@@ -281,7 +283,7 @@ async function newPage(browser, fx, size, { clipboard = true, initScript = null 
 }
 
 async function openChat(page, title) {
-  await page.getByRole('button', { name: /Switch session/ }).first().click();
+  await page.locator('.hdr-session .hdr-title').click();
   await page.locator('.session-row', { hasText: title }).first().click();
   await expect(page.locator('.app-header')).toContainText(title);
   await page.waitForTimeout(450);
@@ -610,8 +612,10 @@ const STATES = {
       try {
         await openChat(page, title);
         const bare = await composerGeometry(page);
-        await tap(page, page.getByRole('button', { name: 'Show composer tools' }));
-        await page.locator('.composer-attach input').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
+        await tap(page, page.getByRole('button', { name: 'Add to message' }));
+        await page.getByRole('menuitem', { name: 'Add photos' }).waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('.composer-file').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: png });
         await expect(page.locator('.attach-chip')).toHaveCount(1, { timeout: 8000 });
         await page.waitForTimeout(300);
         const g = await composerGeometry(page);
@@ -858,7 +862,7 @@ const STATES = {
     const { context, page, errors } = await newPage(browser, fx, size);
     try {
       await openChat(page, 'Phone server restarts');
-      await page.getByRole('button', { name: /Switch session/ }).first().click();
+      await page.locator('.hdr-session .hdr-title').click();
       await tap(page, page.locator('.session-browser-add'));
       await expect(page.locator('.newsession-sheet')).toBeVisible();
       await page.waitForTimeout(500);
@@ -930,7 +934,7 @@ const STATES = {
       const start = page.getByRole('button', { name: 'Start session', exact: true });
       await openChat(page, 'Phone server restarts');
       link.delayFolderMs = 1800;
-      await page.getByRole('button', { name: /Switch session/ }).first().click();
+      await page.locator('.hdr-session .hdr-title').click();
       await tap(page, page.locator('.session-browser-add'));
       await expect(page.locator('.newsession-sheet')).toBeVisible();
       await page.waitForTimeout(500);

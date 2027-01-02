@@ -85,39 +85,7 @@
   margin-left: auto;
 }
 
-.composer-attach {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: var(--touch-min);
-  min-width: var(--touch-min);
-  height: var(--touch-min);
-  border-radius: 13px;
-  color: var(--sub);
-  cursor: pointer;
-}
-
-.composer-attach:focus-within {
-  background: #ffffff14;
-}
-.composer-attach:focus-visible {
-  outline: 2px solid var(--ac2);
-  outline-offset: 2px;
-}
-
-.composer-attach input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-}
-
-.composer-attach svg {
-  width: 21px;
-  height: 21px;
-}
+.composer-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 /* The attachment chips' strip, the card's header: drawn only while there are
    attachments, inside the card, 12px from its top and side edges. */
@@ -422,20 +390,3 @@
   color: var(--warn);
   font-size: 12.5px;
 }
-
-/* ── Composer tools behind one plus ────────────────────────────────────────
-   Attach and formatting stay in this tray; dictation and live voice too. The
-   plus that opens it is the left button of the card's toolbar (above). */
-
-.composer-tools {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1);
-  border: 1px solid var(--frame-line);
-  border-radius: 16px;
-  background: var(--pane);
-}
-
-.composer-tools > * { flex: 0 0 auto; }

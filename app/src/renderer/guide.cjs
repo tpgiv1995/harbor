@@ -64,7 +64,7 @@ const topics = [
     'Open them for a session with the half-filled square among its window buttons, or with Ctrl+J for the selected window. A blue point there marks something new.',
     'Drag the left edge to resize or double-click it to reset. Fill stage keeps the message box available. Escape inside closes the panel.',
     'Open a page or enter an address such as localhost:5173. Use Preview options to change width and zoom. Local pages reload on save. Send to session puts console errors in your draft.',
-    'Point at it: choose + and Comment on a page. Choose a page or picture, then click a spot. Type a comment and press Enter to add it to the message. Click another spot to add more, then send the message. On a phone, tap Comment, tap a spot, and choose Add to message. On pictures, drag to select an area. On the computer, Up selects the parent, Down returns, and Shift-click adds a reference alone.',
+    'Point at it: choose + and Comment on a page. Choose a page or picture, then click a spot. Type a comment and press Enter to add it to the message. Click another spot to add more, then send the message. On a phone, tap + and Comment on a page, tap a spot, and choose Add to message. On pictures, drag to select an area. On the computer, Up selects the parent, Down returns, and Shift-click adds a reference alone.',
     'Artifacts shows what the session put there first. Files browses the session folder. Name search needs Git.',
     'Changes lets you send notes on lines. Open file jumps to the selected line in a text file. Choose Review on an edits card for that turn. Activity shows plans, background jobs and helpers.',
     'Ask keeps answers separate. Put a reply into your draft only when you want it there.',

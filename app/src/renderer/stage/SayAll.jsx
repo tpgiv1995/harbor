@@ -8,7 +8,8 @@ import './say-all.css';
 // "Losing wifi" and "I'm back" from the message box's Commands list: one message to the ticked open sessions.
 // Every rule is in say-all.cjs. `input` is what say.roster() reads, taken fresh on each render; `send(row, words)`
 // is the command bar's send to that one session; `errorOf(id)` is a send that was found to have failed afterwards.
-export function SayAll({ kind, input, send, errorOf, onClose }) {
+// The phone hands in its own `icon` and stands as a sheet (`phone`).
+export function SayAll({ kind, input, send, errorOf, onClose, phone = false, icon = (label) => <ProjectIcon label={label} iconClass="say-all-icon" dotClass="say-all-swatch" /> }) {
   const [told] = useState(() => say.loadTold(window.localStorage));
   const { open, closed } = say.roster({ ...input, kind, told });
   const [ticks, setTicks] = useState(() => new Set(say.defaultTicks(kind, open, told)));
@@ -97,7 +98,7 @@ export function SayAll({ kind, input, send, errorOf, onClose }) {
   const { title } = say.KINDS[kind];
 
   return createPortal(
-    <div className="say-all-layer" onMouseDown={(event) => { if (event.target === event.currentTarget) close.current(); }}>
+    <div className={`say-all-layer${phone ? ' phone' : ''}`} onMouseDown={(event) => { if (event.target === event.currentTarget) close.current(); }}>
       <div className="say-all" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={card}>
         <div className="say-all-head">
           <h2>{title}</h2>
@@ -111,7 +112,7 @@ export function SayAll({ kind, input, send, errorOf, onClose }) {
               <input type="checkbox" checked={result?.state === 'sent' || ticks.has(row.key)}
                 disabled={gone || ['sent', 'sending', 'waiting'].includes(result?.state)}
                 onChange={(event) => tick(row.key, event.target.checked)} />
-              <span className="say-all-pj"><ProjectIcon label={row.project} iconClass="say-all-icon" dotClass="say-all-swatch" /></span>
+              <span className="say-all-pj">{icon(row.project)}</span>
               <span className="say-all-name">{row.title}</span>
               <span className="say-all-state"><span className={`sr-d ${row.state.light}`} aria-hidden="true" />{row.state.label}</span>
               {result ? (
@@ -131,7 +132,7 @@ export function SayAll({ kind, input, send, errorOf, onClose }) {
               </button>
               {showClosed ? closed.map((row) => (
                 <div key={row.id} className="say-all-row off">
-                  <span className="say-all-pj"><ProjectIcon label={row.project} iconClass="say-all-icon" dotClass="say-all-swatch" /></span>
+                  <span className="say-all-pj">{icon(row.project)}</span>
                   <span className="say-all-name">{row.title}</span>
                   <span className="say-all-state">{row.why}</span>
                 </div>

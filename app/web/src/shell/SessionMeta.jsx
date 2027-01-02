@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import turnMeta from '../../../src/renderer/stage/turn-meta.cjs';
 import cacheFreshnessHelpers from '../../../src/renderer/stage/cache-freshness.cjs';
 import { contextFact, statusFact } from './session-facts.js';
+import { pulse } from '../../../src/renderer/pulse.js';
 import { providerLabel } from '../provider-labels.cjs';
 
 // The session facts under the phone header (2026-10-11, Pat: the phone
@@ -92,8 +93,9 @@ export function useSessionFacts({ client, session, header, pane, background = nu
 export function SessionStatus({ facts }) {
   if (!facts?.status) return null;
   const { kind, label } = facts.status;
-  const brief = { working: 'Working', off: 'Not running', idle: 'Idle', quiet: 'Idle' }[kind];
+  const brief = { blocked: 'Waiting', working: 'Working', off: 'Not running', idle: 'Idle', quiet: 'Idle' }[kind];
   return <span className={`hdr-status hdr-status-${kind}`} title={label} aria-label={label}>
+    <span ref={kind === 'working' || kind === 'background' ? pulse : undefined} className="hdr-dot" aria-hidden="true" />
     {brief && label.startsWith(brief)
       ? <>{brief}<span className="hdr-meter">{label.slice(brief.length)}</span></>
       : label}

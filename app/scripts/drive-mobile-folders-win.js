@@ -281,11 +281,12 @@ async function imageViewer(page) {
 async function composerAttach(page) {
   const plus = page.locator('.composer-plus');
   await plus.click();
-  await expect(page.locator('.composer-tools')).toBeVisible();
+  await expect(page.locator('.composer-menu')).toBeVisible();
   await screenshot(page, '09-tray-open');
-  await page.locator('.composer-attach input').setInputFiles({ name: 'IMG_5428.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('.composer-file').setInputFiles({ name: 'IMG_5428.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.locator('.attach-chip')).toHaveCount(1, { timeout: 15000 });
-  await expect(page.locator('.composer-tools')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.composer-menu')).toHaveCount(0);
   await expect(plus).toHaveAttribute('aria-expanded', 'false');
   assert.equal(await plus.evaluate((el) => getComputedStyle(el).transform), 'none', 'the plus never turns into an x');
   await screenshot(page, '10-attached');
@@ -293,12 +294,12 @@ async function composerAttach(page) {
   await page.setViewportSize(KEYBOARD_UP);
   await page.locator('.composer-field .composer-input').fill('A note about this screenshot that runs long enough to wrap onto a second line');
   await plus.click();
-  const tray = page.locator('.composer-tools');
+  const tray = page.locator('.composer-menu');
   await expect(tray).toBeVisible();
   const trayBox = await tray.boundingBox();
-  const attachBox = await page.locator('.composer-attach').boundingBox();
+  const attachBox = await page.locator('.composer-menu [data-act=photos]').boundingBox();
   const field = await page.locator('.composer-field .composer-input').boundingBox();
-  assert.ok(attachBox.y >= 0 && attachBox.y + attachBox.height <= KEYBOARD_UP.height, `paperclip on screen with the keyboard up: ${JSON.stringify(attachBox)}`);
+  assert.ok(attachBox.y >= 0 && attachBox.y + attachBox.height <= KEYBOARD_UP.height, `Add photos on screen with the keyboard up: ${JSON.stringify(attachBox)}`);
   assert.ok(field.height >= 44, `text box keeps a usable height: ${field.height}`);
   await expect(page.locator('.attach-chip')).toBeVisible();
   await screenshot(page, '11-keyboard-up-tray');

@@ -213,7 +213,7 @@ async function main() {
     await page.waitForSelector('.conv-assistant', { timeout: 30000 });
     await page.waitForTimeout(2000);
     const beforeTools = await page.evaluate(() => ({ ...window.__captureTranscriptCalls }));
-    await page.getByRole('button', { name: 'Show composer tools', exact: true }).click();
+    await page.getByRole('button', { name: 'Add to message', exact: true }).click();
     // Leave the live tail AFTER its animation-frame callback clears the
     // programmatic-scroll flag. A scroll between layout and that callback is
     // deliberately ignored by the product's scroll-intent handler.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.19.0 (2027-01-01)
+
+- **The phone has the + menu of the desktop.** Tap + beside the message box for photos, a comment on a page, formatting, and voice, each with its name. It opens over the conversation, so nothing you are typing moves. Comment no longer takes room beside Commands.
+- **Losing wifi and I'm back work from the phone.** Both are at the top of Commands. Pick the sessions, change the words if you like, and send it to all of them at once.
+- **The phone's header says what a session is doing once.** The state was shown twice, with a second light beside the title. Copying the session's id has the same picture as on the desktop.
+
 ## 0.18.1 (2027-01-01)
 
 - **Messages between your agents are back in the window, and the "queued" count is right.** In sessions started with the newest Harbor, a message from another agent was counted as waiting long after it had been read, and never appeared in the conversation. Each one now shows with its sender, marked Waiting until the agent reads it.

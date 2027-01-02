@@ -435,7 +435,7 @@ test.describe('MOBILE-OVERHAUL-6 real phone flow gate', () => {
       expect(delta, `text ${seen.color} on composited ${JSON.stringify(seen.background.map(Math.round))}`).toBeGreaterThan(0.25);
 
       // The voice controls exist on desktop and are MORE important on a phone.
-      for (const selector of ['.composer-mic', '.composer-live-voice']) {
+      for (const selector of ['.composer-menu [data-act=dictate]', '.composer-menu [data-act=live-voice]']) {
         const control = fx.page.locator(selector);
         await expect(control).toBeVisible();
         const rect = await control.boundingBox();

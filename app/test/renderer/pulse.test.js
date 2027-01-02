@@ -85,6 +85,6 @@ test('only a working dot pulses, and nothing else in either client is moved by a
     else if (/\.jsx$/.test(entry.name)) for (const line of fs.readFileSync(full, 'utf8').split('\n')) if (/ref=\{[^}]*\bpulse\b/.test(line)) uses.push([path.relative(root, full).replace(/\\/g, '/'), line.trim()]);
   } };
   walk(path.join(root, 'src/renderer')); walk(path.join(root, 'web/src'));
-  assert.deepEqual([...new Set(uses.map(([file]) => file))].sort(), ['src/renderer/needs/NeedsTray.jsx', 'src/renderer/sidebar/Sidebar.jsx', 'src/renderer/stage/SessionTile.jsx', 'web/src/rail/SessionRow.jsx', 'web/src/shell/AppShell.jsx']);
-  for (const [file, line] of uses) assert.match(line, /=== 'running' \? pulse : undefined|needs-dot working/, file);
+  assert.deepEqual([...new Set(uses.map(([file]) => file))].sort(), ['src/renderer/needs/NeedsTray.jsx', 'src/renderer/sidebar/Sidebar.jsx', 'src/renderer/stage/SessionTile.jsx', 'web/src/rail/SessionRow.jsx', 'web/src/shell/AppShell.jsx', 'web/src/shell/SessionMeta.jsx']);
+  for (const [file, line] of uses) assert.match(line, /=== '(running|background)' \? pulse : undefined|needs-dot working/, file);
 });

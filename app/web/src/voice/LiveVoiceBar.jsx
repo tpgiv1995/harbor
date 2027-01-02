@@ -11,6 +11,7 @@ export function LiveVoiceBar({ liveVoice }) {
           : liveVoice.phase === 'error' ? (liveVoice.message || 'Live voice error')
             : `Live voice (${liveVoice.voice})`}
       </span>
+      <button type="button" onClick={liveVoice.toggle}>{liveVoice.phase === 'error' ? 'Try again' : 'End'}</button>
       {recent.map((item) => (
         <span key={item.at} className={`live-voice-act ${item.kind}`}>
           <b>{item.kind}</b> {item.text}

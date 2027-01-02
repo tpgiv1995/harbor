@@ -48,3 +48,21 @@ label.say-all-row:has(input:disabled) { cursor: default; }
 .say-all-foot .say-all-go { border-color: var(--btn-rim); background: var(--btn); color: var(--on-ac); }
 .say-all-foot .say-all-go:hover:not(:disabled) { background: var(--btn-hover); }
 .say-all-foot button:disabled { opacity: 0.45; cursor: default; }
+
+/* On the phone it stands at the lower edge, as wide as the screen, with a line for every thumb. */
+.say-all-layer.phone { padding: calc(env(safe-area-inset-top) + 12px) 0 0; place-items: end center; }
+.phone .say-all { width: 100%; max-height: 100%; border-radius: 20px 20px 0 0; border-width: 1px 0 0; font-size: 15px; }
+.phone .say-all-head { padding: 8px 8px 8px 18px; }
+.phone .say-all-head h2 { font-size: 19px; }
+.phone .say-all-head > span, .phone .say-all-state, .phone .say-all-note, .phone .say-all-closed > button, .phone .say-all-summary, .phone .say-all-message > span { font-size: 13px; }
+.phone .say-all-x { flex-basis: 44px; height: 44px; }
+.phone .say-all-row { grid-template-columns: 22px 22px minmax(0, 1fr) auto; min-height: 48px; padding: 6px 10px; }
+.phone .say-all-row.off { grid-template-columns: 22px minmax(0, 1fr) auto; padding-left: 41px; }
+.phone .say-all-row input { width: 22px; height: 22px; border-radius: 6px; }
+.phone .say-all-pj, .phone .say-all-icon { width: 22px; height: 22px; }
+.phone .say-all-closed > button { min-height: 44px; }
+.phone .say-all-message textarea { min-height: 96px; max-height: 24vh; font-size: 16px; }
+.phone .say-all-foot { padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+.phone .say-all-foot button { flex: 1; height: 46px; padding: 0 12px; border-radius: 12px; font-size: 15px; }
+.phone .say-all-summary { flex: 1 0 100%; }
+.phone .say-all-summary:empty { display: none; }

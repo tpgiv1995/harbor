@@ -132,8 +132,8 @@ async function main() {
   if (report.checks.composerPlusExists) {
     await plus.click();
     await page.waitForTimeout(600);
-    report.checks.composerToolsOpen = (await page.locator('.composer-tools').count()) > 0;
-    report.detail.toolButtons = await page.locator('.composer-tools button, .composer-tools label').count();
+    report.checks.composerToolsOpen = (await page.locator('.composer-menu').count()) > 0;
+    report.detail.toolButtons = await page.locator('.composer-menu button').count();
     report.checks.toolsCarryEveryControl = report.detail.toolButtons >= 3;
   }
   // The field must still be wide enough to read what is being typed. This is
@@ -142,7 +142,7 @@ async function main() {
   report.detail.fieldWidth = fieldBox ? Math.round(fieldBox.width) : 0;
   report.checks.fieldWideEnoughToRead = report.detail.fieldWidth >= 240;
 
-  const fileInput = page.locator('.composer-attach input[type=file], .composer input[type=file]').first();
+  const fileInput = page.locator('.composer-file').first();
   report.checks.attachControlExists = (await fileInput.count()) > 0;
   if (report.checks.attachControlExists) {
     await fileInput.setInputFiles(pngPath);

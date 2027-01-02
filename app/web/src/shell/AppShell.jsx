@@ -43,6 +43,7 @@ import { providerLabel, sessionTitle } from '../provider-labels.cjs';
 import { chatMount, draftOf, followedSessionId, moveDraft, renamedChats, unnamedDrafts } from './session-follow.cjs';
 import onTheirWay from '../composer/on-their-way.cjs';
 import queueModel from '../../../src/renderer/stage/queue-model.cjs';
+import { SayAllSheet } from './SayAllSheet.jsx';
 import planReview from '../../../src/renderer/stage/plan-review.cjs';
 import { PlanCard } from '../../../src/renderer/stage/PlanCard.jsx';
 
@@ -167,7 +168,7 @@ function ViewHeader({ view }) {
 
 // A Gemini window can go on to another conversation (/clear, /fork). Its message box stays, with what is being written in it; all
 // the rest is one conversation's own and is built anew with it (SessionBody is keyed).
-export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindow, accountName, offline }) {
+export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindow, accountName, offline, onSayAll }) {
   const id = session?.id;
   const [top, setTop] = useState(null);
   const heard = useCallback((header) => {
@@ -195,6 +196,7 @@ export function SessionScreen({ client, session, onOpenBrowse, onHeader, onWindo
         sessionId={id}
         paneId={session.paneId}
         provider={session.provider}
+        onSayAll={onSayAll}
         home={session.home}
         disabled={subSessionReadOnly(session)}
         working={session.claudeLine ? ['working', 'blocked'].includes(session.agentStatus) : top?.id === id && top.working}
@@ -310,6 +312,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
   const [planOpen, setPlanOpen] = useState(false);
   const [activeHeader, setActiveHeader] = useState(null);
   const [view, setView] = useState('chat');
+  const [sayAll, setSayAll] = useState(null); // 'wifi' or 'back'
 
   const [client, setClient] = useState(null);
   const { model, loadError, refresh: refreshSidebar, applyPush: applySidebarPush, fetchSlice } = useSidebar(client);
@@ -617,6 +620,7 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
                 onWindow={setOpened}
                 accountName={planLabel(activeSession, planProfiles)}
                 offline={disconnected}
+                onSayAll={setSayAll}
               /> : null}
               {view === 'tasks' ? <TasksView client={client} /> : null}
               {view === 'notes' ? <NotesScreen client={client} /> : null}
@@ -644,6 +648,9 @@ export function AppShell({ settings, auth, onRequestSetup, onSignOut }) {
             </div>
           </div>
         ) : null}
+
+        {sayAll && client ? <SayAllSheet key={sayAll} kind={sayAll} client={client} sessions={sessionsById} iconUrl={iconUrl}
+          headerOf={(session) => (session.id === activeId ? activeHeader : null)} onClose={() => setSayAll(null)} /> : null}
 
         <NewSessionSheet
           client={client}
