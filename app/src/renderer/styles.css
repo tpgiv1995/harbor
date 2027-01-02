@@ -9767,29 +9767,23 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .askf-err { flex: 1 1 100%; font: 500 11px var(--font-ui); color: var(--err); }
 @container (max-width: 520px) { .askf-opts.with-preview { grid-template-columns: minmax(0, 1fr); } }
 
-/* The commit meter as a title-bar chip (2026-09-05). Same rule as the plan
-   donuts: amber from 75%, red from 85%, the line main toasts at. */
-.mem-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  color: var(--sub);
-  cursor: default;
-}
+/* Processor, RAM and commit in the title bar (MachineGauges.jsx): a ring, and beside it the name over the figure, so
+   three fit where one long line stood. The figure keeps the room of "100%": nothing beside it moves as it changes. */
+.machine { display: flex; align-items: center; gap: 2px; padding: 0 6px; }
+.machine .mem-chip { gap: 7px; padding: 0 6px; cursor: default; }
 .mem-donut {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: var(--ac);
 }
-.mem-donut > span { width: 12px; height: 12px; border-radius: 50%; background-color: #0e0f13; }
-.mem-label { display: flex; align-items: baseline; gap: 6px; }
-.mem-label b { font: 600 11px var(--font-ui); color: var(--tx); }
-.mem-label em { font: 500 10px var(--font-ui); font-style: normal; color: var(--fnt); }
+.mem-donut > span { width: 14px; height: 14px; border-radius: 50%; background-color: #0e0f13; }
+.mem-label { display: grid; gap: 1px; min-width: 32px; text-align: left; }
+.mem-label em { font: 500 10px/12px var(--font-ui); font-style: normal; color: var(--sub); }
+.mem-label b { font: 600 12px/14px var(--font-ui); color: var(--tx); }
 .mem-chip.tone-warn .mem-donut { color: var(--warn); }
 .mem-chip.tone-warn .mem-label b { color: var(--warn); }
 .mem-chip.tone-danger .mem-donut { color: var(--err); }

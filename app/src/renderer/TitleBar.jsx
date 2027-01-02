@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import harborMark from '../../assets/mark.svg';
 import { AppMenu } from './AppMenu.jsx';
-import { MemoryChip, useMemory } from './MemoryChip.jsx';
+import { MachineGauges, useMemory } from './MachineGauges.jsx';
 import { armedConfirmClick, DISARM_MS } from './armed-confirm.cjs';
 import { ago, formatWindow, formatResets } from './plan-usage-format.cjs';
 import { sessionUsage } from './folder-summary.cjs';
@@ -871,7 +871,7 @@ export function TitleBar({ jumpOpen, onToggleJump, sharing, shareError, onOpenHe
       || event.target.closest('.island-body')
       || event.target.closest('.titlebar-layouts')
       || event.target.closest('.updates-chip')
-      || event.target.closest('.mem-chip')) return;
+      || event.target.closest('.machine')) return;
     toggleMaximize();
   };
 
@@ -893,12 +893,12 @@ export function TitleBar({ jumpOpen, onToggleJump, sharing, shareError, onOpenHe
       {shareError && <span className="share-mark">Sharing preference could not be saved</span>}
       {sharing?.contentProtection && <button type="button" className="share-mark" title="Left out of screen shares" onClick={onOpenPreferences}>Protected</button>}
       {needs ? <NeedsTray {...needs} /> : null}
-      {/* Top right, beside the window buttons (Pat, 2026-12-27). Memory is last: it
-          is always there, so it never moves when the updates notice comes and goes. */}
+      {/* Top right, beside the window buttons (Pat, 2026-12-27). The machine's gauges are
+          last: always there, so they never move when the updates notice comes and goes. */}
       <div className="titlebar-side titlebar-end">
       <div className="titlebar-status">
         <UpdatesChip report={report} />
-        <MemoryChip sample={sample} />
+        <MachineGauges sample={sample} />
       </div>
       <div className="titlebar-controls" role="group" aria-label="Window controls">
         {!needs && search}

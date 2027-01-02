@@ -22,6 +22,7 @@ const {
 } = require('../shared/artifact-url.cjs');
 const { createHistoryProvider } = require('./providers/history.js');
 const { createSystemMemoryProvider } = require('./providers/system-memory.js');
+const { createLoadReader } = require('./providers/system-load.js');
 const { createAskInbox } = require('./providers/ask-inbox.js');
 const { createTitlesProvider, createDescriber, scheduleTitler: scheduleTitlesProvider } = require('./providers/titles.js');
 const { createConfigStore, resolveConfigFile } = require('./config/store.js');
@@ -3673,13 +3674,18 @@ app.whenReady().then(async () => {
   });
 
   // Nobody reads the meters while the window is hidden (usage.js HIDDEN_STALE_AFTER_MS).
-  usageProvider.setActivity(() => ({ visible: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()) }));
+  const windowInSight = () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
+  usageProvider.setActivity(() => ({ visible: windowInSight() }));
   usageTimer = setInterval(broadcastUsageUpdate, 60_000);
 
   // The commit meter (2026-09-04): the number Windows enforces, sampled every
   // 30s from Electron's own memory info (no spawn), pushed to the rail, and
   // toasted ONCE per crossing of 85%. Harnesses get the meter but no toast.
+  // Processor and RAM come with it every 3 s while the window is in sight, and
+  // only when a figure on screen would change.
   systemMemory = createSystemMemoryProvider({
+    load: createLoadReader(),
+    watched: windowInSight,
     readSpace: async () => {
       const profile = os.homedir();
       const stats = await fs.statfs(profile);

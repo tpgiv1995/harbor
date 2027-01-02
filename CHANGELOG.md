@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.14.0 (2027-01-01)
+
+- **See how busy your computer is.** The top right of the title bar shows CPU and RAM beside Commit, updated every few seconds. RAM turns red when less than 10% is left, and CPU when it has been nearly full for 30 seconds. Point at one for the amounts. On a narrow window the rings make room and the numbers stay.
+
 ## 0.13.2 (2027-01-01)
 
 - **A message to Codex no longer comes with a line that looks like an error.** Codex on Windows cannot take the curly apostrophes and quotes a phone types, so Harbor sends plain ones. It said so every time, and on the phone the line stayed above the message box until your next message. Harbor now does that quietly. It still tells you when a change could matter, such as in a file name, a link, or a € sign, and the line starts with "Sent" and goes away by itself.

@@ -398,6 +398,26 @@ async function main() {
         }
       }
     }
+    if (SCENES.includes('gauges')) {
+      // The title bar's gauges with this computer's own figures, all the way from main: nothing is put in here.
+      await show(2, SIZE_TABLE.pat);
+      const pct = (name) => cdp.eval(`Number(document.querySelector('[data-gauge=${name}] b')?.textContent.replace('%', '') ?? NaN)`);
+      await waitFor(cdp, "document.querySelectorAll('.machine [data-gauge]').length === 3", 'processor, RAM and commit', 20_000);
+      await cdp.eval(`(() => { window.__moved = []; new MutationObserver((all) => { for (const m of all) window.__moved.push(Boolean((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('.machine'))); })
+        .observe(document.querySelector('.titlebar'), { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
+      const seen = [];
+      for (let i = 0; i < 6; i += 1) {
+        await sleep(3000);
+        const ram = (1 - os.freemem() / os.totalmem()) * 100;
+        seen.push(`CPU ${await pct('CPU')} RAM ${await pct('RAM')} (Windows ${ram.toFixed(1)}) Commit ${await pct('Commit')}`);
+        if (Math.abs(await pct('RAM') - ram) > 4) problems.push(`gauges: RAM is off, ${seen.at(-1)}`);
+      }
+      const moved = await cdp.eval('window.__moved');
+      if (!moved.length) problems.push('gauges: no figure moved in 18 seconds');
+      if (moved.includes(false)) problems.push('gauges: a figure drew more of the title bar than itself');
+      step(seen.join(' | ') + ` ; ${moved.length} changes`);
+      await cdp.shot('gauges-pat');
+    }
     if (SCENES.includes('rail')) {
       const size = SIZE_TABLE.pat;
       await show(6, size);

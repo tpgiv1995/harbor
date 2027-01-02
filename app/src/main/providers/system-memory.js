@@ -46,6 +46,7 @@
 // is unchanged.
 
 const { execFile } = require('node:child_process');
+const { LOAD_INTERVAL_MS, shown } = require('./system-load.js');
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_WARN_AT = 85;
@@ -192,6 +193,13 @@ function createSystemMemoryProvider(options = {}) {
   // caller injects its own.
   const readGrowth = options.readGrowth
     || (!options.read && process.platform === 'win32' ? readPagefileGrowth : null);
+  // Processor and RAM (system-load.js) ride on the same sample at a pace of
+  // their own. Only the desktop passes a reader; `watched` says whether anyone
+  // can see the figures.
+  const load = options.load || null;
+  const watched = options.watched || (() => true);
+  let loadNow = null;
+  let loadTimer = null;
   const listeners = new Set();
   let current = null;
   let armed = true;
@@ -215,13 +223,36 @@ function createSystemMemoryProvider(options = {}) {
     }
   }
 
+  const merged = () => (loadNow ? { ...current, load: loadNow } : current);
+
+  function publish() {
+    const sample = merged();
+    for (const listener of listeners) {
+      try { listener(sample); } catch { /* one listener never breaks the rest */ }
+    }
+    return sample;
+  }
+
+  function loadTick() {
+    if (!load) return;
+    try {
+      if (!watched()) { load.rest(); return; }
+      const next = load.read();
+      const same = shown(next) === shown(loadNow);
+      loadNow = next;
+      if (!same) publish();
+    } catch (error) {
+      log(`system-memory: load read failed: ${error?.message || error}`);
+    }
+  }
+
   async function tick() {
-    if (ticking) return current;
+    if (ticking) return merged();
     ticking = true;
     try {
       await refreshGrowth();
       const sample = sampleFromMemoryInfo(await read(), now(), growthMB);
-      if (!sample) return current;
+      if (!sample) return merged();
       if (options.readSpace) {
         try { sample.space = await options.readSpace(); }
         catch { sample.space = null; }
@@ -238,13 +269,10 @@ function createSystemMemoryProvider(options = {}) {
           } catch { /* a toast must never break the meter */ }
         }
       }
-      for (const listener of listeners) {
-        try { listener(sample); } catch { /* one listener never breaks the rest */ }
-      }
-      return sample;
+      return publish();
     } catch (error) {
       log(`system-memory: read failed: ${error?.message || error}`);
-      return current;
+      return merged();
     } finally {
       ticking = false;
     }
@@ -256,13 +284,20 @@ function createSystemMemoryProvider(options = {}) {
       tick();
       timer = setInterval(tick, intervalMs);
       timer.unref?.();
+      if (!load) return;
+      loadTick();
+      loadTimer = setInterval(loadTick, options.loadIntervalMs || LOAD_INTERVAL_MS);
+      loadTimer.unref?.();
     },
     stop() {
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
+      clearInterval(loadTimer);
       timer = null;
+      loadTimer = null;
     },
     tick,
-    current: () => current,
+    loadTick,
+    current: merged,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

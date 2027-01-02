@@ -165,8 +165,10 @@
 .island-plan-hit { position: absolute; inset: 0; border: 0; background: transparent; cursor: pointer; width: 100%; border-radius: 8px; }
 .island-plans .island-actions { position: relative; padding: 8px 0 0; overflow-wrap: anywhere; }
 .island-plans .plan-usage-scroll { overflow: visible; }
-@media (max-width: 1299px) {
-  .titlebar:has(.island-slot) .mem-label em { display: none; }
+/* The gauges give up their rings before the control center has to leave the middle. */
+@media (max-width: 1619px) {
+  .titlebar:has(.island-slot) .mem-donut { display: none; }
+  .titlebar:has(.island-slot) .machine { padding: 0 2px; }
 }
 @media (max-width: 1050px) {
   .titlebar:has(.island-slot), .titlebar:has(.island-slot) .titlebar-side { gap: 5px; }

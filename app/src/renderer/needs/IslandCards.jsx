@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { planMoveReason } from '../../shared/plan-options.cjs';
 import { recentProjects } from '../../shared/recent-projects.cjs';
 import { THEMES } from '../../shared/preferences.cjs';
-import { formatGB } from '../MemoryChip.jsx';
+import { formatGB } from '../MachineGauges.jsx';
 import { sizes, gridDimensions } from '../stage/grid-nav.cjs';
 import { ProjectIcon } from '../stage/ProjectIcon.jsx';
 import { LayoutButtons } from '../Marks.jsx';

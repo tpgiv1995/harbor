@@ -48,7 +48,7 @@ resuming it in Harbor. If Gemini still has it open, Harbor keeps your draft.
 
 The rail supports search, date and project filters, sorting and folding. It
 combines several Claude accounts and shows their usage/reset times. The title
-bar includes a system memory/commit meter and says when a newer version of
+bar shows how busy the processor is and how full RAM and commit are, and says when a newer version of
 Harbor or of a provider CLI is out. For that it asks GitHub and the CLIs' own
 registries a few times a day; `HARBOR_NO_UPDATE_CHECK=1` turns it off.
 Session workflow strips open phase inspectors when run records exist. On

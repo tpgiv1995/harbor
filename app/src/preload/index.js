@@ -263,7 +263,8 @@ const api = {
     },
   },
   // The machine's commit charge (the number Windows enforces), sampled by
-  // main every 30s; the rail's memory meter reads it.
+  // main every 30s, with processor and RAM under `load` every 3s; the title
+  // bar's gauges read it.
   systemMemory: {
     get: () => ipcRenderer.invoke('system-memory:get'),
     onUpdate: (listener) => {
