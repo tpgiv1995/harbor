@@ -846,6 +846,8 @@ function codexBoxCarries(box, text, extra = 0) {
     || (lastTyped && at < chars.length && chars.slice(at).every(isSpace)));
 }
 
+// Fallback for older Windows terminals only. Windows 11 uses native key
+// packets, measured on Codex 0.180.0 and Gemini 1.6.7 (2027-01-01).
 // CODEX DROPS MOST NON-ASCII PUNCTUATION AND SYMBOLS (2026-11-01, from the
 // phone: three sends to Astra were refused). On Windows Codex reads
 // keystrokes, and a pasted ’ “ ” … – — never reaches its box: a "didn’t…"
@@ -932,8 +934,9 @@ function codexSafeText(text) {
 // block whose text the screen cannot show.
 // Image chips are set aside only when this send attached images
 // (`imageMarker`): a chip in the box of a text-only send is someone else's.
-function codexBoxMatch(screen, { text = '', imageMarker = null, extra = 0 } = {}) {
-  const box = codexPromptBox(screen);
+const conpty = require('./session-daemon/conpty-input.cjs');
+function codexBoxMatch(screen, { text = '', imageMarker = null, extra = 0, nativeWrite = false } = {}) {
+  const box = codexPromptBox(nativeWrite && text.includes('\ufe0f') ? conpty.repairEdge(screen) : screen);
   if (!box) return { state: 'noprompt', opaque: false, clipped: false };
   const clipped = box.clipped;
   const shown = squashSpace(text);
@@ -949,6 +952,9 @@ function codexBoxMatch(screen, { text = '', imageMarker = null, extra = 0 } = {}
   // either direction is gone; codexBoxCarries decides every placeholder.)
   const hidesPaste = [...plain.matchAll(CODEX_PASTE_SEG_RE)].some((m) => Number(m[1]) > CODEX_LARGE_PASTE_CHARS);
   if (box.inside === shown || plain === shown) return { state: 'exact', opaque: hidesPaste, clipped };
+  if (nativeWrite && box.ruled && !box.clipped && !hidesPaste && conpty.echo(shown, plain)) {
+    return { state: 'exact', opaque: true, clipped: false };
+  }
   if (codexBoxCarries(plain, text, extra)) return { state: 'exact', opaque: true, clipped };
   return { state: box.inside.endsWith(shown.slice(-SEND_TAIL_CHARS)) ? 'holds' : 'other', opaque: false, clipped };
 }
@@ -1320,8 +1326,8 @@ function createSessionSend(deps) {
     // keeper's modeled cells (src/daemon/screen.js); a stripped scrape cannot
     // tell it from a typed draft.
     readSuggestion = async () => null,
-    // The Codex text rule is measured on Windows only (codexSafeText).
     platform = process.platform,
+    conptyInput = false,
     terminalBridge,
     launchActions,
     getSessionMeta,
@@ -3699,7 +3705,7 @@ function createSessionSend(deps) {
       screen = await readScreen(paneId, MENU_READ_LINES);
       match = geminiBoxMatch(screen, sent);
       noBox = match.state === 'noprompt' ? noBox + 1 : 0;
-      if (done(match)) break;
+      if (done(match, screen)) break;
       // A dialog that stays up is not coming back in this send's time.
       if (noBox >= 8 && geminiBlockedKind(screen) !== 'unknown') break;
       await sleep(GEMINI_POLL_MS);
@@ -3762,6 +3768,9 @@ function createSessionSend(deps) {
   // risk when typed) goes as ONE bracketed paste, which agy draws as a
   // multi-line prompt without submitting. A first character the prompt treats
   // as a key ("?" opens the help panel on an empty box) also goes as a paste.
+  const windowsKeys = conptyInput && platform === 'win32';
+  const textKeys = (provider, payload) => windowsKeys && (provider === 'codex' || provider === 'gemini')
+    ? conpty.encode(payload) : payload;
   const geminiPayload = (text, slash) => (slash && !text.includes('\n') ? text
     : /^[?!@#]/.test(text) && !mayCollapseToPlaceholder(text) ? asPaste(text) : typedPayload(text));
   // Another model or effort for this window alone: agy's answer is read, and the account's default put back.
@@ -3851,7 +3860,7 @@ function createSessionSend(deps) {
     if (!alreadyInBox) {
       await checkTarget();
       geminiTyped.set(paneId, { text, at: clock() });
-      await typeInto(paneId, workspaceId, geminiPayload(text, slash));
+      await typeInto(paneId, workspaceId, textKeys('gemini', geminiPayload(text, slash)));
       debug('deliver: gemini text written');
       // 4. Enter only once the box shows the message (or, for a big paste, its
       // placeholder: the box was verified empty a moment ago under the pane lock,
@@ -3872,8 +3881,14 @@ function createSessionSend(deps) {
     }
     await sleep(GEMINI_ENTER_SETTLE_MS);
     // 5. The last look before the Enter, and the target after it.
-    const last = await readScreen(paneId, MENU_READ_LINES);
-    if (!geminiHolds(geminiBoxMatch(last, sent))) {
+    // On a redraw agy 1.6.7 can erase its entire box for a frame,
+    // leaving just the shortcuts footer. Wait for the drawing to finish.
+    // Stop on the first real box or dialog, even if it is empty or changed.
+    // A previously matching frame is never authority to press Enter.
+    const painting = screen => !screen.trim() || /^(?:\? for shortcuts|esc to cancel)\s*·\s*Gemini[^\r\n]*$/i.test(screen.trim());
+    const lastDraw = await waitForGeminiBox(paneId, sent, (_match, screen) => !painting(screen), 8);
+    const last = lastDraw.screen;
+    if (!geminiHolds(lastDraw)) {
       logSend({ paneId, phase: 'draft-changed-before-enter' });
       await captureSendScreen(paneId, 'draft-changed-before-enter', last);
       throw geminiBoxChangedError();
@@ -4418,15 +4433,18 @@ function createSessionSend(deps) {
           const trimmed = String(text).trim();
           const token = trimmed.split(/\s+/, 1)[0];
           const remainder = trimmed.slice(token.length).trimStart();
-          await typeInto(paneId, workspaceId, `${token} `);
-          if (remainder) await typeInto(paneId, workspaceId, typedPayload(remainder));
+          await typeInto(paneId, workspaceId, textKeys(provider, `${token} `));
+          if (remainder) await typeInto(paneId, workspaceId, textKeys(provider, typedPayload(remainder)));
         } else {
           // Codex always gets a paste: 0.159.3's security banner takes a bare
           // `1` keypress over an empty composer, and a paste is never a key.
           // A long Claude message does too (typedPayload: a long typed line
           // loses everything but its last 1,024 characters).
           const payload = provider === 'codex' ? asPaste(text) : typedPayload(text);
-          await typeInto(paneId, workspaceId, payload);
+          await typeInto(paneId, workspaceId, textKeys(provider, payload));
+          // Only the fresh write, never an earlier draft or another session,
+          // can own an opaque grapheme in the Windows console's echo.
+          if (codexGated && windowsKeys && /[^\x00-\x7f]/.test(text)) sent.nativeWrite = true;
           if (codexGated) codexTyped.set(paneId, { key: text, at: clock(), enters: 0 });
         }
         debug('deliver: text written');
@@ -6227,7 +6245,8 @@ function createSessionSend(deps) {
     const slash = isSlashCommand(trimmed) && !((provider || 'claude') === 'claude' && imagePaths.length);
     // A waiting message can be taken back with its pictures (queue-take-back.js).
     if ((provider || 'claude') === 'claude' && imagePaths.length) sentPictures.note(sessionId, trimmed, imagePaths);
-    // CODEX ON WINDOWS DROPS SMART PUNCTUATION AND SYMBOLS (codexSafeText), so
+    // On older Windows terminals without native key packets, Codex drops
+    // smart punctuation and symbols (codexSafeText), so
     // a phone's "didn’t…" never matched the box and was never sent
     // (2026-11-01). The ASCII version is THE message from here on: typed,
     // matched in the box, and confirmed in the transcript, all as one text
@@ -6253,7 +6272,7 @@ function createSessionSend(deps) {
     if (target) await codexPane(target.paneId, { tries: PROGRAM_TRIES });
     let normalizedNote = null;
     let exactDraftOnly = false;
-    if (provider === 'codex' && platform === 'win32' && trimmed && !slash) {
+    if (provider === 'codex' && platform === 'win32' && !windowsKeys && trimmed && !slash) {
       const safe = codexSafeText(trimmed);
       // Native continuation drafts can contain punctuation which keyboard
       // input would lose. If that exact text is already drawn, Enter submits
@@ -6578,6 +6597,7 @@ function createSessionSend(deps) {
     });
     queue.push(item);
     queues.set(sessionId, queue);
+    emitter.emit('submitted', sessionId, pane?.paneId);
     if (inFlight.has(sessionId)) status(sessionId, 'queued');
     drain(sessionId);
     return promise;

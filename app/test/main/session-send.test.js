@@ -7416,3 +7416,23 @@ test('a menu answer and a mode change that waited are not typed into a session t
     } finally { other.child.kill(); }
   }
 });
+
+test('a Windows daemon sends the original Codex text and checks that same text', async () => {
+  const h = makeHarness({ panes: ['pane-1'], controlled: 'pane-1' });
+  const pane = codexPane(h);
+  const input = h.deps.terminalBridge.sendInput;
+  const packets = [];
+  h.deps.platform = 'win32';
+  h.deps.conptyInput = true;
+  h.deps.terminalBridge.sendInput = (id, text) => {
+    packets.push(text);
+    return input(id, text.replace(/\x1b\[231;0;(\d+);1;0;1_\x1b\[231;0;0;0;0;1_/g, (_, n) => String.fromCharCode(Number(n))));
+  };
+  const text = 'It’s “Ready”… café 🦞';
+  await createSessionSend(h.deps).send({ sessionId: 'pane:codex-phone', provider: 'codex', text,
+    pane: { paneId: 'pane-1', workspaceId: 'ws-1' } });
+  assert.deepEqual(pane.echoed, [text]);
+  assert.equal(packets.length, 2);
+  assert.match(packets[0], /^\x1b\[200~.*\x1b\[231;0;8217;1;0;1_.*\x1b\[201~$/);
+  assert.equal(packets[1], '\r');
+});

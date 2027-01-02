@@ -159,6 +159,10 @@ a second normal launch activates the existing instance. See the
 The chosen view persists across restarts. Agents can use the Tasks, Notes and
 Board CLIs on request; those CLIs read and write the same stores as the app.
 
+## Screen control
+
+On Windows 11, choose **Use screen** under a live chat to give its agent one task in an open window. Work in the background, watch the steps, or press **F9** to speak a task. Stop with **Esc**. See [Screen control setup](setup/screen/README.md) for the optional tools and limits.
+
 ## The phone client
 
 Build with `npm run build:web` and start its headless server with

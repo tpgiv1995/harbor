@@ -12,6 +12,7 @@ const keys = [
   ['Ctrl+.', 'Open the island. Use Left and Right to choose a card, Enter to open it and Escape to step back.'],
   ['F6', 'Visit the next session waiting for an answer.'],
   ['F8', 'Hide other windows, hide all contents, then show everything.'],
+  ['F9', 'Use screen on Windows. Say one task and review the window and words. Watch starts after five seconds. Click to pause the countdown or press Esc to cancel. Move the mouse, type, or press Esc to stop a watched task.'],
   ['Ctrl+Tab', 'Return to the previous window. Hold Ctrl and press Tab again for the list. Shift+Tab goes back. Escape cancels.'],
   ['Ctrl+1–9', 'Select one of the first nine windows.'],
   ['Alt+arrows', 'Move between windows.'],

@@ -3,6 +3,7 @@ import { useSidebarState } from './sidebar/store.js';
 import modelNames from '../shared/model-name.cjs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { replyStore } from './stage/use-question-reply.js';
+import { useScreenStatus } from './stage/ScreenControl.jsx';
 import { useTerminalDialogs } from './stage/use-dialog-state.js';
 import later from './stage/later.cjs';
 import { lastReply } from './stage/step-rows.cjs';
@@ -1942,7 +1943,11 @@ function App() {
     isLive: session.isLive, isArchived: session.isArchived || jumpLabels.archived.has(session.id), lastActiveMs: session.lastActiveMs,
     state: { blocked: 'needs', running: 'working', ready: 'done', asleep: 'idle' }[lightFor(session).kind],
   }))), [jumpOpen, concealed, jumpLabels, sessionsWithSynthetic, needsYou, transcripts, attention]);
-  const jumpCommands = useMemo(() => jumpModel.commandsFor({ selected: selectedId, orchEnabled, profiles, canReopen: Boolean(stage.justClosed) }), [selectedId, orchEnabled, profiles, stage.justClosed]);
+  const screenStatus = useScreenStatus(jumpOpen ? readable : null);
+  const screenAvailable = !!(screenStatus?.configured && screenStatus.eligible);
+  const jumpCommands = useMemo(() => jumpModel.commandsFor({
+    selected: selectedId, orchEnabled, profiles, canReopen: Boolean(stage.justClosed), screenAvailable,
+  }), [selectedId, orchEnabled, profiles, stage.justClosed, screenAvailable]);
   const [showMyDay, setShowMyDay] = useState(false);
   const taskAdds = useRetainedAdds('harbor-failed-desktop-task-adds', tasks.mutate);
   const onJumpOpen = useCallback((item, { beside }) => {
@@ -1985,6 +1990,7 @@ function App() {
       if (id === 'side') panel.show('Ask');
       if (id === 'changes') panel.show('Changes');
       if (id === 'panel') panel.toggle();
+      if (id === 'screen') window.dispatchEvent(new CustomEvent('harbor-screen', { detail: selectedId }));
       if (id === 'comment') {
         const detail = { sessionId: selectedId, comments: true };
         if (window.dispatchEvent(new CustomEvent('harbor-point-mode', { detail, cancelable: true }))) panel.show('Artifacts', detail);

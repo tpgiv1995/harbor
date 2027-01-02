@@ -48,12 +48,14 @@ test('workflow commands check the selected session and the fresh pane independen
 
 test('interrupt checks the pane again after handing back the keyboard', async () => {
   let readOnly = false;
-  const keys = [];
+  const keys = [], stopped = [];
   const call = desktop({ sure: async () => true, isDelegatedPane: () => readOnly }, {
-    sessionSend: { async giveBackKeyboard() { readOnly = true; } },
+    screenControl: Promise.resolve({ interrupt: id => stopped.push(id) }),
+    sessionSend: { async giveBackKeyboard() { assert.deepEqual(stopped, ['p']); readOnly = true; } },
     terminalBridge: { sendInput: (id, key) => keys.push(key) },
   });
   await call('session:interrupt', { paneId: 'p' });
+  assert.deepEqual(stopped, ['p']);
   assert.deepEqual(keys, []);
 });
 

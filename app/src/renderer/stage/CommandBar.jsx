@@ -14,6 +14,7 @@ import reference from './session-reference.cjs';
 import { SessionLine } from './WindowSwitch.jsx';
 import { CommentIcon, useCommentDraft } from '../panel/PointComments.jsx';
 import { SharedCommands } from './SharedCommands.jsx';
+import { ScreenControl } from './ScreenControl.jsx';
 import slashTokens from './slash-tokens.cjs';
 import handoffChainLib from './handoff-chain.cjs';
 import { ComposeEditor } from './ComposeEditor.jsx';
@@ -156,6 +157,7 @@ export function CommandBar({
   onDraftClear,
   appendSessionDraft,
 }) {
+  const screenSlot = useRef(null);
   const questionReply = useQuestionReply(session?.id);
   const [questionReplyError, setQuestionReplyError] = useState(null);
   const { profiles, workflows } = useProfiles();
@@ -849,6 +851,7 @@ export function CommandBar({
         <span>Replying to {askerOf(questionReply)}&apos;s questions</span>
         <button type="button" onClick={() => replyStore.cancel(session.id)}>Cancel reply</button>
       </div> : null}
+      <div ref={screenSlot} />
       <div className="ubar-row">
         <div className={`field${canType ? '' : ' off'}`}>
           <div className="compose-stack">
@@ -1111,6 +1114,8 @@ export function CommandBar({
               </button>
             ) : null}
             </div>
+              {session && <ScreenControl key={'screen-' + session.id} session={session} slot={screenSlot} working={pending || atWork}
+                compact={!canType || !!questionReply || !mentionSessions} micBusy={['recording', 'requesting', 'transcribing'].includes(voiceState.phase)} />}
               {canType && !questionReply && onComment && (
                 <button type="button" className="ubar-comment" title="Comment on a page or picture (Ctrl+Shift+P)" onClick={onComment}>
                   <CommentIcon size={14} />Comment

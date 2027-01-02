@@ -15,6 +15,9 @@
 // the same contract as the text read, and both roots take all three from here.
 function daemonSendReads(client) {
   return {
+    // Windows 11 ConPTY understands native key records. Both front ends
+    // must use the same transport for smart punctuation and emoji.
+    conptyInput: process.platform === 'win32' && Number(require('node:os').release().split('.')[2]) >= 22000,
     snapshot: async () => {
       const res = await client.snapshot();
       return res?.snapshot || res || {};

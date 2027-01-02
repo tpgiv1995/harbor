@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.15.0 (2027-01-01)
+
+- **Use a window with any agent.** On Windows 11, choose Use screen under a live chat. Pick a window and work in the background, or watch the steps and press Esc to stop. Press F9 to speak a task. Screen control needs the optional local tools and a shared portal.
+- **Keep punctuation when you send a message.** On Windows 11, Codex and Gemini can now receive the curly quotes, accented letters, and emoji you typed on a phone or desktop.
+
 ## 0.14.0 (2027-01-01)
 
 - **See how busy your computer is.** The top right of the title bar shows CPU and RAM beside Commit, updated every few seconds. RAM turns red when less than 10% is left, and CPU when it has been nearly full for 30 seconds. Point at one for the amounts. On a narrow window the rings make room and the numbers stay.

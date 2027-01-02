@@ -2,6 +2,49 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// Only the isolated preload sees a physical button or F9. The agent-facing
+// portal has no counterpart to either operation, even when it knows a job id.
+let press = null, speech = null;
+if (typeof window !== 'undefined') {
+  const record = (event) => {
+    if (!event.isTrusted || event.repeat) return;
+    const action = event.type === 'click' ? event.target?.closest?.('[data-screen-press]')?.dataset?.screenPress :
+      event.key === 'F9' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey ? 'voice' : null;
+    press = action && { action, at: performance.now() };
+  };
+  window.addEventListener('keydown', record, true);
+  window.addEventListener('click', record, true);
+}
+async function screenTask(payload) {
+  const invoke = () => ipcRenderer.invoke('session:screen', payload);
+  const consume = action => {
+    const seen = press;
+    press = null;
+    return seen?.action === action && performance.now() - seen.at < 500;
+  };
+  const denied = { ok: false, reason: 'Screen control needs your press in Harbor. Use the button or press F9.' };
+  if (payload.action === 'choose') {
+    speech = null;
+    if (!payload.spoken) return invoke();
+    if (!consume('voice')) return denied;
+    const ticket = { sessionId: payload.sessionId, at: performance.now() };
+    speech = ticket;
+    const reply = await invoke();
+    if (reply.ok && speech === ticket) ticket.choice = reply.id;
+    return reply;
+  }
+  if (payload.action === 'start') {
+    const permit = speech;
+    speech = null;
+    if (payload.spoken) {
+      if (!permit?.choice || permit.choice !== payload.choice || permit.sessionId !== payload.sessionId ||
+          performance.now() - permit.at > 90000) return denied;
+    } else if (!consume('start')) return denied;
+  }
+  if (payload.action === 'cancel' || payload.action === 'stop') speech = null;
+  return invoke();
+}
+
 const api = {
   win: {
     minimize: () => ipcRenderer.send('window:minimize'),
@@ -72,6 +115,12 @@ const api = {
     editSend: (payload) => ipcRenderer.invoke('session:edit-send', payload),
     moveSend: (payload) => ipcRenderer.invoke('session:move-send', payload),
     takeBack: (payload) => ipcRenderer.invoke('session:take-back', payload),
+    screen: screenTask,
+    onScreenChange(listener) {
+      const changed = () => listener();
+      ipcRenderer.on('screen:changed', changed);
+      return () => ipcRenderer.removeListener('screen:changed', changed);
+    },
     sideQuestion: (payload) => ipcRenderer.invoke('session:side-question', payload),
     interrupt: (payload) => ipcRenderer.invoke('session:interrupt', payload),
     sendNow: (payload) => ipcRenderer.invoke('session:send-now', payload),

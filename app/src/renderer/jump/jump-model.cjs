@@ -490,7 +490,7 @@ function railLabels(projects, dates) {
   return result;
 }
 
-function commandsFor({ selected, orchEnabled, profiles = [], canReopen = false }) {
+function commandsFor({ selected, orchEnabled, profiles = [], canReopen = false, screenAvailable = false }) {
   const rows = [
     ['hide', 'Hide contents', 'privacy screen sharing', 'F8'],
     ['protect', 'Leave Harbor out of screen shares', 'privacy protection screenshots'],
@@ -514,6 +514,9 @@ function commandsFor({ selected, orchEnabled, profiles = [], canReopen = false }
   ];
   if (canReopen) rows.push(['reopen', 'Open the windows just closed', 'bulk undo restore']);
   if (orchEnabled) rows.push(['orch', 'Orchestration', 'workers queue runs']);
+  if (selected && screenAvailable) rows.push(
+    ['screen', 'Use screen', 'use a window with your agent computer control voice microphone task background watch', 'F9 to speak'],
+  );
   if (selected) rows.push(
     ['keep-one', 'Close all but this one', 'bulk other windows'],
     ['panel', 'Session tools', 'side panel files activity artifacts', 'Ctrl+J'],

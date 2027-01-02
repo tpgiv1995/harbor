@@ -1097,3 +1097,46 @@ test('a message sent in Plan mode is confirmed though agy writes "/plan" in fron
     assert.equal(await confirms('/plan add another file', 'add a notes file'), false, label);
   }
 });
+
+test('a Windows daemon types a curly apostrophe as a single Gemini character', async () => {
+  const h = makeHarness();
+  const pane = geminiPane(h);
+  const input = h.deps.terminalBridge.sendInput;
+  const packets = [];
+  h.deps.platform = 'win32';
+  h.deps.conptyInput = true;
+  h.deps.terminalBridge.sendInput = (id, text) => {
+    packets.push(text);
+    return input(id, text.replace(/\x1b\[231;0;8217;1;0;1_\x1b\[231;0;0;0;0;1_/g, '’'));
+  };
+  await createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text: 'Here’s one', pane: target });
+  assert.deepEqual(pane.echoed, ['Here’s one']);
+  assert.deepEqual(packets, ['Here\x1b[231;0;8217;1;0;1_\x1b[231;0;0;0;0;1_s one', '\r']);
+});
+
+test('a footer by itself during the last Gemini redraw is not a replacement draft', async () => {
+  for (const next of ['same', 'other', 'dialog', 'empty', 'never']) {
+    const h = makeHarness();
+    const pane = geminiPane(h);
+    const drawn = h.deps.readPane;
+    let held = 0;
+    h.deps.readPane = async (...args) => {
+      if (pane.draft && ++held > 1) {
+        if (held === 2 || next === 'never') return '? for shortcuts · Gemini Neon (High)';
+        if (next === 'other') pane.draft = 'A different draft';
+        if (next === 'dialog') return fixture('agy-1.5.14-first-run-colour-scheme-120.txt');
+        if (next === 'empty') pane.draft = '';
+      }
+      return drawn(...args);
+    };
+    const text = 'Read this year’s plan';
+    const request = createSessionSend(h.deps).send({ sessionId: 'pane:pane-1', provider: 'gemini', text, pane: target });
+    if (next === 'same') {
+      assert.ok((await request).ok);
+      assert.deepEqual(pane.echoed, [text]);
+    } else {
+      await assert.rejects(request);
+      assert.deepEqual(typedKeys(h), [text], next);
+    }
+  }
+});

@@ -360,6 +360,7 @@ async function liveAskFor(sessionId) {
   return pendingAskReader.readAsync(transcriptPath);
 }
 let sideQuestion = null;
+let screenControl = null, previousWindow = () => null;
 let sessionSend = null;
 let sendLater = null;
 const wayOut = createLeave({
@@ -1491,6 +1492,13 @@ function registerIpc() {
     }
     return sessionSend.takeBack({ sessionId, pane: { paneId, workspaceId } });
   });
+  ipcMain.handle('session:screen', async (event, payload) => {
+    const contents = mainWindow?.webContents;
+    if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) {
+      return { ok: false, reason: 'Use the main Harbor window.' };
+    }
+    return (await screenControl)?.owner(payload) || { ok: true, configured: false };
+  });
   // A question beside the conversation (Claude's /btw, main/side-question.js).
   handleSurely('session:side-question', (_event, { sessionId, paneId, text, cancel } = {}) => {
     if (sidebarBridge.isDelegatedPane(paneId) || (sessionId && sidebarBridge.isDelegated(sessionId))) {
@@ -1501,6 +1509,7 @@ function registerIpc() {
   handleSurely('session:interrupt', async (_event, { paneId, sessionId = null }) => {
     if (sidebarBridge.isDelegatedPane(paneId)) return { ok: false, reason: 'Delegated agents are read-only.' };
     if (!paneId) return { ok: false, reason: 'no live pane to interrupt' };
+    (await screenControl)?.interrupt?.(paneId);
     // In a side chat with the keyboard Escape would stop the chat's answer, not the turn.
     const stuck = await sessionSend.giveBackKeyboard(paneId).then(() => null, (error) => error);
     if (stuck) return { ok: false, reason: stuck.message };
@@ -2304,6 +2313,7 @@ function createWindow() {
   });
 
   mainWindow = window;
+  if (process.platform === 'win32') previousWindow = require('./screen/desktop.cjs').lastWindow(window);
   preview.attach(window.webContents);
   // Windows is signing out or shutting down: no quit event follows, so what can still be
   // saved is saved here.
@@ -2494,7 +2504,13 @@ function createWindow() {
       dropStrandedTranscripts('a renderer reload');
     }
   });
+  const stopScreen = () => screenControl?.then(s => s?.owner({ action: 'stop' }));
+  window.on('closed', stopScreen);
+  window.webContents.on('did-start-navigation', (_event, _url, inPlace, main) => {
+    if (main && !inPlace) stopScreen();
+  });
   window.webContents.on('render-process-gone', (_event, details) => {
+    stopScreen();
     const reason = details?.reason || 'unknown';
     dropStrandedTranscripts(`the renderer going away (${reason})`);
     // A DEAD RENDERER MUST NOT LEAVE A WINDOWLESS PROCESS. Before this, the
@@ -3180,6 +3196,14 @@ app.whenReady().then(async () => {
     projectLabelForCwd,
     setXClipboardImage: (imagePath) => platform.clipboardImage(imagePath),
   });
+  const screenPolicy = resolveLaunchPolicy({
+    userDataPath: app.getPath('userData'), defaultUserDataPath: path.join(app.getPath('appData'), app.getName()),
+  });
+  screenControl = require('./screen/desktop.cjs').desktopScreen({
+    allowed: !e2eMode && screenPolicy.allowed && !screenPolicy.optIn,
+    sender: sessionSend, sidebar: sidebarBridge, readOnly: subSessionReadOnly, last: () => previousWindow(),
+    notify: () => sendToRenderer('screen:changed', {}),
+  }).catch(() => null);
   sideQuestion = require('./side-question.js').createSideQuestion({ sessionSend });
   sessionSend.emitter.on('status', (payload) => {
     sendToRenderer('send:status', payload);
@@ -3628,11 +3652,18 @@ app.whenReady().then(async () => {
   // watcher is debounced and can otherwise arrive after the toast window.
   // Only a completion needs the fresh background verdict. Tool-transition
   // chatter must not scan the entire delegation corpus on every status.
-  const notifierQueue = createStatusQueue({
+  const enqueueNotification = createStatusQueue({
     scanFor: (data) => (notificationsOn() && (data.agent_status === 'idle' || data.agent_status === 'done')
       ? sidebarBridge.refreshDelegations() : null),
     deliver: (event) => (event.snapshot ? notifier.seedFromSnapshot(event.snapshot) : notifier.onAgentStatusChanged(event)),
   });
+  // Observe each turn before the potentially asynchronous notification scan.
+  // The daemon, the direct line, and the transcript all feed this one place.
+  const notifierQueue = (event) => {
+    const data = event?.data;
+    if (data?.pane_id && data.agent_status) screenControl?.then(s => s?.status?.(data.pane_id, data.agent_status));
+    enqueueNotification(event);
+  };
   codexWindowStatus = createWindowStatus(notifierQueue);
   sidebarBridge.emitter.on('pane-agent-status', (event) => {
     // agent_status 'unknown' means no foreground agent owns the pane: the CLI
@@ -3880,6 +3911,7 @@ function shutdownApp() {
 app.on('before-quit', () => {
   shuttingDown = true;
   lifecycle.note('before-quit', {});
+  screenControl?.then(control => control?.close());
 });
 
 app.on('window-all-closed', () => {

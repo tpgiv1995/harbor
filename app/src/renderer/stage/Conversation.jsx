@@ -1,3 +1,4 @@
+import { screenMessage } from './ScreenMessage.jsx';
 import { markPicture } from './ImagePreview.jsx';
 import work from './work.cjs';
 import { LiveLine, Additions, Evidence } from './Work.jsx';
@@ -189,11 +190,11 @@ const Block = memo(function Block({ block, provider, onQuote, onImageLoad, day: 
         {/* Composed formatting reads back formatted (2026-07-26). A command
             block stays verbatim: `/compact` is a literal string the CLI parses,
             and markdown-rendering it would only misrepresent what was sent. */}
-        {block.text ? (
+        {screenMessage(block.text) || (block.text ? (
           block.command && !block.text.includes('[Session ')
             ? <span className="conv-user-text">{block.text}</span>
             : <span className="conv-user-text"><PromptText text={block.text} /></span>
-        ) : null}
+        ) : null)}
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
       </div>
       {/* When it was sent (the machine's time zone), under the bubble at its right. What its task spent, tokens and
