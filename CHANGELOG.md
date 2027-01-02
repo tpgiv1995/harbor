@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.1 (2027-01-01)
+
+- **See where your message will go.** With Use screen available, the chat name and send status now have room even when the session list is at its widest in a narrow window.
+
 ## 0.15.0 (2027-01-01)
 
 - **Use a window with any agent.** On Windows 11, choose Use screen under a live chat. Pick a window and work in the background, or watch the steps and press Esc to stop. Press F9 to speak a task. Screen control needs the optional local tools and a shared portal.
