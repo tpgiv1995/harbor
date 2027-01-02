@@ -21,3 +21,11 @@
 **Commands in the order of use.** Nineteen homes hold 17 MB of typed prompts. They are read in 65 ms, and nothing waits longer than 16 ms for it. Four of the six commands typed most were skills that the shared list does not hold.
 
 Checks: `drive-look-win.js --scenes browsers`, `--scenes commands`, `drive-say-all-win.js`, `test/providers/hidden-programs.test.js`, `test/providers/command-uses.test.js`.
+
+## What each session uses (the same night)
+
+**Question.** The computer was at 67% processor and 76% memory, and Task Manager said "Python" thirteen times. Whose was it?
+
+**Answer.** One session's two test batches: 44% of the processor and 7 GB. The card adds this up now. Asking all 1,041 programs which session they inherited took 60 ms once and nothing after, because the answer never changes while a program runs; 188 of them (services) do not answer. On the real computer the rows added up to the memory in use to the megabyte.
+
+What went wrong on the way: counted by what it had inherited alone, a helper's own process went to whoever started it, and its commands to the helper; an agent right under a keeper would go to whichever session last restarted Harbor; and a virtual environment's Python counted twice. Each has a test.

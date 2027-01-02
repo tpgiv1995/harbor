@@ -500,7 +500,7 @@ async function main() {
         const [stranger] = await Promise.all([[{ HARBOR_E2E_USER_DATA: '' }, 'rest']].map(started));
         strangers.push(stranger);
         const gone = () => scripts.filter((script) => script.exitCode !== null).length;
-        const until = async (count, what) => { for (let k = 0; k < 50 && gone() < count; k += 1) await sleep(200); if (gone() !== count) problems.push(`browsers: ${what}, ${gone()} of 5 ended and not ${count}`); };
+        const until = async (count, what) => { const from = Date.now(); while (gone() < count && Date.now() - from < 40_000) await sleep(100); step(`${what}: ${((Date.now() - from) / 1000).toFixed(1)} s`); if (gone() !== count) problems.push(`browsers: ${what}, ${gone()} of 5 ended and not ${count}`); };
         const row = (id) => `document.querySelector('[data-group="session:${id}"]')`;
         const press = (id) => cdp.eval(`document.querySelector('[data-close="${id}"]').click()`);
         const mine = () => cdp.eval("window.harbor.hiddenPrograms.look().then(({ items }) => items.filter((i) => i.script === 'walk.cjs').map((i) => ({ id: i.id, by: i.sessions[0], ago: (Date.now() - i.usedAt) / 1000 })).sort((a, b) => a.ago - b.ago))");
@@ -510,7 +510,10 @@ async function main() {
         await sleep(5000);
         const said = await cdp.eval(`${row('look-03')}.innerText`);
         step(said.replace(/\s+/g, ' '));
-        if ((said.match(/walk\.cjs/g) || []).length !== 3 || !/In use/.test(said)) problems.push(`browsers: the lines say "${said}"`);
+        if (await cdp.eval(`${row('look-03')}.querySelectorAll('[data-browser]').length`) !== 3 || !/In use/.test(said)) problems.push(`browsers: the lines say "${said}"`);
+        // The session's own sum, script and helpers of the browsers included.
+        const [lineMB, rowMB] = await cdp.eval(`(() => { const sizes = [...${row('look-03')}.querySelectorAll('.use-size')].map((e) => parseFloat(e.innerText)); return [sizes.slice(1).reduce((a, b) => a + b, 0), sizes[0]]; })()`);
+        if (!(rowMB > lineMB && rowMB < lineMB + 400)) problems.push(`browsers: the session says ${rowMB} MB and its browsers ${lineMB}`);
         for (const name of ['pat', 'max', 'wide']) { await cdp.size(SIZE_TABLE[name]); await sleep(400); await cdp.shot(`browsers-${name}`); }
         const list = await mine();
         step(list.map((item) => `${item.by || 'nobody'} ${item.ago.toFixed(1)} s`).join(', '));
@@ -518,7 +521,7 @@ async function main() {
         const all = await cdp.eval('window.harbor.hiddenPrograms.look().then(({ items }) => items.length)');
         if (list.length !== 5 || all !== 5) throw new Error(`browsers: ${all} on the list, ${list.length} of ours, and not the five this drive started`);
         if (list[0].by !== 'look-03' || list[0].ago > 2 || list.slice(1).some((item) => item.ago < 5)) problems.push('browsers: when each was last used does not fit what was done');
-        const pages = `[...document.querySelectorAll('.hidden-browser-name button')].find((el) => el.innerText === '2 pages')`;
+        const pages = `[...document.querySelectorAll('.use-name button')].find((el) => el.innerText === '2 pages')`;
         await cdp.eval(`${pages}.click()`);
         await sleep(400);
         if (await cdp.eval("document.querySelectorAll('.hidden-program-pages li').length") !== 2) problems.push('browsers: the pages of an open browser are not listed');

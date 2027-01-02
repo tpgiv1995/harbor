@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.18.0 (2027-01-01)
+
+- **See which session is using your computer.** On Windows, click the three bars at the top right. The Computer card now lists every session with its share of the CPU and its memory, the biggest first, and under it the scripts that use the most and the hidden browsers. Click a session to open it. Quiet sessions are folded into one line, and the last two lines hold everything else, so the list adds up to the memory in use.
+
 ## 0.17.0 (2027-01-01)
 
 - **One small mark for CPU, RAM, and Commit.** Three bars at the top right replace the three gauges, always in that order. When one is nearly full, its bar turns red and its name and figure appear beside it. Point at the mark for every figure, or click it for the Computer card, which shows all three with their amounts.

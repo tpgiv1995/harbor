@@ -45,8 +45,17 @@ function fixture(theme) {
         one('3:1', 'pane1', 'checkout-walk.mjs', 4, 205), one('4:1', 'pane2', 'press.mjs', 135, 640, { cpuPct: 6 }), one('5:1', 'pane3', null, 0.2, 96, { usedAt: null, name: 'Firefox' }),
         one('6:1', 'elsewhere', 'cards.py', 12, 1210, { folder: 'C:\\work\\cards' }),
         { ...one('7:1', null, null, 0, 2460), sessions: [], hidden: false, name: 'Chrome', usedAt: null, startedAt: now - 9e8, open: { count: 2, tabs: [{ title: 'Inbox', site: 'mail.example.com' }, { title: 'Plan', site: 'a file' }] } },
-        { ...one('8:1', null, null, 0, 9216), sessions: [], kind: 'linux', name: 'Linux (WSL)', usedAt: null },
-      ] };
+        { ...one('8:1', null, null, 0, 4300), sessions: [], kind: 'linux', name: 'Linux (WSL)', usedAt: null },
+      ], use: (() => {
+        const p = (name, count, cpuPct, memoryMB) => ({ name, count, cpuPct, memoryMB });
+        const s = (pane, cpuPct, memoryMB, programs, more) => ({ sessions: [], pane, folder: null, cpuPct, memoryMB, programs, ...more });
+        return { cpuPct: 64, ramUsedMB: 42100, ramTotalMB: 65400, sessions: [
+          s('pane0', 41, 6900, [p('gold_one.py', 8, 25.2, 5100), p('pytest', 6, 15.4, 1210), p('Claude', 1, 0.3, 390)]),
+          s('pane1', 4, 1500, [p('Claude', 1, 0.4, 410)]), s('pane2', 6.2, 1100, [p('Codex', 1, 0.2, 380)]), s('pane3', 0.4, 520, [p('Codex', 1, 0.4, 420)]),
+          s(null, 0, 1290, [p('cards.py', 1, 0, 70)], { sessions: ['elsewhere'], folder: 'cards' }),
+          ...[4, 5, 6, 7, 8, 9].map((i) => s('pane' + i, 0.1, 110, [p('Claude', 1, 0.1, 100)])),
+        ], rest: { cpuPct: 9.1, memoryMB: 9300, programs: [p('Harbor', 8, 3.1, 1500), p('Windows services', 98, 0.5, 880), p('Dropbox', 8, 0, 760), p('Teams', 3, 0.1, 420), p('Notepad', 1, 0, 30)] } };
+      })() };
     })(),
     'systemMemory.get': { commitPct: 61, commitUsedMB: 32800, commitLimitMB: 54000, physUsedMB: 21000, physTotalMB: 32000,
       load: { cpuPct: 28.4, cpuSpanPct: 26, ramPct: 63.7, ramUsedMB: 41700, ramTotalMB: 65400 },
@@ -338,16 +347,26 @@ async function drive(BrowserWindow) {
       await call("load({ cpuPct: 28, cpuSpanPct: 31, ramPct: 64, ramUsedMB: 42100, ramTotalMB: 65400 })");
       await call("press('.machine')", 900);
       const heads = await run("[...document.querySelectorAll('.hidden-program .needs-title')].map((e) => e.innerText)");
-      assert.deepEqual(heads, ['Prepare the gallery 3', 'Check the labels 2', 'cards', 'Linux (WSL)', 'Chrome your agents share', 'Export the drawings 4']);
-      assert.deepEqual(await run("[...document.querySelectorAll('.hidden-browser-use')].map((e) => e.innerText)"),
-        ['Last used 2 h ago · 6% CPU', 'Last used 47 min ago', 'In use · 3% CPU', 'Last used 4 min ago', 'Last used 12 min ago', (await run("document.querySelector('.hidden-program:last-of-type .hidden-browser-use').innerText")).match(/^Open since .+/)?.[0]]);
-      assert.match(await run("document.querySelector('.hidden-program-idle').innerText.replace(/\\s+/g, ' ')"), /^3 not used for 10 minutes or more 2.2 GB Close 3$/);
-      const rights = await run("['.hidden-program-size', '.hidden-program-end button', '.hidden-browser-use'].map((q) => [...new Set([...document.querySelectorAll(q)].map((e) => Math.round(q.endsWith('use') ? e.getBoundingClientRect().left : e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight) * q.endsWith('size'))))].length)");
-      assert.deepEqual(rights, [1, 1, 1], 'sizes, buttons, and times stand in their columns');
+      assert.deepEqual(heads, ['Review the map 1', 'Linux (WSL)', 'Prepare the gallery 3', 'Check the labels 2', 'Chrome your agents share', 'cards', 'Export the drawings 4', '6 quiet sessions',
+        'Harbor, Windows, and your other programs', 'Kept by Windows, or shared between programs']);
+      const first = await run("document.querySelector('.hidden-program').innerText.replace(/\\s+/g, ' ').trim()");
+      assert.equal(first, 'Review the map 1 41% 6.7 GB gold_one.py8 running 25% 5.0 GB pytest6 running 15% 1.2 GB');
+      assert.deepEqual(await run("[...document.querySelectorAll('.use-last')].map((e) => e.innerText)").then((all) => all.map((text) => text.replace(/^Open since .+/, 'Open since'))),
+        ['Last used 2 h ago', 'Last used 47 min ago', 'In use', 'Last used 4 min ago', 'Last used 12 min ago', 'Open since']);
+      assert.match(await run("document.querySelector('.use-idle').innerText.replace(/\\s+/g, ' ')"), /^3 hidden browsers not used for 10 minutes or more 2.2 GB Close 3$/);
+      const rights = await run("['.use-cpu', '.use-size', '.use-end button'].map((q) => [...new Set([...document.querySelectorAll(q)].map((e) => Math.round(e.getBoundingClientRect().right)))].length)");
+      assert.deepEqual(rights, [1, 1, 1], 'the processor, the memory, and the buttons stand in their columns');
       assert.ok(await run("[...document.querySelectorAll('.hidden-programs *')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).display === 'inline')"), 'nothing cut');
-      const names = await run("[...document.querySelectorAll('.hidden-browser-name')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText)");
+      const level = await run("[...document.querySelectorAll('.use-row:has(.needs-title)')].map((row) => { const mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return (b.top + b.bottom) / 2; }; return Math.abs(mid(row.querySelector('.needs-title')) - mid(row.querySelector('.use-size'))); })");
+      assert.ok(Math.max(...level) <= 1, 'figures off the line of their name: ' + level.map((n) => n.toFixed(1)).join(' '));
+      const names = await run("[...document.querySelectorAll('.use-name')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText)");
       assert.ok(names.every((name) => name.startsWith('a-very-long')), 'a script that is not named in full: ' + names);
       await shot('computer-' + width);
+      await run("document.querySelector('[data-group=quiet] .needs-open').click()");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(await run("document.querySelectorAll('.hidden-program').length"), 16, 'the quiet sessions open under their line');
+      await run("document.querySelector('[data-group=rest]').scrollIntoView({ block: 'end' })");
+      await shot('computer-end-' + width);
       await call("press('.machine')", 400);
       await call("press('[data-card=Plans]')", 700);
       const groups = await run("[...document.querySelectorAll('.island-plans .plan-usage-group')].map((g) => g.getAttribute('aria-label').split(' ')[0])");

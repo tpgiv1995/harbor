@@ -18,9 +18,11 @@
 const http = require('node:http');
 const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
+const { sessionUse } = require('./session-use.js');
 
 const REST_MS = 60_000;
 const SPAN_MS = 30_000; // two looks further apart than this say nothing about the processor now
+const FIRST_MS = 900; // the first look waits this long for a second one, so the card opens with the processor's figures
 const TABS_MAX = 60;
 const NAMES = ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'];
 const OWN = 'HARBOR_E2E_USER_DATA'; // a test copy of Harbor sees only what its harness started (isolation.js)
@@ -95,19 +97,22 @@ function gather({ table, commandLine, origin, waited = () => null, own = null, n
     children.get(row.ppid).push(row);
   }
   const span = before ? now - before.at : 0;
-  const used = { at: now, cpu: new Map() };
+  const used = { at: now, cpu: new Map(rows.map((row) => [keyOf(row), row.cpuUsec])) };
   const items = [];
+  const listed = new Set(); // what has a line of its own in the card
+  const apart = new Set(); // and of that, what belongs to no session
   const add = (row, kind, facts) => {
     const tree = kind === 'linux' ? [row] : treeOf(row, children);
     let busy = 0;
     for (const member of tree) {
-      used.cpu.set(keyOf(member), member.cpuUsec);
+      listed.add(member.pid);
       busy += Math.max(0, member.cpuUsec - (before?.cpu.get(keyOf(member)) ?? 0));
     }
     // A browser the last look did not have is younger than the span: all its work falls inside it.
     const known = span > 500 && span < SPAN_MS;
     // The linux machine's memory belongs to its guest, so Windows calls none of it private.
     const bytes = tree.reduce((sum, member) => sum + (kind === 'linux' ? member.workingSet : member.privateSet), 0);
+    if (!facts.sessions.length && !facts.pane) for (const member of tree) apart.add(member.pid);
     items.push({ id: keyOf(row), kind, hidden: true, startedAt: Number(row.created) / 10000 - EPOCH_MS,
       memoryMB: Math.round(bytes / 1024 ** 2), cpuPct: known ? Math.round((busy / 10 / span / threads) * 10) / 10 : null, ...facts });
   };
@@ -164,7 +169,7 @@ function gather({ table, commandLine, origin, waited = () => null, own = null, n
     for (const row of linux) add(row, 'linux', { name: 'Linux (WSL)', sessions: [...users], pane: null, script: null, folder: null, port: null });
   }
   items.sort((a, b) => b.memoryMB - a.memoryMB);
-  return { items, used };
+  return { items, used, listed, apart, span: span > 500 && span < SPAN_MS ? span : 0 };
 }
 
 // The pages open in a browser that listens on a port of this computer. Titles and sites only: the rest of an
@@ -193,31 +198,48 @@ function readTabs(port, timeoutMs = 1000) {
 
 function serve() {
   const { loadNative } = require('../../daemon/process-intel.js');
-  const threads = require('node:os').availableParallelism();
+  const os = require('node:os');
+  const threads = os.availableParallelism();
   const native = loadNative();
   const commands = new Map();
+  const births = new Map(); // what a program inherited never changes, so each is asked once
+  const known = { selves: new Map(), starters: new Map() };
   let before = null;
-  const look = () => {
+  const look = (whole) => {
     const table = native.snapshot();
     // The table's layout is not documented: this process must find itself in it, or nothing is claimed.
     if (table.get(process.pid)?.ppid !== process.ppid) throw new Error('the process table does not read as expected');
     const live = new Set([...table.values()].map(keyOf));
-    for (const key of commands.keys()) if (!live.has(key)) commands.delete(key);
+    for (const map of [commands, births, known.selves]) for (const key of map.keys()) if (!live.has(key)) map.delete(key);
     const commandLine = (pid) => {
       const key = keyOf(table.get(pid));
       if (!commands.has(key)) { const answer = native.commandLine(pid); commands.set(key, answer?.ok ? answer.cmdline : ''); }
       return commands.get(key);
     };
-    return gather({ table, commandLine, origin: native.origin, waited: native.waited, own: workerData.own, before, threads });
+    const found = gather({ table, commandLine, origin: native.origin, waited: native.waited, own: workerData.own, before, threads });
+    if (!whole) return found;
+    const birth = (row) => {
+      const key = keyOf(row);
+      if (!births.has(key)) births.set(key, native.origin(row.pid, workerData.own ? [...NAMES, OWN] : NAMES));
+      return births.get(key);
+    };
+    const mine = (row) => !workerData.own || Boolean(birth(row)?.env?.[OWN] && path.resolve(birth(row).env[OWN]) === workerData.own);
+    const use = sessionUse({ table, commandLine, listed: found.listed, apart: found.apart, known, only: mine, before: before?.cpu, span: found.span, threads,
+      idsOf: (row, parents) => sessionsOf(birth(row)?.env, parents), folderOf: (row) => birth(row)?.folder });
+    return { ...found, use: { ...use, ramUsedMB: Math.round((os.totalmem() - os.freemem()) / 1024 ** 2), ramTotalMB: Math.round(os.totalmem() / 1024 ** 2) } };
   };
   parentPort.on('message', async ({ id, tabs }) => {
     try {
-      const { items, used } = look();
+      if (tabs && !(before && Date.now() - before.at < SPAN_MS)) {
+        before = look().used;
+        await new Promise((resolve) => { setTimeout(resolve, FIRST_MS); });
+      }
+      const { items, used, use } = look(tabs);
       if (tabs) {
         before = used;
         await Promise.all(items.filter((item) => item.port).map(async (item) => Object.assign(item, { open: await readTabs(item.port) })));
       }
-      parentPort.postMessage({ id, items });
+      parentPort.postMessage({ id, items, use });
     } catch (error) { parentPort.postMessage({ id, error: error.message }); }
   });
 }
@@ -242,10 +264,10 @@ function createHiddenPrograms({ own = null, platform = process.platform, kill = 
       const made = new Worker(threadFile, { workerData: { hiddenPrograms: true, own } });
       worker = made;
       made.unref();
-      made.on('message', ({ id, items, error }) => {
+      made.on('message', ({ id, items, use, error }) => {
         const asked = waiting.get(id);
         waiting.delete(id);
-        if (error) asked?.reject(new Error(error)); else asked?.resolve(items);
+        if (error) asked?.reject(new Error(error)); else asked?.resolve({ items, use });
       });
       const gone = (why) => { if (worker !== made) return; log(`hidden programs: the reader ended (${why})`); end(); };
       made.on('error', (error) => gone(error.message));
@@ -266,14 +288,14 @@ function createHiddenPrograms({ own = null, platform = process.platform, kill = 
     async look() {
       if (platform !== 'win32') return { supported: false, items: [] };
       looking ||= ask({ tabs: true }).finally(() => { looking = null; });
-      try { return { supported: true, items: await looking }; } catch (error) { return { supported: true, failed: error.message, items: [] }; }
+      try { return { supported: true, ...await looking }; } catch (error) { return { supported: true, failed: error.message, items: [] }; }
     },
     // Only what a fresh look still finds: a browser without a window, the same one by its number AND its birth, and,
     // when they go because nobody used them for `unusedMs`, still unused now.
     async stop(ids, unusedMs = 0) {
       if (platform !== 'win32' || !Array.isArray(ids)) return { ok: false, reason: 'not on this computer' };
       try {
-        const items = (await ask({})).filter((item) => ids.includes(item.id) && item.kind === 'browser' && item.hidden
+        const items = (await ask({})).items.filter((item) => ids.includes(item.id) && item.kind === 'browser' && item.hidden
           && !(unusedMs > 0 && !(Date.now() - (item.usedAt ?? Infinity) >= unusedMs)));
         for (const item of items) {
           try { kill(Number(item.id.split(':')[0]), 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }

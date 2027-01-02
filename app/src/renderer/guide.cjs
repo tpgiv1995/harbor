@@ -42,7 +42,7 @@ const topics = [
     'Now shows questions, finished replies, work in progress and workers. Answer there or open the conversation. Clear leaves questions waiting.',
     'Plans shows usage and reset times. Choose a plan to start there or move an eligible idle session. New starts in a recent project. Choose opens the full session settings.',
     'Windows changes the grid or switches to columns. A smaller grid follows the selected window. Fit open windows shows them all again. You can also bring back the last group you closed.',
-    'Screen changes the look, text size and sharing settings. Computer shows CPU, RAM and Commit, the browsers your agents opened and when each was last used, free space, updates and the session service. The three bars at the top right open it.',
+    'Screen changes the look, text size and sharing settings. Computer shows CPU, RAM and Commit, what each session uses of them, the hidden browsers and when each was last used, free space, updates and the session service. The three bars at the top right open it.',
   ]],
   ['Sessions and plans', [
     'Rest on a session for half a second to read its full title, state, last prompt and last reply. Click to open it. Right-click for rename, archive and resume options.',
