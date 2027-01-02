@@ -22,6 +22,7 @@
 // steady (the words being typed stay where they are, whatever Harbor has to say beside them; the microphone from the + menu),
 // panel (a working session's new pictures come into the open side panel),
 // commands (the Commands list in the order of use, what acts at once above it, and the + menu without those),
+// front (a command typed at the end of the draft, in front of words that stand there already, and on a second line),
 // browsers (real browsers without a window, started here for two sessions: the gauges open the card that names them, and
 // Close ends one session's and leaves the other's. The computer's own others are listed too, and never touched),
 // whole (the window as somebody has it at work: real icons with --icons <folder>, the format strip open and closed, a note
@@ -258,6 +259,16 @@ async function main() {
   const deepRecords = (word, count, from) => Array.from({ length: count }, (_, i) => `${JSON.stringify({ sessionId: DEEP, cwd: APP_DIR, version: '2.1.358', userType: 'external', isSidechain: false, type: 'assistant', uuid: `${word}-${i + 1}`, parentUuid: i ? `${word}-${i}` : null, timestamp: new Date(from + i).toISOString(),
     message: { id: `${word}-m${i + 1}`, role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: `${word} ${i + 1} is done. The list opens where it was left, and the checks passed on both sizes.` }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } } })}\n`).join('');
   if (SCENES.includes('since')) { fs.mkdirSync(path.dirname(DEEP_FILE), { recursive: true }); fs.writeFileSync(DEEP_FILE, deepRecords('Early', 30, Date.now() - 600_000)); }
+  // 660 short messages, then a part that is nearly all steps: 80 to a message, so a page read back there is 240 rows and three messages. A note stands among them.
+  const BUSY = '5e551011-0000-4000-8000-0000000b0e51', BUSY_FILE = path.join(path.dirname(DEEP_FILE), `${BUSY}.jsonl`), BUSY_STEPS = 80;
+  const busyRecords = (from, count) => Array.from({ length: count }, (_, m) => {
+    const n = from + m, at = (k) => new Date(Date.now() - (730 - n) * 60_000 + k * 100).toISOString();
+    const row = (id, type, content, k) => `${JSON.stringify({ sessionId: BUSY, cwd: APP_DIR, version: '2.1.358', userType: 'external', isSidechain: false, type, uuid: id, timestamp: at(k), message: { id, role: type, content, ...(type === 'assistant' ? { model: 'claude-opus-5-6', usage: { input_tokens: 10, output_tokens: 5 } } : {}) } })}\n`;
+    return row(`say-${n}`, 'assistant', [{ type: 'text', text: `Part ${n} is done. The checks passed on both sizes, and the next part has begun.` }], 0) + (n === 694 ? `${JSON.stringify({ sessionId: BUSY, cwd: APP_DIR, type: 'system', subtype: 'informational', level: 'warning', content: 'The connection was slow for a moment.', uuid: 'note', timestamp: at(0) })}\n` : '') + Array.from({ length: n > 660 ? BUSY_STEPS : 0 }, (_x, k) =>
+      row(`do-${n}-${k}`, 'assistant', [{ type: 'tool_use', id: `t-${n}-${k}`, name: 'Bash', input: { command: `check ${n} ${k}` } }], 2 * k + 1)
+      + row(`did-${n}-${k}`, 'user', [{ type: 'tool_result', tool_use_id: `t-${n}-${k}`, content: 'ok '.repeat(4000) }], 2 * k + 2)).join('');
+  }).join('');
+  if (SCENES.includes('earlier')) { fs.mkdirSync(path.dirname(BUSY_FILE), { recursive: true }); fs.writeFileSync(BUSY_FILE, busyRecords(1, 700)); }
   // --session <file.jsonl> --left <ISO time>: a copy of that session, as it is for somebody who looked away then.
   const copied = arg('session', null), COPY = '5e551011-0000-4000-8000-00000000c0b1', copy = { file: path.join(path.dirname(DEEP_FILE), `${COPY}.jsonl`), before: [], after: [] };
   if (copied) {
@@ -274,7 +285,7 @@ async function main() {
     })),
     setup: { completed: true, completedAt: null, appVersion: null },
   };
-  if (SCENES.includes('commands')) {
+  if (SCENES.includes('commands') || SCENES.includes('front')) {
     config.workflows = [{ id: 'tools', label: 'Update the tools', command: '/update-tools', cwd: APP_DIR, provider: 'claude', profile: 'current', model: 'default', effort: 'default' }];
     const said = (text, times) => `${JSON.stringify({ display: text, timestamp: Date.now() - 60_000, sessionId: 'x' })}\n`.repeat(times);
     fs.mkdirSync(path.join(claudeHome, 'commands'), { recursive: true });
@@ -472,6 +483,51 @@ async function main() {
       const plus = await cdp.eval("[...document.querySelectorAll('.plus-menu .plus-action')].map((el) => el.innerText.trim()).join()");
       step(plus);
       if (/wifi|back|Handoff|Update/.test(plus) || !/Add files or photos/.test(plus)) problems.push(`commands: the + menu holds ${plus}`);
+    }
+    if (SCENES.includes('front')) {
+      const BOX = '.ubar [contenteditable]';
+      const CODES = { Enter: 13, Home: 36, ArrowLeft: 37 };
+      const key = async (k, modifiers = 0) => { for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: CODES[k], modifiers, ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); await sleep(150); };
+      const type = async (words) => { for (const letter of words) { await cdp.send('Input.insertText', { text: letter }); await sleep(40); } await sleep(250); };
+      const empty = async () => { await cdp.eval(`(() => { const el = document.querySelector('${BOX}'); el.focus(); document.execCommand('selectAll'); document.execCommand('delete'); })()`); await sleep(200); };
+      const press = async (find) => { const at = await cdp.eval(`(() => { const r = (${find}).getBoundingClientRect(); return { x: r.left + Math.min(40, r.width / 2), y: r.top + r.height / 2 }; })()`); for (const t of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type: t, ...at, button: 'left', clickCount: 1 }); await sleep(300); };
+      const look = () => cdp.eval(`(() => { const el = document.querySelector('${BOX}'); const s = getSelection(); const r = document.createRange(); r.selectNodeContents(el); if (s.anchorNode && el.contains(s.anchorNode)) r.setEnd(s.anchorNode, s.anchorOffset);
+        return { text: el.innerText.replace(/\u00a0/g, ' ').trimEnd(), before: r.toString().replace(/\u00a0/g, ' '), rows: [...document.querySelectorAll('.slash-ac .slash-ac-name')].map((e) => e.innerText), purple: CSS.highlights.get('harbor-slash-ok')?.size || 0, red: CSS.highlights.get('harbor-slash-bad')?.size || 0 }; })()`);
+      const want = (what, now, expected) => { step(`front, ${what}: ${JSON.stringify(now)}`); for (const [k, v] of Object.entries(expected)) if (JSON.stringify(now[k]) !== JSON.stringify(v)) problems.push(`front, ${what}: ${k} is ${JSON.stringify(now[k])}, not ${JSON.stringify(v)}`); };
+      await show(2, SIZE_TABLE.own);
+      await waitFor(cdp, "document.querySelector('.ubar .commands-trigger') && true", 'the Commands button', 20_000);
+      await sleep(600);
+      await empty();
+      await type('/pi');
+      want('in an empty box', await look(), { rows: ['/pickup'] });
+      await key('Enter');
+      want('in an empty box, Enter', await look(), { text: '/pickup', rows: [], purple: 1 });
+      await empty();
+      await type('be mindful of the other session');
+      await key('Home');
+      await type('/pi');
+      want('in front of words', await look(), { rows: ['/pickup'], text: '/pibe mindful of the other session' });
+      await cdp.shot('front-list');
+      if (await cdp.eval("Boolean(document.querySelector('.slash-ac-row'))")) await press("document.querySelector('.slash-ac-row')");
+      want('in front of words, a click', await look(), { text: '/pickup be mindful of the other session', before: '/pickup ', rows: [], purple: 1, red: 0 });
+      await cdp.shot('front-chosen');
+      await press(`document.querySelector('${BOX}')`);
+      want('a click into a command that stands there', await look(), { rows: [] });
+      await empty();
+      await type('fix the list');
+      await key('Home');
+      await type('/br');
+      await key('Enter');
+      want('in front of words, Enter', await look(), { text: '/brief fix the list', before: '/brief ', rows: [] });
+      await empty();
+      await type('first');
+      await key('Enter', 8);
+      await type('second');
+      await key('Home');
+      await type('/pi');
+      await key('Enter');
+      want('on the second line', await look(), { text: 'first\n/pickup second', rows: [], purple: 1 });
+      await empty();
     }
     if (SCENES.includes('browsers')) {
       // Real browsers without a window: three of one session, of which one is at work, one of a Codex session, and one
@@ -810,6 +866,51 @@ async function main() {
       for (const count of [16, 6, 1]) await room(`${SIZES[0]} reading`, SIZE_TABLE[SIZES[0]], count);
       await near('quote-reading-bare', "[...document.querySelectorAll('.win2[data-session-id=\"look-01\"] .conv-user')].find((el) => /without a time/.test(el.innerText)).nextElementSibling.firstElementChild");
       await cdp.eval('delete document.documentElement.dataset.harborTheme; 0');
+    }
+    if (SCENES.includes('earlier')) {
+      // A window at its latest message reads back a screenful by itself, once, and stands still from then on (2027-01-02).
+      const busy = `.win2[data-session-id="${BUSY}"]`, ask = (js) => cdp.eval(`(() => { const win = document.querySelector('${busy}'), node = win?.querySelector('.conv'); if (!node) return null; ${js} })()`);
+      const part = 'const part = (el) => Number(/Part ([0-9]+) /.exec(el.innerText)?.[1]);';
+      await cdp.eval('window.__look.close()'); await sleep(200);
+      await cdp.eval(`(() => { const m = window.__look.model(2); const rows = m.projects.flatMap((p) => p.sessions); rows[0].id = '${BUSY}'; rows[0].cwd = ${JSON.stringify(APP_DIR.replace(/\\/g, '/'))}; window.__look.push(m); return true; })()`); await sleep(300);
+      await cdp.size(SIZE_TABLE.max); await cdp.eval(`window.__harborOpenSession('${BUSY}'); 0`);
+      await waitFor(cdp, `/Part 700 /.test(document.querySelector('${busy}')?.innerText || '')`, 'the session of steps');
+      // Every change of what stands there, as somebody watching sees it.
+      await ask(`window.__seen = []; const note = () => { const n = node.querySelectorAll('.conv-assistant, .conv-act-group').length, b = node.querySelector('.conv-earlier button')?.innerText || '', last = window.__seen.at(-1); if (!last || last.n !== n || last.b !== b) window.__seen.push({ n, b }); }; note(); new MutationObserver(note).observe(node, { subtree: true, childList: true, characterData: true }); return 1;`);
+      const watch = async (name, ms) => {
+        await sleep(ms);
+        const all = await cdp.eval('(() => { const all = window.__seen.slice(); window.__seen.splice(0, window.__seen.length - 1); return all; })()');
+        const drops = all.filter((one, i) => i && one.n < all[i - 1].n).length;
+        step(`earlier: ${name}: ${all.length - 1} changes, lines ${all.map((one) => one.n).join(' ').slice(0, 160)}; dropped ${drops} times`);
+        return { all, drops, now: all.at(-1), still: all.length === 1, ends: await ask('return node.scrollHeight - node.scrollTop - node.clientHeight < 2;') };
+      };
+      const first = await watch('opened', 8000); await cdp.shot('earlier-opened');
+      if (first.all.length > 10) problems.push(`earlier: the window changed ${first.all.length - 1} times in 8 seconds by itself`);
+      if (first.drops) problems.push(`earlier: what was read back was dropped ${first.drops} times while nobody touched the window`);
+      if (first.all.some((one) => /Reading/.test(one.b))) problems.push('earlier: the window says Reading although nobody asked for anything');
+      if (!first.ends) problems.push('earlier: the window left its latest message');
+      if (!(await watch('left alone', 3000)).still) problems.push('earlier: the window still reads back after it was filled');
+      const raw = await cdp.eval(`[...document.querySelectorAll('button')].filter((b) => b.getClientRects().length && /outset/.test(getComputedStyle(b).borderTopStyle)).map((b) => (b.className || b.parentElement.className) + ': ' + b.innerText.slice(0, 40))`);
+      if (raw.length) problems.push(`earlier: buttons without a style of their own: ${raw.join(' | ')}`);
+      // New work arrives for a long time: 24 messages, 1,920 steps.
+      for (let n = 701; n < 725; n += 4) { fs.appendFileSync(BUSY_FILE, busyRecords(n, 4)); await sleep(450); }
+      await waitFor(cdp, `/Part 724 /.test(document.querySelector('${busy}')?.innerText || '')`, 'the new work');
+      const grown = await watch('24 new messages', 4000); if (!grown.ends) problems.push('earlier: the window left its latest message while work arrived'); await cdp.shot('earlier-grown');
+      if (grown.now.n < first.now.n - 4) problems.push(`earlier: ${grown.now.n} lines stand after the new work, ${first.now.n} before`);
+      if (!(await watch('left alone again', 3000)).still) problems.push('earlier: the window still reads back after the new work');
+      const below = await ask(`${part} const b = node.querySelector('.conv-earlier'); return [...node.querySelectorAll('.conv-assistant')].filter((el) => !b || (b.compareDocumentPosition(el) & 4)).map(part);`);
+      if (below.some((n, i) => i && n !== below[i - 1] + 1)) problems.push(`earlier: below the button a message is missing or twice: ${below.join(' ')}`);
+      // Scrolling up simply continues.
+      const before = (await cdp.eval('window.__seen.at(-1)')).n;
+      for (let i = 0; i < 10; i += 1) { await pointer('mouseWheel', await boxOf(`document.querySelector('${busy} .conv')`), { deltaX: 0, deltaY: -6000 }); await sleep(600); }
+      const up = await watch('scrolled up', 1000); await cdp.shot('earlier-scrolled'); if (up.now.n <= before) problems.push('earlier: scrolling up read nothing back');
+      // Four pages come by themselves; past that the button waits, drawn like the rest of the window.
+      const button = await ask("const b = node.querySelector('.conv-earlier button'); if (!b) return null; const c = getComputedStyle(b), r = b.getBoundingClientRect(), v = node.getBoundingClientRect(); return { words: b.innerText, flat: c.backgroundColor === 'rgba(0, 0, 0, 0)' && c.borderTopWidth === '0px', seen: r.top >= v.top && r.bottom <= v.bottom };");
+      step(`earlier: the button: ${JSON.stringify(button)}`);
+      if (!button?.flat || !button.seen || button.words !== 'Show earlier messages') problems.push(`earlier: the button after four pages is ${JSON.stringify(button)}`);
+      const jump = `document.querySelector('${busy} .conv-jump:not(.conv-jump-since)')`;
+      if (await cdp.eval(`Boolean(${jump})`)) { await cdp.eval(`${jump}.click()`); await sleep(500); } else problems.push('earlier: no way back to the latest message');
+      await watch('back at the latest', 4000); const end = await watch('left alone at the end', 3000); if (!end.ends || !end.still) problems.push('earlier: the window does not stand still after the way back');
     }
     if (SCENES.includes('since')) {
       // Looking takes the keyboard too. A hidden window never really has it, so the page is told, the way it

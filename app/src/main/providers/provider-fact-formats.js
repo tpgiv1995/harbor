@@ -61,4 +61,7 @@ module.exports = {
   'a585fe25eb257fb8': 'de855f9475efa9c4',
   '8a16cc01a2079700': '1491d28f2cab1809',
   '2923dd27af1ced7c': '1491d28f2cab1809',
+  // A note has its own room in a window. No saved fact is read from one (14,707 files read by both readers).
+  'cbebdad413c17a45': 'de855f9475efa9c4',
+  '6c981d5cdef450fd': '1491d28f2cab1809',
 };

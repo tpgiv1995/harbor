@@ -5,6 +5,8 @@ const assert = require('node:assert');
 const {
   parseSlashTokens,
   activeSlashToken,
+  slashAtCaret,
+  commandAtCaret,
   slashMatchesFor,
   classifySlashTokens,
   slashChrome,
@@ -48,6 +50,26 @@ test('activeSlashToken is only the token running to the end of the draft', () =>
   assert.strictEqual(activeSlashToken(committed, parseSlashTokens(committed)), null);
   const spaceAfter = '/compact ';
   assert.strictEqual(activeSlashToken(spaceAfter, parseSlashTokens(spaceAfter)), null);
+});
+
+// 2027-01-02: "/acc" typed in front of a message already in the box offered nothing.
+test('a command typed in front of other words is found at the caret, and a choice replaces only it', () => {
+  const pick = (marked, name, source = 'user') => {
+    const caret = marked.indexOf('|');
+    const text = marked.replace('|', '');
+    const active = slashAtCaret(text, caret);
+    if (!active) return null;
+    const put = commandAtCaret(text, active, { name, source });
+    return text.slice(0, put.start) + put.insert + '|' + text.slice(put.end);
+  };
+  assert.deepStrictEqual(slashAtCaret('/qual be mindful', 5), { start: 0, token: '/qual' });
+  assert.deepStrictEqual(slashMatchesFor(slashAtCaret('/qual be mindful', 5), COMMANDS).map((c) => c.name), ['/quality', '/quality-plus']);
+  assert.strictEqual(pick('/qual| be mindful', '/quality'), '/quality |be mindful');
+  assert.strictEqual(pick('/qual|be mindful', '/quality'), '/quality |be mindful', 'typed straight against the words: none of them is lost');
+  assert.strictEqual(pick('/qual|ity then more', '/quality'), '/quality |then more', 'inside its own name');
+  assert.strictEqual(pick('first /qual|\nlast', '/quality'), 'first /quality |\nlast');
+  assert.strictEqual(pick('/br| notes', '/brief', 'shared'), 'Use /brief |notes');
+  for (const none of ['|/qual be', '/qual |be', 'and/or| more', 'plain| /qual']) assert.strictEqual(pick(none, '/quality'), null, none);
 });
 
 test('leading matches keep prefix plus substring behavior', () => {

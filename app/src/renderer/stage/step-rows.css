@@ -12,7 +12,9 @@
 .conv-step-head { justify-content: space-between; }
 .conv-earlier { justify-content: center; }
 .conv-step button, .conv-step-link, .conv-earlier button { color: var(--ac); font: inherit; cursor: pointer; }
-.conv-step button:hover, .conv-earlier button:hover { text-decoration: underline; }
+.conv-earlier button { padding: 0; border: 0; background: none; color: var(--sub); }
+.conv-earlier button:disabled { cursor: default; }
+.conv-step button:hover, .conv-earlier button:not(:disabled):hover { text-decoration: underline; }
 .conv-step-text { color: var(--tx); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 /* A message's time stands under it: at the left under what the agent wrote, at the right under the person's own.

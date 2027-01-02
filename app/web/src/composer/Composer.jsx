@@ -9,7 +9,7 @@ import { FormatToolbar } from './FormatToolbar.jsx';
 import { useVoiceDraft } from '../voice/use-voice-draft.js';
 import { LiveVoiceBar } from '../voice/LiveVoiceBar.jsx';
 import { SharedCommands } from '../../../src/renderer/stage/SharedCommands.jsx';
-import { commandRows, chooseCommand, commandText } from '../../../src/renderer/stage/slash-tokens.cjs';
+import { commandRows, chooseCommand, commandAtCaret, commandText } from '../../../src/renderer/stage/slash-tokens.cjs';
 import { SlashPalette, useSlashState } from '../slash/SlashPalette.jsx';
 import { useComposerLiveVoice } from './use-composer-live-voice.js';
 import { composerActions, hasDraft } from './composer-actions.cjs';
@@ -118,7 +118,8 @@ export function Composer({
   useCommentDraft(sessionId, text, setText, disabled || questionReply || sending);
   const currentCaps = capabilities?.sessionId && capabilities.sessionId !== sessionId ? null : capabilities;
   const commands = useMemo(() => commandRows(currentCaps), [currentCaps]);
-  const slash = useSlashState(text, commands);
+  const [caret, setCaret] = useState(null);
+  const slash = useSlashState(text, commands, caret);
   const slashOpen = slash.open && !slashDismissed;
 
   const onTranscribed = useCallback((append, transcription) => {
@@ -263,8 +264,8 @@ export function Composer({
   };
 
   const lastPick = useRef('');
-  const applyCommand = next => {
-    pendingCaret.current = { start: Infinity };
+  const applyCommand = (next, at = Infinity) => {
+    pendingCaret.current = { start: at };
     setText(next);
     setSlashDismissed(true);
     setSlashHighlight(0);
@@ -272,6 +273,12 @@ export function Composer({
   };
 
   const pickSlash = command => {
+    if (slash.atCaret) {
+      const put = commandAtCaret(text, slash.active, command);
+      if (!put.start) lastPick.current = commandText(command);
+      applyCommand(text.slice(0, put.start) + put.insert + text.slice(put.end), put.start + put.insert.length);
+      return;
+    }
     const next = chooseCommand(text, slash.active, command, false);
     const prefix = commandText(command);
     if (next === prefix || next.startsWith(prefix + ' ')) lastPick.current = prefix;
@@ -399,9 +406,13 @@ export function Composer({
               // Typing owns the caret: a pick that left the draft unchanged must
               // not move it on the next keystroke.
               pendingCaret.current = null;
-              setText(readPlain(event.currentTarget));
+              const next = readPlain(event.currentTarget);
+              const at = getSelectionOffsets(event.currentTarget);
+              setText(next);
+              setCaret(at && at.start === at.end ? { text: next, at: at.end } : null);
               setSlashDismissed(false);
             }}
+            onClick={() => setCaret(null)}
             onFocus={() => setFocused(true)}
             onBlur={(event) => {
               if (!event.currentTarget.closest('.composer')?.contains(event.relatedTarget)) setFocused(false);
@@ -444,7 +455,7 @@ export function Composer({
           </button>
           {toolsOpen && <PlusMenu button={plusRef.current} items={plus} keepFocus={keepFocus} close={() => setToolsOpen(false)} />}
           {!disabled && !questionReply && <SharedCommands key={sessionId} lastPick={lastPick} phone actions={acts} commands={currentCaps?.sharedCommands} byUse={currentCaps?.commandsByUse} text={text} keepFocus={keepFocus}
-            onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={applyCommand} />}
+            onOpen={() => { setSlashDismissed(true); setToolsOpen(false); }} onPick={next => applyCommand(next)} />}
           {commenting && commenting === sessionId && !disabled && !questionReply &&
             <MobileComments client={client} sessionId={sessionId} count={points.split(text).filter(part => part.point).length} close={() => comment(null)} />}
           <div className="composer-actions">

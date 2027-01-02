@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { realTmpDir } = require('../support/real-tmpdir.js');
-const { createTranscriptProvider, TranscriptParser, MAX_BLOCKS, MAX_THOUGHTS, MAX_INITIAL_BYTES } = require('../../src/main/providers/transcript.js');
+const { createTranscriptProvider, TranscriptParser, MAX_BLOCKS, MAX_STEPS, MAX_THOUGHTS, MAX_INITIAL_BYTES } = require('../../src/main/providers/transcript.js');
 const { EMPTY, shownRows, withPage } = require('../../src/renderer/stage/earlier.cjs');
 
 // Every record in the same millisecond: the clock says nothing about their order.
@@ -54,6 +54,15 @@ test('a flood of thinking pushes no prompt, reply or step out of the window', ()
   const kinds = parser.blocks.reduce((all, row) => ({ ...all, [row.kind]: (all[row.kind] || 0) + 1 }), {});
   assert.deepEqual(kinds, { user: 1, action: 100, progress: MAX_THOUGHTS });
   assert.equal(parser.blocks.at(-1).text, 'Thought 99.4', 'the newest thought is there');
+});
+
+test('a note that many steps follow stays, and no message counts as missing for it', () => {
+  const parser = new TranscriptParser('claude');
+  const note = (n) => ({ type: 'system', level: 'warning', content: `Note ${n}`, timestamp: AT });
+  for (const row of [said('the question'), reply(1), note(1)]) parser.applyAt(row, 0, 1);
+  for (let n = 0; n < 2 * MAX_STEPS; n += 1) { parser.applyAt(call(n), 10 + 2 * n, 11 + 2 * n); parser.applyAt(result(n), 11 + 2 * n, 12 + 2 * n); }
+  assert.deepEqual(parser.blocks.slice(0, 3).map(label), ['the question', 'Reply 1', 'Note 1']);
+  assert.deepEqual([parser.header.completeFrom ?? null, parser.counts.steps, parser.counts.notes], [null, MAX_STEPS, 1]);
 });
 
 test('a short session has no missing part', async (t) => {

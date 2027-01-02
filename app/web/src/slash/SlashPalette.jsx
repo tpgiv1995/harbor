@@ -5,6 +5,7 @@ import './slash.css';
 const {
   parseSlashTokens,
   activeSlashToken,
+  slashAtCaret,
   slashMatchesFor,
   slashChrome,
   commandText,
@@ -22,18 +23,21 @@ const SOURCE_LABEL = {
   shared: 'Shared',
 };
 
-export function useSlashState(text, commands) {
+// `caret`: { text, at } as of the last keystroke, for a command typed in front of words
+// already in the box (slash-tokens.cjs).
+export function useSlashState(text, commands, caret = null) {
   const knownNames = useMemo(
     () => commandNames(commands),
     [commands],
   );
   const tokens = useMemo(() => parseSlashTokens(text), [text]);
-  const active = useMemo(() => activeSlashToken(text, tokens), [text, tokens]);
+  const atCaret = Boolean(caret && caret.text === text && text.slice(caret.at).trim());
+  const active = useMemo(() => (atCaret ? slashAtCaret(text, caret.at) : activeSlashToken(text, tokens)), [text, tokens, atCaret, caret]);
   const classified = useMemo(() => classifySlashTokens(tokens, knownNames, text), [tokens, knownNames, text]);
   const chrome = useMemo(() => slashChrome(tokens, knownNames, text), [tokens, knownNames, text]);
   const matches = useMemo(() => slashMatchesFor(active, commands), [active, commands]);
   const open = Boolean(active && matches.length > 0 && !readyCommand(active, matches, text));
-  return { active, classified, chrome, matches, open, knownNames };
+  return { active, atCaret, classified, chrome, matches, open, knownNames };
 }
 
 export function SlashPalette({

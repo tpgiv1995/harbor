@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 
 // Stands where a window's conversation stops being whole, and reads the part of the
 // session that is only in its file (use-earlier.js). It asks by itself when it comes
-// into reach of the view, so scrolling up simply continues.
+// into reach of the view, so scrolling up simply continues. A window that fills itself at its
+// latest message does so without a word: only somebody who scrolled up or pressed is waiting.
 export function EarlierButton({ earlier, scrollRef, following }) {
   const ref = useRef(null);
   const { more, busy, error, load, open } = earlier;
@@ -15,7 +16,7 @@ export function EarlierButton({ earlier, scrollRef, following }) {
   if (!more) return open ? <p className="conv-earlier" data-anchor="earlier" data-copy="skip">This is where the session began.</p> : null;
   return (
     <div className="conv-earlier" data-anchor="earlier" data-copy="skip" ref={ref}>
-      <button type="button" disabled={busy} onClick={() => load({ following })}>{busy ? 'Reading…' : earlier.at > 0 ? 'Show the messages in between' : 'Show earlier messages'}</button>
+      <button type="button" disabled={busy} onClick={() => load({ following })}>{busy && busy !== 'quiet' ? 'Reading…' : earlier.at > 0 ? 'Show the messages in between' : 'Show earlier messages'}</button>
       {error ? <span role="alert">{error}</span> : null}
     </div>
   );

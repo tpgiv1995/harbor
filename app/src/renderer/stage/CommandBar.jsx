@@ -149,6 +149,7 @@ export function CommandBar({
   const [slashHighlight, setSlashHighlight] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashPos, setSlashPos] = useState(null);
+  const [caret, setCaret] = useState(null);
   const inputRef = useRef(null);
   const attachRef = useRef(null);
   const recorderRef = useRef(null);
@@ -724,10 +725,13 @@ export function CommandBar({
   // being typed at the end of the draft drives the popup.
   const knownCommandNames = useMemo(() => commandNames(allCommands), [allCommands]);
   const draftSlashTokens = useMemo(() => parseSlashTokens(text), [text]);
-  const activeSlash = useMemo(
-    () => activeSlashToken(text, draftSlashTokens),
-    [text, draftSlashTokens],
-  );
+  // A command typed in front of other words is found at the caret, and counts in the
+  // words the box shows (slashText), not in the draft's markdown.
+  const typedLast = useMemo(() => activeSlashToken(text, draftSlashTokens), [text, draftSlashTokens]);
+  const caretHere = caret?.draft === text ? caret : null;
+  const atCaret = Boolean(caretHere && !(caretHere.atEnd && typedLast));
+  const slashText = atCaret ? caretHere.text : text;
+  const activeSlash = atCaret ? caretHere.slash : typedLast;
   const chrome = useMemo(
     () => slashChrome(draftSlashTokens, knownCommandNames, text),
     [draftSlashTokens, knownCommandNames, text],
@@ -740,7 +744,7 @@ export function CommandBar({
   // disambiguate; the popup closes (terminal / Claude Code behavior), leaving
   // the recolored, committed command in the input. Typing past the name (a
   // space) ends the active token, which closes the popup the same way.
-  const slashSet = readyCommand(activeSlash, slashMatches, text);
+  const slashSet = readyCommand(activeSlash, slashMatches, slashText);
   const slashOpen = Boolean(activeSlash && canType && !slashDismissed && slashMatches.length > 0 && !slashSet);
   const recall = useRecall(session?.id, text, attachments,
     Boolean(!canType || questionReply || header?.blocked || plusMenuOpen || preview || slashOpen || mentionOpen || connectionsOpen), onDraftChange);
@@ -782,6 +786,11 @@ export function CommandBar({
   };
 
   const completeSlash = command => {
+    if (atCaret) {
+      if (!activeSlash.start) lastPick.current = commandText(command);
+      caretHere.pick(activeSlash, command);
+      return;
+    }
     const next = chooseCommand(text, activeSlash, command);
     const prefix = commandText(command);
     if (next.startsWith(prefix + ' ')) lastPick.current = prefix;
@@ -866,6 +875,7 @@ export function CommandBar({
                   ref={inputRef}
                   value={text}
                   onChange={setText}
+                  onCaret={setCaret}
                   onMention={next => { changeMention(next); highlight(-1); }}
                   onSubmit={submit}
                   onPasteImage={paste}

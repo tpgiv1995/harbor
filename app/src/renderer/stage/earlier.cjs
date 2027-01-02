@@ -6,7 +6,8 @@
 // session's own file and is read back page by page (transcript.js earlier).
 // Pure: use-earlier.js keeps the state and asks for the pages.
 
-const EMPTY = Object.freeze({ rows: [], joins: [], edge: null, life: null, before: null, hasMore: true, busy: false, error: '' });
+// `grown`: how many rows the live window handed over since a page was last read.
+const EMPTY = Object.freeze({ rows: [], joins: [], edge: null, life: null, before: null, hasMore: true, busy: false, error: '', grown: 0 });
 const seqOf = (block) => Number(String(block.key).slice(1));
 
 function liveAfter(blocks, edge) {
@@ -34,7 +35,7 @@ function withPage(state, page, asked, blocks) {
   if (state.life != null && page.life !== state.life) return EMPTY;
   const next = {
     ...state, rows: [...page.blocks, ...state.rows], before: page.before, hasMore: Boolean(page.hasMore), busy: false, error: '',
-    edge: state.edge ?? page.edge, life: page.life,
+    edge: state.edge ?? page.edge, life: page.life, grown: 0,
   };
   // Runs of steps never join across a page's end: a folded line whose key changed
   // would lose the place of someone reading there.
@@ -54,9 +55,16 @@ function keepDropped(state, previous, blocks) {
   const dropped = liveAfter(previous, state.edge).filter((block) => !live.has(block.key) &&
     !folds.some((fold) => seqOf(fold) <= seqOf(block) && seqOf(block) <= fold.through));
   if (!dropped.length) return state;
-  return { ...state, rows: [...state.rows, ...dropped], edge: Math.max(state.edge ?? -1, ...dropped.map(seqOf)) };
+  return { ...state, rows: [...state.rows, ...dropped], grown: state.grown + dropped.length, edge: Math.max(state.edge ?? -1, ...dropped.map(seqOf)) };
 }
+
+// At the latest message the read-back part is let go: at once for somebody who came back from reading, and
+// otherwise after this many NEW rows. Never for the size of what the window read by itself: three pages of a
+// session with 80 steps to a message passed a limit of 600 rows, everything was dropped, and the reading
+// began again, without end (2027-01-02).
+const NEW_ROWS = 600;
+const letsGo = (state, atLatest) => state.rows.length > 0 && (!atLatest || state.grown > NEW_ROWS);
 
 const whyNot = (reason) => (reason === 'gone' ? 'The session’s file is gone.' : reason === 'not open' ? 'Reopen this window to read further back.' : 'The earlier messages could not be read. Try again.');
 
-module.exports = { EMPTY, liveAfter, shownRows, withPage, keepDropped, whyNot };
+module.exports = { EMPTY, liveAfter, shownRows, withPage, keepDropped, letsGo, whyNot };

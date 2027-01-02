@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { EMPTY, liveAfter, shownRows, withPage, keepDropped } = require('../../src/renderer/stage/earlier.cjs');
+const { EMPTY, liveAfter, shownRows, withPage, keepDropped, letsGo } = require('../../src/renderer/stage/earlier.cjs');
 const { parts } = require('../../src/renderer/stage/peer-message.cjs');
 const { groupSteps, runLine, runWhy, runCount, runningTail, firstThought } = require('../../src/renderer/stage/step-rows.cjs');
 
@@ -36,6 +36,18 @@ test('a row the live window drops stays while earlier rows are on screen, also o
   const later = [row('b10', 33), row('b11', 34)];
   assert.deepEqual(keys(shownRows(keepDropped(state, now, later), later).rows), ['a500', 'b7', 'b8', 'b9', 'b10', 'b11']);
   assert.equal(keepDropped(EMPTY, now, later), EMPTY, 'nothing is kept for a window nobody read back');
+});
+
+test('a window at its latest message never drops what it has just read itself, only after much new work', () => {
+  const live = [row('b7', 30)], page = (n) => ({ blocks: Array.from({ length: 250 }, (_, i) => step(`a${n}${100 + i}`)), before: n * 1000, hasMore: true, edge: 6, life: 1 });
+  let state = EMPTY;
+  for (const n of [4, 3, 2, 1]) { state = withPage(state, page(n), live, live); assert.equal(letsGo(state, true), false, `${state.rows.length} rows read`); }
+  assert.equal(letsGo(state, false), true, 'somebody who comes back from reading lets go of it at once');
+  const lost = Array.from({ length: 601 }, (_, i) => step(`b${7 + i}`));
+  const grown = keepDropped(state, lost, [step('b900')]);
+  assert.deepEqual([grown.grown, letsGo(grown, true)], [601, true]);
+  assert.equal(withPage(grown, page(0), [step('b900')], [step('b900')]).grown, 0, 'a page that was asked for starts the count again');
+  assert.equal(letsGo(EMPTY, false), false);
 });
 
 test('thinking folds into the steps around it, and a run stops at a message', () => {

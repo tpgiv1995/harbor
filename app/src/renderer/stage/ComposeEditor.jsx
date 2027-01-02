@@ -15,7 +15,7 @@ const {
   composeKeyVerdict, listNormalizationVerdict, autoFormatVerdict, autoFormatRevertVerdict,
   normalizeLinkUrl,
 } = composeKeys;
-const { parseSlashTokens, classifySlashTokens } = slashTokens;
+const { parseSlashTokens, classifySlashTokens, slashAtCaret, commandAtCaret } = slashTokens;
 
 // The WYSIWYG composer. Real bold and real bullets on screen; markdown on the
 // wire, because the destination is an agent's terminal and markdown is the only
@@ -793,6 +793,7 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
   onPasteImage,
   onKeyDown,
   onMention,
+  onCaret,
   disabled,
   placeholder,
   ariaInvalid,
@@ -979,6 +980,31 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
     editorRef.current.focus({ preventScroll: true });
     emit();
   }, [disabled, emit]);
+
+  // Where the caret stands in the words the box shows, for a command typed in front of
+  // other words (slashAtCaret). `draft` says which text this is true of: anything that
+  // writes the box from outside leaves it behind. Only typing offers a list: a click or
+  // an arrow key into a command that stands there already does not.
+  const tellCaret = (typing) => {
+    const root = editorRef.current;
+    const selection = window.getSelection();
+    if (!onCaret || !root || !selection?.isCollapsed) { onCaret?.(null); return; }
+    const { text, spans } = visibleTextMap(root);
+    const span = spans.find((entry) => entry.node === selection.anchorNode);
+    if (!span) { onCaret(null); return; }
+    const at = span.start + selection.anchorOffset;
+    onCaret({ draft: lastEmittedRef.current, text, atEnd: !text.slice(at).trim(), slash: typing ? slashAtCaret(text, at) : null,
+      pick(active, command) {
+        const now = visibleTextMap(root);
+        const put = commandAtCaret(now.text, active, command);
+        const range = now.text === text ? rangeFor(now.spans, put.start, put.end) : null;
+        if (!range) return;
+        root.focus({ preventScroll: true });
+        selection.removeAllRanges();
+        selection.addRange(range);
+        exec('insertText', put.insert); // one step for Ctrl+Z
+      } });
+  };
 
   const remembered = useRef(null);
   const insert = useCallback((text, chip) => {
@@ -1482,6 +1508,7 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
         data-placeholder={placeholder}
         onInput={event => {
           emit();
+          if (!event.nativeEvent.isComposing) tellCaret(true);
           if (!onMention || event.nativeEvent.isComposing) return;
           const sel = window.getSelection();
           const node = sel?.anchorNode;
@@ -1500,7 +1527,8 @@ export const ComposeEditor = forwardRef(function ComposeEditor({
           } });
         }}
         onBlur={() => onMention?.(null)}
-        onClick={() => onMention?.(null)}
+        onClick={() => { onMention?.(null); tellCaret(false); }}
+        onKeyUp={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) tellCaret(false); }}
         onMouseDown={dropQuote}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}

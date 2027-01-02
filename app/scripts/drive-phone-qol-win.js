@@ -989,6 +989,17 @@ const STATES = {
         assert.ok(palette.y + palette.height <= card.card.y + 0.5, `${size.name}: the palette sits above the card, covering nothing of it`);
         await page.waitForTimeout(400);
         await shot(page, `s1-slash-palette-${size.name}`, { clip: { x: 0, y: Math.max(0, size.height - 520), width: size.width, height: 520 } });
+        // A command typed in front of words that stand there already (2027-01-02).
+        await box.fill('be mindful of it');
+        await box.press('Home');
+        await page.keyboard.type('/mod');
+        await expect(page.locator('.slash-palette-row').first()).toContainText('/model');
+        await shot(page, `s1-slash-in-front-${size.name}`, { clip: { x: 0, y: Math.max(0, size.height - 520), width: size.width, height: 520 } });
+        await tap(page, page.locator('.slash-palette-row').first());
+        await expect(box).toHaveText('/model be mindful of it');
+        await expect(page.locator('.slash-palette')).toHaveCount(0);
+        await page.keyboard.type('opus ');
+        await expect(box).toHaveText('/model opus be mindful of it');
         await box.fill('/model ');
         await page.waitForTimeout(300); // the border eases its colour in 120ms
         const valid = await page.evaluate(() => getComputedStyle(document.querySelector('.composer-card')).borderTopColor);

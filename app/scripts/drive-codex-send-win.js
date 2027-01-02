@@ -164,6 +164,9 @@ const SCENARIOS = [
   // The phone names no provider, and a new session has no metadata yet (2026-12-25).
   { name: 'a phone message that names no provider', text: (m) => `Reply with just OK. ${m}`, phone: true },
   { name: 'a message sent while Codex is working', text: (m) => `Reply with just OK. ${m}`, midTurn: true },
+  // A Harbor that just started knows no pane, and a working Codex never holds still: 17 s each time (2027-01-02).
+  { name: 'the first message after a restart, into a Codex at work for a while', text: (m) => `Reply with just OK. ${m}`, midTurn: true, openedMinutesAgo: 60, within: 6000 },
+  { name: 'the first message after a restart, into a Codex just opened and at work', text: (m) => `Reply with just OK. ${m}`, midTurn: true, openedMinutesAgo: 0, within: 6000 },
   { name: 'a phone message with an image (no clipboard)', text: (m) => `Reply with just OK. ${m}`, image: true, phone: true },
   { name: 'a desktop message with an image', text: (m) => `Reply with just OK. ${m}`, image: true },
   // Both effort menus send /effort for every provider; Codex has none, and its
@@ -278,7 +281,7 @@ async function main() {
     // idle pane showed (2026-11-05; before it, the first send raced the "›" a
     // starting Codex draws and passed on the broken code).
     return /^[›»] /mu.test(s) && IDLE_FOOTER_RE.test(s) && !/esc to interrupt/iu.test(s) ? s : null;
-  }, 90_000, 'codex never came up idle');
+  }, 90_000, 'codex never came up idle').catch(async (error) => { throw new Error(`${error.message}; its screen ends:\n${(await readScreen(14, 'visible'))}`); });
   await idle();
 
   // Machine load, the condition every one of Pat's failed sends ran under.
@@ -337,7 +340,11 @@ async function main() {
       if (thrown || !changed) failures.push(`${scenario.name}: Codex's effort did not change`);
       continue;
     }
-    const send = scenario.phone ? phone : desktop;
+    const send = scenario.phone ? phone : scenario.within ? createSessionSend({ ...deps, setXClipboardImage: undefined, snapshot: async () => {
+      const now = (await adapter.snapshot()).snapshot;
+      const created_at = new Date(Date.now() - scenario.openedMinutesAgo * 60_000).toISOString();
+      return { ...now, panes: now.panes.map((pane) => ({ ...pane, created_at })) };
+    } }) : desktop;
     const marker = `codex-proof-${randomUUID().slice(0, 8)}`;
     const errors = [];
     const onStatus = (status) => { if (status.phase === 'error') errors.push(status.detail); };
@@ -346,7 +353,7 @@ async function main() {
     seen.length = 0;
     let thrown = null;
     if (scenario.midTurn) {
-      await desktop.send({ sessionId: `pane:${paneId}`, provider: 'codex', text: 'Write a 500-word story about a lighthouse. Use no tools.', pane: { paneId, workspaceId: paneId } });
+      await desktop.send({ sessionId: `pane:${paneId}`, provider: 'codex', text: `Write a ${scenario.within ? '2,500' : '500'}-word story about a lighthouse. Use no tools.`, pane: { paneId, workspaceId: paneId } });
       await until(async () => /esc to interrupt/iu.test(await readScreen(60, 'visible')), 30_000, 'the long turn never started');
       written.length = 0;
       seen.length = 0;
@@ -379,6 +386,7 @@ async function main() {
     console.log(`  keystrokes: ${written.join(' ')}`);
     console.log(`  submitted by Harbor: ${took && !rescued ? 'yes' : 'NO'}${rescued ? ' (it sat in the box until a manual Enter)' : ''}; copies in history: ${copies}`);
     if (thrown || errors.length) failures.push(`${scenario.name}: ${thrown ? thrown.message : errors[0]}`);
+    else if (scenario.within && reported > scenario.within) failures.push(`${scenario.name}: took ${(reported / 1000).toFixed(1)} s`);
     else if (!took || rescued) failures.push(`${scenario.name}: Harbor said sent, but Codex did not submit it`);
     if (copies > 1) failures.push(`${scenario.name}: ${copies} copies submitted, expected 1`);
     if (scenario.image && took) {

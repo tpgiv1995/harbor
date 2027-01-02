@@ -3097,16 +3097,64 @@ test('a fresh pane that is drawing but never settles still gives up on the old 1
   h.deps.clock = () => t;
   h.deps.sleep = async (ms) => { t += ms; };
   let typedAt = null;
-  // Mid-turn output: never two identical reads.
-  codexPane(h, { frames: true });
+  // Mid-turn output: never two identical reads. Cursor has no box Harbor can read on its own.
+  let frame = 0;
+  h.deps.readPane = async () => `Cursor Agent v2026.11.05\n Generating ${frame += 1}\n → Add a follow-up`;
   const input = h.deps.terminalBridge.sendInput;
   h.deps.terminalBridge.sendInput = (paneId, text) => { if (typedAt === null) typedAt = t; return input(paneId, text); };
   const send = createSessionSend(h.deps);
   await send.send({
-    sessionId: 'pane:fresh-busy', text: 'x', provider: 'codex',
+    sessionId: 'pane:fresh-busy', text: 'x', provider: 'cursor',
     pane: { paneId: 'pane-1', workspaceId: 'ws-1' },
   });
-  assert.ok(typedAt !== null && typedAt <= 17_000, `a busy drawn pane waits ~15 s as before, typed at ${typedAt} ms`);
+  assert.ok(typedAt !== null && typedAt >= 15_000 && typedAt <= 17_000, `a busy drawn pane waits ~15 s as before, typed at ${typedAt} ms`);
+});
+
+// 2027-01-02: 17.1 s for a message into a Codex at work. Its step clock ticks, so the
+// screen is never the same twice, and the whole first-send budget ran out.
+async function firstSendInto({ provider = 'codex', createdAt, pane }) {
+  const h = makeHarness({ panes: [{ pane_id: 'pane-1', workspace_id: 'ws-1', agent: provider, created_at: createdAt }], controlled: 'pane-1' });
+  const t0 = Date.parse('2027-01-02T07:46:32Z');
+  let t = t0;
+  h.deps.clock = () => t;
+  h.deps.sleep = async (ms) => { t += ms; };
+  pane(h);
+  let typedAt = null;
+  const input = h.deps.terminalBridge.sendInput;
+  h.deps.terminalBridge.sendInput = (paneId, text) => { if (typedAt === null) typedAt = t - t0; return input(paneId, text); };
+  const send = createSessionSend(h.deps);
+  return { h, send, typedAt: () => typedAt, go: () => send.send({ sessionId: 'pane:first', text: 'add a date picker', provider, pane: { paneId: 'pane-1', workspaceId: 'ws-1' } }) };
+}
+
+test('the first message into a Codex that has been at work for a while is typed at once', async () => {
+  const run = await firstSendInto({ createdAt: '2027-01-02T07:10:53Z', pane: (h) => codexPane(h, { frames: true }) });
+  await run.go();
+  assert.ok(run.typedAt() < 1000, `typed at ${run.typedAt()} ms`);
+  assert.match(typed(run.h).join(''), /add a date picker.*\r/s);
+});
+
+test('a Codex opened minutes ago and already at work is ready when its box stands still', async () => {
+  const run = await firstSendInto({ createdAt: '2027-01-02T07:44:00Z', pane: (h) => codexPane(h, { frames: true }) });
+  await run.go();
+  assert.ok(run.typedAt() >= 1600 && run.typedAt() < 3000, `two looks at the box, typed at ${run.typedAt()} ms`);
+});
+
+test('a Cursor at work for a while takes its first message at once too', async () => {
+  let frame = 0;
+  const run = await firstSendInto({ provider: 'cursor', createdAt: '2027-01-02T07:10:53Z', pane: (h) => { h.deps.readPane = async () => `Cursor Agent\n Generating ${frame += 1}\n → Add a follow-up`; } });
+  await run.go();
+  assert.ok(run.typedAt() < 1000, `typed at ${run.typedAt()} ms`);
+});
+
+test('an old pane with nothing on its screen is still never typed into', async () => {
+  const run = await firstSendInto({ provider: 'cursor', createdAt: '2027-01-02T07:10:53Z', pane: (h) => { h.deps.readPane = async () => ''; } });
+  await assert.rejects(run.go(), { code: 'PROVIDER_NEVER_DREW' });
+  assert.equal(run.typedAt(), null);
+});
+
+test('a resumed Codex that comes back working is ready without a provider being named', async () => {
+  const run = await firstSendInto({ createdAt: '2027-01-02T07:46:20Z', pane: (h) => codexPane(h, { frames: true }) });
+  assert.equal(await run.send.waitForProviderReady('pane-1'), true);
 });
 
 // Only a read that comes back BLANK is evidence of a booting pane. A read that

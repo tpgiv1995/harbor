@@ -1728,7 +1728,13 @@ function createSessionSend(deps) {
   // why it is taking so long.
   // The boot budget is the DEFAULT (2026-11-09 review): the Resume buttons on the
   // desktop and the phone call this with no options, and kept the old 45 s.
-  const waitForProviderReady = async (paneId, { timeoutMs = 45_000, blankTimeoutMs = Math.max(timeoutMs, 90_000), outcome = null, onBlankWait = null } = {}) => {
+  //
+  // A WORKING CODEX NEVER HOLDS STILL (2027-01-02): its step clock ticks, so two
+  // equal screens never came and a first message waited out the whole budget, 15 s
+  // (17.1 s in all; 42 of 1,413 sends in 32 hours). Codex is ready
+  // when its BOX stands the same twice, whatever moves above it. What is typed is still
+  // checked in that box before Enter. A caller that names no provider asks the daemon.
+  const waitForProviderReady = async (paneId, { timeoutMs = 45_000, blankTimeoutMs = Math.max(timeoutMs, 90_000), outcome = null, onBlankWait = null, provider = null } = {}) => {
     const started = clock();
     const bootLimit = started + Math.max(timeoutMs, blankTimeoutMs);
     let deadline = started + timeoutMs;
@@ -1736,6 +1742,8 @@ function createSessionSend(deps) {
     let sawBlank = false;
     let noticed = false;
     let prev = null;
+    let prevBox = null;
+    const codex = provider ? provider === 'codex' : Boolean(await codexPane(paneId).catch(() => null));
     while (clock() < deadline) {
       await sleep(800);
       let text = null;
@@ -1750,6 +1758,7 @@ function createSessionSend(deps) {
           }
         }
         prev = text;
+        prevBox = null;
         continue;
       }
       if (!drawn) {
@@ -1759,6 +1768,9 @@ function createSessionSend(deps) {
       if (SHELL_PROMPT_TAIL_RE.test(lastNonBlankLine(text))) { prev = text; continue; }
       if (prev === text) return true;
       prev = text;
+      const box = codex ? codexBoxDraft(text) : null;
+      if (box !== null && box === prevBox) return true;
+      prevBox = box;
     }
     if (outcome) outcome.neverDrew = sawBlank && !drawn;
     return false;
@@ -3980,10 +3992,18 @@ function createSessionSend(deps) {
       // READ, a refusal check rather than a wait) and is covered differently:
       // since 2026-10-09 its Enter waits until the prompt SHOWS the text
       // (waitForPromptToHold), which a TUI still starting cannot fake.
-      if (provider !== 'claude' && !deliveredPanes.has(paneId)) {
+      //
+      // ONLY A PANE THAT MAY STILL BE STARTING WAITS (2027-01-02). deliveredPanes is
+      // per process, and the desktop and the phone server (which types the agents'
+      // messages) each start with an empty one: after every restart the first message
+      // from each into a working Codex took 17 s. paneIsPastStartup is the rule Claude
+      // has had since 2026-10-14; a pane with nothing on screen still waits.
+      if (provider !== 'claude' && !deliveredPanes.has(paneId)
+        && !(await paneIsPastStartup(paneId) && (await readScreen(paneId, CODEX_READ_LINES)).trim())) {
         const label = provider === 'codex' ? 'Codex' : provider === 'cursor' ? 'Cursor' : provider === 'gemini' ? 'Gemini' : provider;
         const outcome = {};
         const settled = await waitForProviderReady(paneId, {
+          provider,
           timeoutMs: 15_000,
           blankTimeoutMs: 90_000,
           outcome,
@@ -6460,7 +6480,7 @@ function createSessionSend(deps) {
       status(sessionId, 'waiting');
       // The same boot budget as a first send: a resumed cursor pane is blank
       // while its MCP servers start. A drawn pane keeps its 45 s.
-      const providerReady = await waitForProviderReady(providerFresh.paneId, { timeoutMs: 45_000, blankTimeoutMs: 90_000 });
+      const providerReady = await waitForProviderReady(providerFresh.paneId, { provider, timeoutMs: 45_000, blankTimeoutMs: 90_000 });
       if (!providerReady) throw new Error(`${providerLabel(provider)} resumed, but its composer never settled; message NOT sent. Your text is kept`);
       if (resumeOnly) {
         if (provider === 'codex' && codexReadOnlyNotice(await readScreen(providerFresh.paneId, MENU_READ_LINES))) {

@@ -345,6 +345,18 @@ function createSidebarBridge(options = {}) {
     .map(withClaudeState)
     .map((pane) => { const seen = interactivePanes.get(pane.pane_id); return { ...pane, isLiveInteractive: seen?.interactive === true && seen.session === sessionId(pane) }; });
   const liveSessionIds = () => resolvedPanes().map(sessionId).filter(Boolean);
+  // The titler asks `isDelegated` of every candidate in one go (about 10,000), and each answer
+  // used to resolve all panes again, with a process probe per pane: 390,000 probes a minute, and
+  // the main thread, which every keystroke passes through, stood still for 0.6 to 1.1 s a pass
+  // (2027-01-02). One stretch of work resolves them once. Nothing is kept past the stretch.
+  let panesNow = null;
+  const lastPaneOf = (id) => {
+    if (panesNow?.from !== liveState.panes) {
+      if (!panesNow) queueMicrotask(() => { panesNow = null; });
+      panesNow = { from: liveState.panes, byId: new Map(resolvedPanes().map((pane) => [sessionId(pane), pane])) };
+    }
+    return panesNow.byId.get(id);
+  };
   // The next look at the background when no event asks for one first (delegations-worker.js).
   let delegationTimer = null;
   const lookAgain = (ms) => {
@@ -1290,8 +1302,8 @@ function createSidebarBridge(options = {}) {
       return unsure(id, pane) || subSessionReadOnly({ ...historyById.get(id), isLive: Boolean(pane), isLiveInteractive: pane?.isLiveInteractive });
     },
     isDelegated: (id) => {
-      const panes = resolvedPanes().filter((p) => sessionId(p) === id);
-      return unsure(id, panes.at(-1)) || subSessionReadOnly({ ...historyById.get(id), isLive: panes.length > 0, isLiveInteractive: panes.at(-1)?.isLiveInteractive });
+      const pane = lastPaneOf(id);
+      return unsure(id, pane) || subSessionReadOnly({ ...historyById.get(id), isLive: Boolean(pane), isLiveInteractive: pane?.isLiveInteractive });
     },
     notificationState: (paneId) => {
       const pane = resolvedPanes().find((p) => p.pane_id === paneId);

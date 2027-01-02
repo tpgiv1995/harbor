@@ -62,7 +62,11 @@ const stepRows = require('../../renderer/stage/step-rows.cjs');
 const { isThought, isMessage, isWork, newestRows } = stepRows;
 const MAX_THOUGHTS = MAX_BLOCKS;
 const MAX_STEPS = MAX_BLOCKS;
-const pool = (block) => isMessage(block) ? 'messages' : isThought(block) ? 'thoughts' : 'steps';
+const MAX_NOTES = MAX_BLOCKS;
+// A note (compacted, interrupted, a warning) has room of its own. Among the steps it was the first row to go in
+// a busy session, and since it is no step, its going read as a lost message: a window that held every message
+// offered to read them back, and did, right above its newest ones (2027-01-02).
+const pool = (block) => isMessage(block) ? 'messages' : isThought(block) ? 'thoughts' : block.kind === 'note' ? 'notes' : 'steps';
 const messagesIn = (blocks) => blocks.reduce((n, block) => n + Number(isMessage(block)), 0);
 // A live row's key is its number in the order it was read (push).
 const seqOf = (block) => Number(String(block.key).slice(1));
@@ -1456,7 +1460,7 @@ class TranscriptParser {
     this.keepSenderLine = keepSenderLine;
     this.deliveriesOnly = deliveriesOnly;
     this.blocks = [];
-    this.counts = { messages: 0, steps: 0, thoughts: 0 };
+    this.counts = { messages: 0, steps: 0, thoughts: 0, notes: 0 };
     this.runs = new Map();
     this.runFor = new Map();
     this.currentRun = null;
@@ -1725,7 +1729,7 @@ class TranscriptParser {
     this.counts[kind] += 1;
     if (this.record) this.indexRow(block);
     if (this.capture && isWork(block)) this.capture(block);
-    if (kind !== 'messages' && this.counts[kind] > (kind === 'steps' ? MAX_STEPS : MAX_THOUGHTS)) {
+    if (kind !== 'messages' && this.counts[kind] > (kind === 'steps' ? MAX_STEPS : kind === 'notes' ? MAX_NOTES : MAX_THOUGHTS)) {
       const [old] = this.blocks.splice(this.blocks.findIndex((item) => pool(item) === kind), 1);
       this.lose(old);
     }

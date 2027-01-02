@@ -16,3 +16,17 @@ test('live resumed helper TUIs are drivable but print, exec and batch workers st
   emit({ event: 'pane.agent_detected', data: { pane_id: 'codex', agent: 'codex' } }); await tick();
   assert.equal(bridge.isDelegatedPane('codex'), true, 'replacement headless process revokes input without waiting for the poll');
 });
+
+// 2027-01-02: the titler asks about 10,000 sessions in one go; each answer resolved every pane again and froze typing.
+test('asking about thousands of sessions in one go resolves the panes once, and the next turn sees what changed', async (t) => {
+  let resolved = 0; let named = 'one';
+  const linker = { emitter: new EventEmitter(), start() {}, stop() {}, apply: (panes) => { resolved += 1; return panes.map((p) => (p.pane_id === 'p' ? { ...p, agent_session: { kind: 'id', value: named } } : p)); }, get: () => null, all: () => ({}), resolveNow: async () => {}, resolveTitlesNow: async () => {}, close: () => {} };
+  const { bridge } = await fixture(t, { rows: [row('one', { entrypoint: 'sdk-cli' }), row('two')], panes: [pane('p', null)], linker, argv: { p: ['claude', '-p'] } });
+  const before = resolved;
+  const first = Array.from({ length: 5000 }, (_, i) => bridge.isDelegated(i ? `other-${i}` : 'one'));
+  assert.equal(first[0], true);
+  assert.ok(resolved - before <= 1, `${resolved - before} times for 5,000 questions`);
+  named = 'two'; await null;
+  const again = resolved; bridge.isDelegated('two');
+  assert.equal(resolved - again, 1, 'nothing is kept for the next turn');
+});

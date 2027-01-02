@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.19.1 (2027-01-02)
+
+- **A message to a working Codex goes out at once.** After every restart of Harbor, the first message to each Codex window that was busy sat on "sending…" for about 17 seconds, and so did the first one from another agent. Harbor was waiting for the screen to stand still, which a working Codex never does. It now takes about one second.
+- **The command list opens wherever you type a command.** Typing / in front of words already in the message box showed no list and turned the command red. The list now opens there and on any line, on the desktop and the phone, and choosing a command leaves the rest of your message as it is.
+- **Typing no longer stops every few words when many sessions are open.** While Harbor looked for conversations to name, it checked every open window again for each one of thousands, and the message box stood still for up to a second. It now checks them once.
+- **A busy conversation no longer reloads itself over and over.** In a session with many steps, a grey "Reading…" box climbed up the window, everything above it was dropped, and it began again. Harbor took the line "Session compacted" for lost messages once many steps had followed it. That line now stays, a window never restarts reading by itself, and the button for earlier messages looks like the rest of the window.
+
 ## 0.19.0 (2027-01-01)
 
 - **The phone has the + menu of the desktop.** Tap + beside the message box for photos, a comment on a page, formatting, and voice, each with its name. It opens over the conversation, so nothing you are typing moves. Comment no longer takes room beside Commands.

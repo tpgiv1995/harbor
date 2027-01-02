@@ -47,6 +47,26 @@ function activeSlashToken(text, tokens) {
   return last;
 }
 
+// THE COMMAND BEING TYPED IS WHERE THE CARET IS (2027-01-02). "/acc" typed in front of
+// words already in the box had text behind it, so it read as finished prose: no list,
+// and red. The token now runs up to the caret, whatever follows. `text` is what the
+// box shows, and `start` counts in it.
+function slashAtCaret(text, caret) {
+  const token = /(?:^|\s)([/$]\S*)$/.exec(String(text || '').slice(0, caret))?.[1];
+  return token ? { start: caret - token.length, token } : null;
+}
+
+// What a choice there replaces: the letters typed, or the whole word when it is this
+// command's own beginning ("/qual|ity"). One space behind it is taken along, because
+// the choice brings its own and the caret goes after it.
+function commandAtCaret(text, active, command) {
+  const whole = /^\S*/.exec(text.slice(active.start))[0];
+  const own = command.name.toLowerCase().startsWith(whole.toLowerCase());
+  const end = active.start + (own ? whole : active.token).length;
+  return { start: active.start, end: end + (/^[ \u00a0]/.test(text.slice(end)) ? 1 : 0),
+    insert: commandText(command, text.slice(0, active.start)) + ' ' };
+}
+
 // Suggestion list for the active token. Leading keeps the historical
 // prefix-or-substring match; non-leading is prefix-only and needs at least
 // "/x" so typing a path ("/home/...") barely flashes the popup.
@@ -156,6 +176,8 @@ module.exports = {
   commandRows, commandNames, commandText, readyCommand, chooseCommand, pickForDraft,
   parseSlashTokens,
   activeSlashToken,
+  slashAtCaret,
+  commandAtCaret,
   slashMatchesFor,
   classifySlashTokens,
   slashChrome,
