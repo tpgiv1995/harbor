@@ -54,11 +54,6 @@
 .screen-banner .screen-stop { background: #ac2938; color: #fff; }
 .screen-banner .screen-stop:hover { background: #c73342; }
 .screen-sheet button:disabled { opacity: .55; cursor: default; }
-.screen-message summary { display: flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; font: 600 13px/1.5 var(--font-ui); color: var(--ac2); }
-.screen-message summary::-webkit-details-marker { display: none; }
-.screen-message details[open] summary svg:last-child { transform: rotate(180deg); }
-.screen-message details > div { color: var(--sub); font-size: 13px; }
-.screen-message > div, .screen-message details > div { margin-top: 5px; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* The rail can use 420px even in a 960px window. Leave room for both
    the destination and the current send state on the same line. */
 .compose-line:has(.screen-trigger) .ubar-status:not(:empty) { flex: 1 0 108px; }

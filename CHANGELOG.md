@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.2 (2027-01-01)
+
+- **Read screen tasks on a phone.** The chat now shows the task you typed or spoke. Tap its label to see the instructions Harbor sent with it, just as on the desktop.
+
 ## 0.15.1 (2027-01-01)
 
 - **See where your message will go.** With Use screen available, the chat name and send status now have room even when the session list is at its widest in a narrow window.

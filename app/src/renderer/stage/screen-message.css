@@ -1,0 +1,5 @@
+.screen-message summary { display: flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; font: 600 13px/1.5 var(--font-ui); color: var(--ac2); }
+.screen-message summary::-webkit-details-marker { display: none; }
+.screen-message details[open] summary svg:last-child { transform: rotate(180deg); }
+.screen-message details > div { color: var(--sub); font-size: 13px; }
+.screen-message > div, .screen-message details > div { margin-top: 5px; overflow-wrap: anywhere; white-space: pre-wrap; }

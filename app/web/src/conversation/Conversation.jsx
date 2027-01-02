@@ -1,3 +1,4 @@
+import { screenMessage } from '../../../src/renderer/stage/ScreenMessage.jsx';
 import work from '../../../src/renderer/stage/work.cjs';
 import { LiveLine, Additions, Evidence } from '../../../src/renderer/stage/Work.jsx';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -199,7 +200,7 @@ const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day
     return (
       <>
       <div className={`conv-user${block.command ? ' command' : ''}${waiting ? ' queued-waiting' : ''}`} data-anchor={block.key}>
-        {block.text ? (
+        {screenMessage(block.text) || (block.text ? (
           block.command
             ? <span className="conv-user-text">{block.text}</span>
             : <span className="conv-user-text">{block.text.includes('[Point ') ?
@@ -207,7 +208,7 @@ const Block = memo(function Block({ block, provider = 'claude', onImageLoad, day
                 <span className="point-chip" key={i} title={part.text}>{points.caption(part.point)}</span> :
                 <Markdown key={i} text={part.text} preserveBreaks />) :
               <Markdown text={block.text} preserveBreaks />}</span>
-        ) : null}
+        ) : null)}
         <ConvImages images={block.images} onImageLoad={onImageLoad} />
       </div>
       {messageTime(block.ts) ? (

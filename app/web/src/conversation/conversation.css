@@ -100,6 +100,8 @@
   margin: 0;
 }
 
+.conv-user .screen-message summary { min-height: 44px; }
+
 /* When a prompt or reply was written, in the phone's own time zone (2026-11-16, as on the desktop). It stands under the
    message: at the left under what the agent wrote, at the right under the person's own. The full date is in its title. */
 .conv-user.queued-waiting { border-style: dashed; border-color: var(--sub); }
