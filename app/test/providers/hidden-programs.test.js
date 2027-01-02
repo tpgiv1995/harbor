@@ -6,7 +6,8 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const test = require('node:test');
 const { createHiddenPrograms, gather, readTabs, scriptOf } = require('../../src/main/providers/hidden-programs.js');
-const { groups, since, size, summary } = require('../../src/renderer/needs/hidden-programs.cjs');
+const { resolveOwnBrowsers } = require('../../src/main/isolation.js');
+const { groups, lastUse, since, size, summary } = require('../../src/renderer/needs/hidden-programs.cjs');
 
 const MB = 1024 ** 2;
 const PIPE = ' --headless --remote-debugging-pipe --user-data-dir=C:\\Temp\\p1';
@@ -80,6 +81,29 @@ test('Python behind its Node driver, a tool, and a pane without an id are all na
   assert.equal(scriptOf('bash -c "node walk.mjs page.html"'), null);
 });
 
+test('a browser out of sight says when its last command came, one that agents share does not', () => {
+  const from = 11644473600000 * 10000; // 1970 in Windows' own count
+  const asked = [];
+  const { items } = gather({ ...world(
+    [70, 1, 'chrome.exe', `chrome.exe${PIPE}`, { born: from + 5_000 * 10000 }], [71, 1, 'chrome.exe', 'chrome.exe --remote-debugging-port=9222', { born: from }],
+    [72, 1, 'firefox.exe', 'firefox.exe -headless -juggler-pipe', { born: from }],
+  ), now: 100_000, waited: (pid, names) => { asked.push([pid, names[0]]); return pid === 70 ? 30_000 : null; } });
+  assert.deepEqual(Object.fromEntries(items.map((item) => [item.id.split(':')[0], item.usedAt])), { 70: 70_000, 71: null, 72: null });
+  assert.deepEqual(asked.map(([pid]) => pid), [70, 72]);
+});
+
+test('a test copy of Harbor sees only the browsers its harness started', () => {
+  const made = (own) => gather({ ...world(
+    [80, 1, 'chrome.exe', `chrome.exe${PIPE}`, { env: { HARBOR_E2E_USER_DATA: path.resolve('/tmp/mine') } }], [81, 1, 'chrome.exe', `chrome.exe${PIPE}`, { env: { HARBOR_E2E_USER_DATA: path.resolve('/tmp/other') } }],
+    [82, 1, 'chrome.exe', `chrome.exe${PIPE}`, { env: { CLAUDE_CODE_SESSION_ID: 'claude-dddd' } }], [83, 1, 'vmmem', ''],
+  ), own }).items.map((item) => item.id.split(':')[0]).sort();
+  assert.deepEqual(made(path.resolve('/tmp/mine')), ['80']);
+  assert.deepEqual(made(null), ['80', '81', '82', '83']);
+  const real = { userDataPath: '/home/a/harbor', defaultUserDataPath: '/home/a/harbor' };
+  assert.equal(resolveOwnBrowsers(real), null);
+  assert.equal(resolveOwnBrowsers({ ...real, userDataPath: '/tmp/mine' }), path.resolve('/tmp/mine'));
+});
+
 test('a process number used again is not taken for a child or a parent', () => {
   const { items } = gather(world(
     [40, 1, 'node.exe', 'node old.mjs', { born: 900 }], // younger than the browser that names it
@@ -131,14 +155,30 @@ test('the card groups by session, says it in words, and keeps each row in its pl
   const rows = groups(items, sessions);
   assert.deepEqual(rows.map((row) => row.title), ['Forms', 'Redesign', 'lab', 'press.mjs', 'Chrome your agents share']);
   const redesign = rows[1];
-  assert.deepEqual([redesign.what, redesign.memoryMB, redesign.busy, redesign.since, redesign.closes], [['3 hidden browsers', 'walk.mjs, cards.mjs'], 2100, 6, 500, ['a', 'b', 'c']]);
-  assert.deepEqual(rows[3].what, ['1 hidden browser', 'press.mjs', 'its session is not in your list']);
-  assert.deepEqual([rows[4].what, rows[4].closes, rows[4].pages.length], [['2 pages open'], [], 2]);
-  assert.deepEqual(summary(items), { count: 6, memoryMB: 8501 });
-  assert.equal(groups(items, sessions, ['session:s1', 'session:s2'])[0].title, 'Redesign');
+  assert.deepEqual([redesign.memoryMB, redesign.closes, redesign.lines.map((line) => line.name)], [2100, ['a', 'b', 'c'], ['walk.mjs', 'walk.mjs', 'cards.mjs']]);
+  assert.deepEqual([rows[3].note, rows[3].closes], [['Its session is not in your list'], ['e']]);
+  assert.deepEqual([rows[4].note[0], rows[4].closes, rows[4].lines, rows[4].pages.length], ['2 pages open', [], [], 2]);
+  const { hidden, idle } = summary(items);
+  assert.deepEqual([hidden.count, hidden.memoryMB, idle.count], [6, 8501, 0]);
+  assert.equal(groups(items, sessions, { known: ['session:s1', 'session:s2'] })[0].title, 'Redesign');
   assert.deepEqual([size(48), size(999), size(1100), size(9216)], ['48 MB', '999 MB', '1.1 GB', '9.0 GB']);
   const noon = new Date(2027, 0, 1, 12, 5).getTime();
   assert.deepEqual([since(noon, noon + 1000), since(noon, noon + 86_400_000)], ['12:05 PM', 'Jan 1']);
+});
+
+test('what nobody used for the longest time stands first, and only that counts as idle', () => {
+  const now = new Date(2027, 0, 1, 12, 0).getTime();
+  const item = (id, minutes, extra = {}) => ({ id, kind: 'browser', hidden: true, name: 'Chromium', memoryMB: 100, cpuPct: null, startedAt: now - 7_200_000, usedAt: minutes === null ? null : now - minutes * 60_000, sessions: [id[0]], pane: null, script: id, folder: null, port: null, ...extra });
+  const items = [item('a1', 0.2, { memoryMB: 9000 }), item('b1', 3), item('b2', 95, { cpuPct: 4.2 }), item('c1', 12), item('d1', null, { memoryMB: 99 }), item('e1', 50, { hidden: false, memoryMB: 98 })];
+  const rows = groups(items, new Map(), { now });
+  assert.deepEqual(rows.map((row) => row.key), ['session:b', 'session:c', 'session:a', 'session:d', 'session:e']);
+  assert.deepEqual(rows[0].lines.map(({ name, use, idle }) => [name, use, idle]), [['b2', 'Last used 1 h ago · 4% CPU', true], ['b1', 'Last used 3 min ago', false]]);
+  assert.deepEqual([rows[2].lines[0].use, rows[3].lines[0].use, rows[4].lines[0].kind, rows[4].closes], ['In use', 'Open since 10:00 AM', 'has a window', []]);
+  assert.deepEqual(summary(items, now).idle.ids, ['b2', 'c1']);
+  assert.equal(lastUse({ usedAt: now - 3 * 86_400_000 }, now), 'Last used 3 days ago');
+  // A browser somebody uses again keeps its place while the card is open.
+  items[2].usedAt = now;
+  assert.deepEqual(groups(items, new Map(), { now, known: ['session:b', 'b2', 'b1', 'session:c'] })[0].lines.map((line) => line.name), ['b2', 'b1']);
 });
 
 test('elsewhere than on Windows nothing is looked for and nothing is closed', async () => {

@@ -1,18 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { levels, loudest } from './machine-levels.cjs';
 
-// THE COMPUTER'S THREE GAUGES, TOP RIGHT: processor, RAM and commit.
-//
-// Commit came first (2026-09-05): Windows kills a session at the COMMIT limit (RAM plus page file, promised not
-// touched), and the two disagreed by 30 GB on the night it shipped. But commit can be fine while RAM is nearly full
-// and everything crawls, so RAM and the processor stand beside it since 2027-01-01. Main samples commit every 30 s
-// and the other two every 3 s (providers/system-memory.js, system-load.js).
-//
-// Red: RAM at 90% (Microsoft's own line: under 10% available is a warning), the processor at 90% over the last 30
-// seconds (one busy moment is what it is for), commit at 85%, where main sends its notice.
-
-export function formatGB(mb) {
-  return Number.isFinite(mb) ? `${(mb / 1024).toFixed(mb >= 10 * 1024 ? 0 : 1)} GB` : '?';
-}
+// HOW FULL THE COMPUTER IS, IN ONE SMALL MARK, TOP RIGHT: three bars for processor, RAM and commit, always in that
+// order. Three rings with three names and three figures stood here for half a day and took too much of the bar
+// (2027-01-01). Bars and not nested rings: at this size rings take several times as long to read. What is nearly full
+// turns red and says its name and figure beside the bars; everything else is in the tooltip and in the Computer card,
+// which a click opens. Main samples commit every 30 s and the other two every 3 s (providers/system-memory.js,
+// system-load.js).
 
 function subscribe(listener) {
   let alive = true;
@@ -32,45 +26,36 @@ export function useMemory() {
   return sample;
 }
 
-function useLoad() {
+function useLevels(sample) {
   const [load, setLoad] = useState(null);
   useEffect(() => subscribe((s) => { if (s.load) setLoad(s.load); }), []);
-  return load;
+  return levels(sample, load);
 }
 
-function Gauge({ name, pct, tone = 'ok', says }) {
-  if (!Number.isFinite(pct)) return null;
-  const whole = Math.round(pct);
-  return (
-    <span className={`mem-chip tone-${tone}`} title={[...says, 'Click to see what your agents have running.'].filter(Boolean).join('\n')} role="img" aria-label={`${name} ${whole} percent`} data-gauge={name}>
-      <span className="mem-donut" style={{ background: `conic-gradient(currentColor ${Math.max(2, Math.min(100, pct))}%, rgba(255,255,255,.12) 0)` }}><span /></span>
-      <span className="mem-label"><em>{name}</em><b>{whole}%</b></span>
-    </span>
-  );
-}
+const Bar = ({ level }) => <i className={`tone-${level.tone}`} data-gauge={level.name} data-pct={level.pct} style={{ '--at': `${level.pct}%` }} />;
 
 export function MachineGauges({ sample }) {
-  const load = useLoad();
-  const ram = Number.isFinite(load?.ramPct) ? load : sample?.physTotalMB
-    ? { ramUsedMB: sample.physUsedMB, ramTotalMB: sample.physTotalMB, ramPct: (sample.physUsedMB / sample.physTotalMB) * 100 } : null;
-  const span = load?.cpuSpanPct;
-  const commit = sample?.commitPct;
+  const all = useLevels(sample);
+  if (!all.length) return null;
+  const loud = loudest(all);
   return (
-    <button type="button" className="machine" aria-label="What is using this computer"
+    <button type="button" className="machine" aria-label={`This computer: ${all.map(({ name, pct }) => `${name} ${pct} percent`).join(', ')}`}
+      title={[...all.map(({ name, pct, of }) => `${name} ${pct}%${of ? `, ${of}` : ''}`), 'Click for the browsers your agents opened.'].join('\n')}
       onClick={() => window.dispatchEvent(new Event('harbor-open-computer'))}>
-      <Gauge name="CPU" pct={load?.cpuPct} tone={span >= 90 ? 'danger' : 'ok'} says={[
-        `Processor: ${Math.round(load?.cpuPct)}% busy`,
-        Number.isFinite(span) && `Last 30 seconds: ${Math.round(span)}%`,
-      ]} />
-      <Gauge name="RAM" pct={ram?.ramPct} tone={ram?.ramPct >= 90 ? 'danger' : 'ok'} says={[
-        `RAM: ${formatGB(ram?.ramUsedMB)} of ${formatGB(ram?.ramTotalMB)} in use`,
-        'When it runs out, programs move to disk and everything slows down.',
-      ]} />
-      <Gauge name="Commit" pct={commit} tone={commit >= 85 ? 'danger' : commit >= 75 ? 'warn' : 'ok'} says={[
-        `Commit: ${formatGB(sample?.commitUsedMB)} of ${formatGB(sample?.commitLimitMB)}`,
-        'Memory promised to programs, in RAM and the page file.',
-        'At 100% programs fail and sessions stop.',
-      ]} />
+      {loud && <b>{loud.name} {loud.pct}%</b>}
+      <span className="machine-bars" aria-hidden="true">{all.map((level) => <Bar key={level.name} level={level} />)}</span>
     </button>
   );
+}
+
+// The same three in the Computer card, with room for their figures.
+export function MachineLevels({ sample }) {
+  return <div className="machine-levels">
+    {useLevels(sample).map((level) => <div key={level.name} title={level.says}>
+      <span>{level.name}</span>
+      <Bar level={level} />
+      <strong className={`tone-${level.tone}`}>{level.pct}%</strong>
+      <small>{level.of}</small>
+    </div>)}
+  </div>;
 }

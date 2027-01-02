@@ -415,7 +415,7 @@ async function main() {
     if (SCENES.includes('gauges')) {
       // The title bar's gauges with this computer's own figures, all the way from main: nothing is put in here.
       await show(2, SIZE_TABLE.pat);
-      const pct = (name) => cdp.eval(`Number(document.querySelector('[data-gauge=${name}] b')?.textContent.replace('%', '') ?? NaN)`);
+      const pct = (name) => cdp.eval(`Number(document.querySelector('.machine [data-gauge=${name}]')?.dataset.pct ?? NaN)`);
       await waitFor(cdp, "document.querySelectorAll('.machine [data-gauge]').length === 3", 'processor, RAM and commit', 20_000);
       await cdp.eval(`(() => { window.__moved = []; new MutationObserver((all) => { for (const m of all) window.__moved.push(Boolean((m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('.machine'))); })
         .observe(document.querySelector('.titlebar'), { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
@@ -474,52 +474,87 @@ async function main() {
       if (/wifi|back|Handoff|Update/.test(plus) || !/Add files or photos/.test(plus)) problems.push(`commands: the + menu holds ${plus}`);
     }
     if (SCENES.includes('browsers')) {
+      // Real browsers without a window: three of one session, of which one is at work, one of a Codex session, and one
+      // nobody in the list owns, with a port.
       const walk = path.join(tmp, 'walk.cjs');
-      fs.writeFileSync(walk, `require(${JSON.stringify(path.join(APP_DIR, 'node_modules', 'playwright-core'))}).chromium.launch({ headless: true, args: process.argv.slice(2) })
-        .then(async (b) => { b.on('disconnected', () => process.exit(7)); for (const page of ['Checkout', 'A page with a long title that has to end before the site beside it does, whatever the size']) await (await b.newPage()).goto(${JSON.stringify(require('node:url').pathToFileURL(tmp).href)} + '/' + page.slice(0, 8).trim() + '.html'); console.log('up'); setTimeout(() => process.exit(0), 120000); });`);
-      for (const title of ['Checkout', 'A page with a long title that has to end before the site beside it does, whatever the size']) fs.writeFileSync(path.join(tmp, `${title.slice(0, 8).trim()}.html`), `<title>${title}</title>`);
+      const titles = ['Checkout', 'A page with a long title that has to end before the site beside it does, whatever the size'];
+      for (const title of titles) fs.writeFileSync(path.join(tmp, `${title.slice(0, 8).trim()}.html`), `<title>${title}</title>`);
+      fs.writeFileSync(walk, `const busy = process.argv[2] === 'busy';
+        require(${JSON.stringify(path.join(APP_DIR, 'node_modules', 'playwright-core'))}).chromium.launch({ headless: true, args: process.argv.slice(3) })
+        .then(async (b) => { b.on('disconnected', () => process.exit(7)); let page;
+          for (const title of ${JSON.stringify(titles)}) { page = await b.newPage(); await page.goto(${JSON.stringify(require('node:url').pathToFileURL(tmp).href)} + '/' + title.slice(0, 8).trim() + '.html'); }
+          if (busy) setInterval(() => page.evaluate(() => 1).catch(() => {}), 400);
+          console.log('up'); setTimeout(() => process.exit(0), 120000); });`);
       const started = ([session, ...args]) => new Promise((resolve, reject) => {
-        const script = spawn(process.execPath, [walk, ...args], { cwd: tmp, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, CODEX_THREAD_ID: '', CLAUDE_CODE_SESSION_ID: '', ...session } });
+        const script = spawn(process.execPath, [walk, ...args], { cwd: tmp, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, CODEX_THREAD_ID: '', CLAUDE_CODE_SESSION_ID: '', HARBOR_E2E_USER_DATA: userData, ...session } });
         script.stdout.once('data', () => resolve(script));
         script.once('exit', () => reject(new Error('a test browser did not start')));
       });
       const scripts = [];
+      const strangers = [];
       try {
-        scripts.push(...await Promise.all([[{ CLAUDE_CODE_SESSION_ID: 'look-03' }], [{ CLAUDE_CODE_SESSION_ID: 'look-03' }], [{ CODEX_THREAD_ID: 'look-08' }], [{}, `--remote-debugging-port=${PORT + 7}`]].map(started)));
-        const ended = scripts.map((script) => new Promise((resolve) => { script.once('exit', resolve); }));
+        const one = { CLAUDE_CODE_SESSION_ID: 'look-03' };
+        scripts.push(...await Promise.all([[one, 'busy'], [one, 'rest'], [one, 'rest'], [{ CODEX_THREAD_ID: 'look-08' }, 'rest'], [{}, 'rest', `--remote-debugging-port=${PORT + 7}`]].map(started)));
+        const [atWork, second, third, codex] = scripts;
+        // And one of somebody else, which this copy of Harbor must neither list nor close.
+        const [stranger] = await Promise.all([[{ HARBOR_E2E_USER_DATA: '' }, 'rest']].map(started));
+        strangers.push(stranger);
+        const gone = () => scripts.filter((script) => script.exitCode !== null).length;
+        const until = async (count, what) => { for (let k = 0; k < 50 && gone() < count; k += 1) await sleep(200); if (gone() !== count) problems.push(`browsers: ${what}, ${gone()} of 5 ended and not ${count}`); };
         const row = (id) => `document.querySelector('[data-group="session:${id}"]')`;
-        const press = (id) => cdp.eval(`${row(id)}.querySelector('.hidden-program-end button').click()`);
+        const press = (id) => cdp.eval(`document.querySelector('[data-close="${id}"]').click()`);
+        const mine = () => cdp.eval("window.harbor.hiddenPrograms.look().then(({ items }) => items.filter((i) => i.script === 'walk.cjs').map((i) => ({ id: i.id, by: i.sessions[0], ago: (Date.now() - i.usedAt) / 1000 })).sort((a, b) => a.ago - b.ago))");
         await show(2, SIZE_TABLE.pat);
         await cdp.eval("document.querySelector('.machine').click()");
         await waitFor(cdp, `${row('look-03')} && ${row('look-08')} && true`, 'both sessions in the Computer card', 20_000);
+        await sleep(5000);
         const said = await cdp.eval(`${row('look-03')}.innerText`);
         step(said.replace(/\s+/g, ' '));
-        if (!said.includes('2 hidden browsers · walk.cjs')) problems.push(`browsers: the row says "${said}"`);
+        if ((said.match(/walk\.cjs/g) || []).length !== 3 || !/In use/.test(said)) problems.push(`browsers: the lines say "${said}"`);
         for (const name of ['pat', 'max', 'wide']) { await cdp.size(SIZE_TABLE[name]); await sleep(400); await cdp.shot(`browsers-${name}`); }
-        const pages = `[...document.querySelectorAll('[data-group]')].find((el) => el.innerText.includes('2 pages open') && el.dataset.group.startsWith('folder:'))`;
-        await cdp.eval(`${pages}.querySelector('.needs-open').click()`);
+        const list = await mine();
+        step(list.map((item) => `${item.by || 'nobody'} ${item.ago.toFixed(1)} s`).join(', '));
+        // Nothing below may be pressed while a browser of somebody else is on the list.
+        const all = await cdp.eval('window.harbor.hiddenPrograms.look().then(({ items }) => items.length)');
+        if (list.length !== 5 || all !== 5) throw new Error(`browsers: ${all} on the list, ${list.length} of ours, and not the five this drive started`);
+        if (list[0].by !== 'look-03' || list[0].ago > 2 || list.slice(1).some((item) => item.ago < 5)) problems.push('browsers: when each was last used does not fit what was done');
+        const pages = `[...document.querySelectorAll('.hidden-browser-name button')].find((el) => el.innerText === '2 pages')`;
+        await cdp.eval(`${pages}.click()`);
         await sleep(400);
-        if (await cdp.eval(`${pages}.querySelectorAll('li').length`) !== 2) problems.push('browsers: the pages of an open browser are not listed');
+        if (await cdp.eval("document.querySelectorAll('.hidden-program-pages li').length") !== 2) problems.push('browsers: the pages of an open browser are not listed');
         await cdp.shot('browsers-pages');
-        await cdp.hover('.machine');
-        await cdp.shot('browsers-gauges');
-        await cdp.hover('[data-group="session:look-03"] .needs-open');
-        await cdp.shot('browsers-hover');
-        await cdp.unhover();
-        await press('look-03');
-        await sleep(400);
+        // The card's clock an hour ahead: all five look unused. Main looks again and closes none.
+        await cdp.eval("window.__now = Date.now; Date.now = () => window.__now() + 3600000");
+        await waitFor(cdp, "document.querySelector('[data-close=idle]') && true", 'the line for unused browsers', 10_000);
+        await cdp.shot('browsers-unused');
+        await press('idle'); await sleep(500); await press('idle'); await sleep(2500);
+        await until(0, 'a browser used a moment ago was closed as unused');
+        await cdp.eval('Date.now = window.__now');
+        // Only what has rested long enough goes, whatever else is named.
+        const codexId = list.find((item) => item.by === 'look-08').id;
+        const swept = await cdp.eval(`window.harbor.hiddenPrograms.stop(${JSON.stringify([list[0].id, codexId])}, 4000)`);
+        await until(1, 'the sweep');
+        if (swept.closed !== 1 || codex.exitCode !== 7) problems.push(`browsers: the sweep closed ${JSON.stringify(swept)}`);
+        // One browser by its own button, in two presses.
+        const oldest = list.filter((item) => item.by === 'look-03').at(-1).id;
+        await press(oldest);
+        await sleep(500);
         await cdp.shot('browsers-asks');
-        if (await Promise.race([ended[0], sleep(300)]) !== undefined) problems.push('browsers: one press closed them');
-        await press('look-03');
-        const codes = await Promise.race([Promise.all(ended.slice(0, 2)), sleep(10_000)]);
-        if (!codes || codes.some((code) => code !== 7)) problems.push(`browsers: Close did not end both, ${codes}`);
-        await waitFor(cdp, `!${row('look-03')}`, 'the closed row to go', 10_000);
-        if (!await cdp.eval(`Boolean(${row('look-08')})`) || scripts[2].exitCode !== null) problems.push("browsers: the other session's browser went too");
+        await until(1, 'one press closed it');
+        await press(oldest);
+        await until(2, 'its own Close');
+        if (atWork.exitCode !== null) problems.push('browsers: the one at work went, not the one named');
+        // The rest of the session at once; the browser of nobody stays.
+        await press('session:look-03'); await sleep(500); await press('session:look-03');
+        await until(4, 'Close all');
+        if ([atWork, second, third].some((script) => script.exitCode !== 7)) problems.push('browsers: Close all left one');
+        await waitFor(cdp, `!${row('look-03')}`, 'the closed session to go', 10_000);
         await cdp.shot('browsers-closed');
         await cdp.eval("document.querySelector('.machine').click()");
         await sleep(400);
-        if (await cdp.eval("Boolean(document.querySelector('.needs-panel'))")) problems.push('browsers: the gauges did not close the card again');
-      } finally { for (const script of scripts) script.kill(); }
+        if (await cdp.eval("Boolean(document.querySelector('.needs-panel'))")) problems.push('browsers: the mark did not close the card again');
+        if (stranger.exitCode !== null) problems.push("browsers: somebody else's browser was closed");
+      } finally { for (const script of [...scripts, ...strangers]) script.kill(); }
     }
     if (SCENES.includes('rail')) {
       const size = SIZE_TABLE.pat;

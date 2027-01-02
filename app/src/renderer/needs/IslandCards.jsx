@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { planMoveReason } from '../../shared/plan-options.cjs';
 import { recentProjects } from '../../shared/recent-projects.cjs';
 import { THEMES } from '../../shared/preferences.cjs';
-import { formatGB } from '../MachineGauges.jsx';
+import { MachineLevels } from '../MachineGauges.jsx';
 import { sizes, gridDimensions } from '../stage/grid-nav.cjs';
 import { ProjectIcon } from '../stage/ProjectIcon.jsx';
 import { LayoutButtons } from '../Marks.jsx';
@@ -120,8 +120,7 @@ function Computer({ sample, updates, problem, close, sessions, onOpen }) {
   const space = sample?.space;
   const review = updates.count || updates.reviewOnly;
   return <>
-    <div className="island-fact">Memory in use<strong>{sample?.physTotalMB ? formatGB(sample.physUsedMB) + ' of ' + formatGB(sample.physTotalMB) : 'Unavailable'}</strong></div>
-    {sample && <div className="island-fact">Committed<strong>{formatGB(sample.commitUsedMB)} of {formatGB(sample.commitLimitMB)}</strong></div>}
+    <MachineLevels sample={sample} />
     {sample?.commitPct >= 75 && <p>Save your work and close unused programs to free memory.</p>}
     <HiddenPrograms {...{ sessions, onOpen, close }} />
     <div className="island-fact">{space?.drive || 'Profile drive'}<strong>{space ? Math.floor(space.freeGB) + ' GB free' : 'Space unavailable'}</strong></div>

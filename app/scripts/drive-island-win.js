@@ -36,6 +36,18 @@ function fixture(theme) {
     'session.later': { ok: true, items: [] },
     'asks.list': [], 'links.get': {}, 'usage.getAll': { plans: [] },
     'accounts.readEmails': {}, 'orchestration.watchSummaries': {},
+    'hiddenPrograms.look': (() => {
+      const now = Date.now();
+      const one = (id, by, script, minutes, memoryMB, more) => ({ id, kind: 'browser', hidden: true, name: 'Chromium', sessions: /^pane/.test(by) ? [] : [by], pane: by, script, folder: 'C:\\work\\shop', port: null,
+        cpuPct: 0, startedAt: now - 9e6, usedAt: now - minutes * 60000, memoryMB, ...more });
+      return { supported: true, items: [
+        one('1:1', 'pane1', 'checkout-walk.mjs', 0.1, 412, { cpuPct: 3.4 }), one('2:1', 'pane1', 'a-very-long-script-name-that-has-to-give-way-to-the-columns-beside-it.mjs', 47, 388),
+        one('3:1', 'pane1', 'checkout-walk.mjs', 4, 205), one('4:1', 'pane2', 'press.mjs', 135, 640, { cpuPct: 6 }), one('5:1', 'pane3', null, 0.2, 96, { usedAt: null, name: 'Firefox' }),
+        one('6:1', 'elsewhere', 'cards.py', 12, 1210, { folder: 'C:\\work\\cards' }),
+        { ...one('7:1', null, null, 0, 2460), sessions: [], hidden: false, name: 'Chrome', usedAt: null, startedAt: now - 9e8, open: { count: 2, tabs: [{ title: 'Inbox', site: 'mail.example.com' }, { title: 'Plan', site: 'a file' }] } },
+        { ...one('8:1', null, null, 0, 9216), sessions: [], kind: 'linux', name: 'Linux (WSL)', usedAt: null },
+      ] };
+    })(),
     'systemMemory.get': { commitPct: 61, commitUsedMB: 32800, commitLimitMB: 54000, physUsedMB: 21000, physTotalMB: 32000,
       load: { cpuPct: 28.4, cpuSpanPct: 26, ramPct: 63.7, ramUsedMB: 41700, ramTotalMB: 65400 },
       space: { drive: 'C:', freeGB: 97 } },
@@ -289,13 +301,13 @@ async function drive(BrowserWindow) {
         windows: [{ kind: 'weekly', usedPct: i * 41, resetsAt: Date.now() / 1000 + 86400 }], resets: { available: 0 } }))`);
       const left = (selector) => run(`document.querySelector('${selector}').getBoundingClientRect().left`);
       const order = [];
-      for (const part of ['.island-body', '.updates-chip', '[data-gauge=CPU]', '[data-gauge=RAM]', '[data-gauge=Commit]', '[aria-label="Minimize"]']) order.push(await left(part));
+      for (const part of ['.island-body', '.updates-chip', '.machine [data-gauge=CPU]', '.machine [data-gauge=RAM]', '.machine [data-gauge=Commit]', '[aria-label="Minimize"]']) order.push(await left(part));
       assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the control center, updates, processor, RAM, commit, then the window buttons');
-      assert.ok(await run(`[...document.querySelectorAll('.titlebar button, .mem-chip')].filter((e) => e.offsetWidth && !e.closest('[inert]'))
+      assert.ok(await run(`[...document.querySelectorAll('.titlebar button')].filter((e) => e.offsetWidth && !e.closest('[inert]'))
         .every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= 57; })`), 'nothing outside');
       assert.ok(await run(`document.querySelector('.titlebar-status').getBoundingClientRect().left >= document.querySelector('.island-slot').getBoundingClientRect().right`));
       // Every icon of the right side stands on one line, measured on what is drawn and not on its button.
-      const middles = await run(`[...document.querySelectorAll('.titlebar-end .updates-dot, .titlebar-end .mem-donut, .titlebar-end svg')].filter((e) => e.getBoundingClientRect().width).map((e) => {
+      const middles = await run(`[...document.querySelectorAll('.titlebar-end .updates-dot, .titlebar-end .machine-bars i, .titlebar-end svg')].filter((e) => e.getBoundingClientRect().width).map((e) => {
         const boxes = e.matches('svg') ? [...e.children].map((c) => c.getBoundingClientRect()) : [e.getBoundingClientRect()];
         return (Math.min(...boxes.map((b) => b.top)) + Math.max(...boxes.map((b) => b.bottom))) / 2;
       })`);
@@ -304,24 +316,39 @@ async function drive(BrowserWindow) {
       assert.deepEqual(slips.filter((s) => /titlebar|island|updates|mem|btn/.test(s)), [], 'off the line');
       const off = await run(`(() => { const r = document.querySelector('.island-slot').getBoundingClientRect(); return Math.abs((r.left + r.right) / 2 - innerWidth / 2); })()`);
       assert.ok(width < 1400 || off <= 12, 'the control center is ' + off + ' px off the middle');
-      const said = () => run("document.querySelector('.machine').innerText.replace(/\\s+/g, ' ').trim()");
-      const places = () => run("[...document.querySelectorAll('.titlebar-end [data-gauge], .titlebar-end button, .island-slot')].map((e) => e.getBoundingClientRect().left.toFixed(1)).join()");
-      const reds = () => run("[...document.querySelectorAll('.mem-chip.tone-danger')].map((e) => e.dataset.gauge).join()");
-      assert.equal(await said(), 'CPU 28% RAM 64% Commit 61%');
-      assert.equal(await run("!!document.querySelector('.mem-donut').offsetWidth"), width >= 1620, 'rings only where there is room');
+      const said = () => run("[...document.querySelectorAll('.machine [data-gauge]')].map((e) => e.dataset.gauge + ' ' + e.dataset.pct).join(' ')");
+      const places = () => run("[...document.querySelectorAll('.machine [data-gauge], .titlebar-end button, .island-slot')].map((e) => e.getBoundingClientRect().left.toFixed(1)).join()");
+      const reds = () => run("[...document.querySelectorAll('.machine .tone-danger')].map((e) => e.dataset.gauge).join() + '|' + document.querySelector('.machine').innerText.trim()");
+      assert.equal(await said(), 'CPU 28 RAM 64 Commit 61');
+      assert.ok(await run("document.querySelector('.machine').offsetWidth") <= 50, 'one small mark');
       await shot('bar-' + width);
       // No figure moves anything as it changes, one busy moment is not red, and a full computer is.
       const before = await places();
       await call('load({ cpuPct: 4, cpuSpanPct: 26, ramPct: 8, ramUsedMB: 5200, ramTotalMB: 65400 })');
       assert.equal(await places(), before, 'small figures');
       await call('load({ cpuPct: 100, cpuSpanPct: 41, ramPct: 89.9, ramUsedMB: 58800, ramTotalMB: 65400 })');
-      assert.equal(await said(), 'CPU 100% RAM 90% Commit 61%');
+      assert.equal(await said(), 'CPU 100 RAM 90 Commit 61');
       assert.equal(await places(), before, 'large figures');
-      assert.equal(await reds(), '');
+      assert.equal(await reds(), '|');
       await call('load({ cpuPct: 97, cpuSpanPct: 93, ramPct: 93, ramUsedMB: 60800, ramTotalMB: 65400 })');
-      assert.equal(await reds(), 'CPU,RAM');
-      assert.match(await run("document.querySelector('[data-gauge=RAM]').title"), /^RAM: 59 GB of 64 GB in use\n/);
+      assert.equal(await reds(), 'CPU,RAM|RAM 93%');
+      assert.match(await run("document.querySelector('.machine').title"), /^CPU 97%, 93% over 30 seconds\nRAM 93%, 59 of 64 GB\nCommit 61%, 32 of 53 GB\n/);
       await shot('bar-full-' + width);
+      // The Computer card behind the mark: every kind of row, in columns, what nobody uses first.
+      await call("load({ cpuPct: 28, cpuSpanPct: 31, ramPct: 64, ramUsedMB: 42100, ramTotalMB: 65400 })");
+      await call("press('.machine')", 900);
+      const heads = await run("[...document.querySelectorAll('.hidden-program .needs-title')].map((e) => e.innerText)");
+      assert.deepEqual(heads, ['Prepare the gallery 3', 'Check the labels 2', 'cards', 'Linux (WSL)', 'Chrome your agents share', 'Export the drawings 4']);
+      assert.deepEqual(await run("[...document.querySelectorAll('.hidden-browser-use')].map((e) => e.innerText)"),
+        ['Last used 2 h ago · 6% CPU', 'Last used 47 min ago', 'In use · 3% CPU', 'Last used 4 min ago', 'Last used 12 min ago', (await run("document.querySelector('.hidden-program:last-of-type .hidden-browser-use').innerText")).match(/^Open since .+/)?.[0]]);
+      assert.match(await run("document.querySelector('.hidden-program-idle').innerText.replace(/\\s+/g, ' ')"), /^3 not used for 10 minutes or more 2.2 GB Close 3$/);
+      const rights = await run("['.hidden-program-size', '.hidden-program-end button', '.hidden-browser-use'].map((q) => [...new Set([...document.querySelectorAll(q)].map((e) => Math.round(q.endsWith('use') ? e.getBoundingClientRect().left : e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight) * q.endsWith('size'))))].length)");
+      assert.deepEqual(rights, [1, 1, 1], 'sizes, buttons, and times stand in their columns');
+      assert.ok(await run("[...document.querySelectorAll('.hidden-programs *')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis' || getComputedStyle(e).display === 'inline')"), 'nothing cut');
+      const names = await run("[...document.querySelectorAll('.hidden-browser-name')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText)");
+      assert.ok(names.every((name) => name.startsWith('a-very-long')), 'a script that is not named in full: ' + names);
+      await shot('computer-' + width);
+      await call("press('.machine')", 400);
       await call("press('[data-card=Plans]')", 700);
       const groups = await run("[...document.querySelectorAll('.island-plans .plan-usage-group')].map((g) => g.getAttribute('aria-label').split(' ')[0])");
       assert.deepEqual(groups, ['claude', 'codex', 'gemini', 'cursor'].filter((p) => groups.includes(p)), 'the order of the plans');
@@ -363,7 +390,7 @@ async function drive(BrowserWindow) {
           if (box.left < slot.left - 1 || box.right > slot.right + 1 || box.height > innerHeight * .7 + 1) errors.push('island exceeds slot');
           if (getComputedStyle(body).webkitAppRegion !== 'no-drag' || getComputedStyle(body.parentElement).webkitAppRegion !== 'drag') errors.push('drag area');
         }
-        for (const e of document.querySelectorAll('.titlebar button,.titlebar .mem-chip,.island-row,.island-row *')) {
+        for (const e of document.querySelectorAll('.titlebar button,.island-row,.island-row *')) {
           if (e.closest('.needs-panel,[inert]')) continue;
           const r=e.getBoundingClientRect();
           if (!r.width) continue;

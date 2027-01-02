@@ -7,16 +7,26 @@
 // Whose: an agent's commands inherit CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID, and a browser inherits it from the
 // script that started it. The chain of parents alone is not enough: Git Bash leaves gaps in it on Windows.
 //
+// Last used: Windows notes when each thread began to wait, and the thread that reads an agent's commands waits from
+// one command to the next. So one look says when the last command came, to a tenth of a second, without anybody
+// having watched, and a page that animates or runs a timer does not count as use. Chromium names that thread;
+// Firefox and WebKit do not, and for them nothing is claimed.
+//
 // What it costs: one look is a copy of the process table, 57 ms on a machine with every thread busy, so it runs in a
 // thread of its own. Nobody asks unless the Computer card is open, and the thread ends a minute after the last question.
 
 const http = require('node:http');
+const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 
 const REST_MS = 60_000;
 const SPAN_MS = 30_000; // two looks further apart than this say nothing about the processor now
 const TABS_MAX = 60;
 const NAMES = ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'];
+const OWN = 'HARBOR_E2E_USER_DATA'; // a test copy of Harbor sees only what its harness started (isolation.js)
+// Playwright and Puppeteer talk over a pipe; a browser opened with a port has only the second thread, which also
+// wakes for what the browser sends back.
+const LISTENERS = ['DevToolsPipeHandlerReadThread', 'Chrome_DevToolsHandlerThread'];
 
 const BROWSER = /^(chrome|chromium|chrome-headless-shell|headless_shell|msedge|brave|firefox|camoufox|playwright)\.exe$/i;
 const EMULATOR = /^qemu-system-[\w-]+\.exe$/i;
@@ -77,7 +87,7 @@ function sessionsOf(env, parents) {
 }
 
 // One look. `before` is what the last one returned as `used`; without it nothing is said about the processor.
-function gather({ table, commandLine, origin, now = Date.now(), before = null, threads = 1 }) {
+function gather({ table, commandLine, origin, waited = () => null, own = null, now = Date.now(), before = null, threads = 1 }) {
   const rows = [...table.values()];
   const children = new Map();
   for (const row of rows) {
@@ -114,7 +124,8 @@ function gather({ table, commandLine, origin, now = Date.now(), before = null, t
     const row = table.get(pid);
     const parents = parentsOf(row, table);
     if (parents.some((parent) => roots.has(parent.pid))) continue; // Firefox starts itself a second time
-    const from = origin(pid, NAMES);
+    const from = origin(pid, own ? [...NAMES, OWN] : NAMES);
+    if (own && (!from?.env?.[OWN] || path.resolve(from.env[OWN]) !== own)) continue;
     let script = null;
     let tool = null;
     let folder = null;
@@ -131,15 +142,19 @@ function gather({ table, commandLine, origin, now = Date.now(), before = null, t
       ? commandLine(parent.pid).match(/keeper\.js.*[\\/]sessions[\\/]([\w-]{8,80})/)?.[1] : null)).find(Boolean) || null;
     const bare = row.name.replace(/\.exe$/i, '').toLowerCase();
     const browser = BROWSER.test(row.name);
+    const hidden = !browser || /headless/.test(bare) || NO_WINDOW.test(row.command);
+    // Only for a browser out of sight: one that agents share is talked to all the time.
+    const quiet = browser && hidden ? waited(pid, LISTENERS) : null;
     add(row, browser ? 'browser' : 'emulator', {
       name: browser ? LABELS[bare] || 'Chromium' : 'Android emulator',
-      hidden: !browser || /headless/.test(bare) || NO_WINDOW.test(row.command),
+      hidden,
+      usedAt: Number.isFinite(quiet) ? Math.max(now - quiet, Number(row.created) / 10000 - EPOCH_MS) : null,
       sessions: sessionsOf(from?.env, parents), pane, script: script || tool,
       folder: (folder || from?.folder || '').replace(/[\\/]+$/, '') || null,
       port: Number(row.command.match(/--remote-debugging-port=(\d+)/)?.[1]) || null,
     });
   }
-  const linux = rows.filter((row) => LINUX.test(row.name));
+  const linux = own ? [] : rows.filter((row) => LINUX.test(row.name));
   if (linux.length) {
     // The Linux machine is Windows' own; the wsl commands still running in it say who uses it.
     const users = new Set();
@@ -193,7 +208,7 @@ function serve() {
       if (!commands.has(key)) { const answer = native.commandLine(pid); commands.set(key, answer?.ok ? answer.cmdline : ''); }
       return commands.get(key);
     };
-    return gather({ table, commandLine, origin: native.origin, before, threads });
+    return gather({ table, commandLine, origin: native.origin, waited: native.waited, own: workerData.own, before, threads });
   };
   parentPort.on('message', async ({ id, tabs }) => {
     try {
@@ -207,7 +222,7 @@ function serve() {
   });
 }
 
-function createHiddenPrograms({ platform = process.platform, kill = process.kill.bind(process), restMs = REST_MS, threadFile = __filename, log = () => {} } = {}) {
+function createHiddenPrograms({ own = null, platform = process.platform, kill = process.kill.bind(process), restMs = REST_MS, threadFile = __filename, log = () => {} } = {}) {
   let worker = null;
   let rest = null;
   let nextId = 1;
@@ -224,7 +239,7 @@ function createHiddenPrograms({ platform = process.platform, kill = process.kill
   }
   function ask(question) {
     if (!worker) {
-      const made = new Worker(threadFile, { workerData: { hiddenPrograms: true } });
+      const made = new Worker(threadFile, { workerData: { hiddenPrograms: true, own } });
       worker = made;
       made.unref();
       made.on('message', ({ id, items, error }) => {
@@ -253,11 +268,13 @@ function createHiddenPrograms({ platform = process.platform, kill = process.kill
       looking ||= ask({ tabs: true }).finally(() => { looking = null; });
       try { return { supported: true, items: await looking }; } catch (error) { return { supported: true, failed: error.message, items: [] }; }
     },
-    // Only what a fresh look still finds: a browser without a window, the same one by its number AND its birth.
-    async stop(ids) {
+    // Only what a fresh look still finds: a browser without a window, the same one by its number AND its birth, and,
+    // when they go because nobody used them for `unusedMs`, still unused now.
+    async stop(ids, unusedMs = 0) {
       if (platform !== 'win32' || !Array.isArray(ids)) return { ok: false, reason: 'not on this computer' };
       try {
-        const items = (await ask({})).filter((item) => ids.includes(item.id) && item.kind === 'browser' && item.hidden);
+        const items = (await ask({})).filter((item) => ids.includes(item.id) && item.kind === 'browser' && item.hidden
+          && !(unusedMs > 0 && !(Date.now() - (item.usedAt ?? Infinity) >= unusedMs)));
         for (const item of items) {
           try { kill(Number(item.id.split(':')[0]), 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
         }

@@ -47,7 +47,7 @@ test('only code uses the code font', () => {
 // tabular-nums makes a colon and a point as wide as a digit in the page's font: "6 : 16 PM", "2 . 1 . 310".
 test('times, versions and percents keep their natural spacing', () => {
   const css = bare(read('src/renderer/styles.css')) + bare(read('src/renderer/stage/peer-message.css'));
-  for (const name of ['.conv-time-reply', '.conv-turn-meta', '.conv-peer-time', '.plan-usage-percent', '.plan-usage-reset', '.upd-versions', '.sr-tm', '.mem-label b']) {
+  for (const name of ['.conv-time-reply', '.conv-turn-meta', '.conv-peer-time', '.plan-usage-percent', '.plan-usage-reset', '.upd-versions', '.sr-tm', '.machine b', '.machine-levels strong']) {
     const rules = [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].filter(([, selector]) => selector.trim() === name);
     assert.ok(rules.length, name);
     for (const [, , body] of rules) assert.doesNotMatch(body, /tabular-nums/, name);

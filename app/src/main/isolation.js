@@ -78,6 +78,14 @@ function resolveSignalPolicy(options = {}) {
   };
 }
 
+// The signal guard trusts an isolated tee store to name only the harness's own processes. The process TABLE names
+// everybody's: on 2027-01-01 a test copy pressed "Close unused" and ended another session's browser in the middle of
+// its check. So a Harbor on a profile that is not the default sees only the browsers whose environment names that
+// profile (HARBOR_E2E_USER_DATA), which its harness passes to what it starts. null: no limit, the real app.
+function resolveOwnBrowsers({ userDataPath, defaultUserDataPath } = {}) {
+  return samePath(userDataPath, defaultUserDataPath) ? null : path.resolve(userDataPath || 'unknown');
+}
+
 // The sibling of the signal guard: launches. resume/new-session shell out to
 // bin/claude-sessions and bin/ai, which start REAL agents in Pat's workspaces,
 // and unlike a signal that needs a tee pid, a launch needs nothing from the
@@ -234,4 +242,5 @@ module.exports = {
   createSignalGuard,
   createDialogGuard,
   createInjectableExecFile,
+  resolveOwnBrowsers,
 };

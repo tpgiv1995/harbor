@@ -40,7 +40,7 @@ const {
 const { platform } = require('./platform/index.js');
 const {
   resolveContextDir, resolveSignalPolicy, resolveLaunchPolicy, resolveDialogPolicy, resolveSessionStorePolicy,
-  createSignalGuard, createDialogGuard, createInjectableExecFile, resolveE2eFakeLaunch,
+  createSignalGuard, createDialogGuard, createInjectableExecFile, resolveE2eFakeLaunch, resolveOwnBrowsers,
 } = require('./isolation.js');
 const {
   createOrchestrationActions,
@@ -1284,7 +1284,7 @@ function registerIpc() {
     return takeoverHandler({ sessionId });
   });
 
-  ipcMain.handle('session:folder-facts', (_event, dir, options) => options?.geminiRules
+  ipcMain.handle('session:folder-facts', (_event, { dir, geminiRules } = {}) => geminiRules
     ? require('./providers/gemini-config.js').geminiProjectNotice(dir)
     : require('./providers/folder-facts.js').folderFacts(dir));
   ipcMain.handle('session:preview', async (_event, { sessionId, peek }) => {
@@ -1658,7 +1658,7 @@ function registerIpc() {
 
   ipcMain.handle('system-memory:get', () => systemMemory?.current() || null);
   ipcMain.handle('hidden-programs:look', () => hiddenPrograms?.look() || { supported: false, items: [] });
-  ipcMain.handle('hidden-programs:stop', (_event, ids) => hiddenPrograms?.stop(ids) || { ok: false, reason: 'Harbor is still starting' });
+  ipcMain.handle('hidden-programs:stop', (_event, { ids, unusedMs } = {}) => hiddenPrograms?.stop(ids, unusedMs) || { ok: false, reason: 'Harbor is still starting' });
   // The hook lane for questions: list what is pending, answer, or decline.
   ipcMain.handle('ask:list', () => askInbox?.list() || []);
   ipcMain.handle('ask:answer', (_event, { id, ...payload } = {}) => (
@@ -3729,7 +3729,7 @@ app.whenReady().then(async () => {
     notify: e2eMode ? null : (title, body) => platform.notify(title, body),
     log: (line) => { console.warn(line); lifecycle.note('system-memory', { message: line }); },
   });
-  hiddenPrograms = createHiddenPrograms({ kill: guardedKill, log: (message) => lifecycle.note('hidden-programs', { message }) });
+  hiddenPrograms = createHiddenPrograms({ kill: guardedKill, own: resolveOwnBrowsers(profile), log: (message) => lifecycle.note('hidden-programs', { message }) });
   systemMemory.subscribe((sample) => sendToRenderer('system-memory:update', sample));
   systemMemory.start();
 

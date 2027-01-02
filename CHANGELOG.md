@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.17.0 (2027-01-01)
+
+- **One small mark for CPU, RAM, and Commit.** Three bars at the top right replace the three gauges, always in that order. When one is nearly full, its bar turns red and its name and figure appear beside it. Point at the mark for every figure, or click it for the Computer card, which shows all three with their amounts.
+- **See which hidden browsers nobody is using.** On Windows, the Computer card lists every browser under the session that opened it, with the script, when the agent last used it, its memory, and its own Close. Browsers no agent has used for 10 minutes or more stand first, and one button closes them all. Harbor checks again before it closes them, so one that was just used stays open.
+- **Hear about Gemini project rules that are too long.** The notice for a folder whose rules Gemini would cut off was never shown on the desktop. It is now.
+
 ## 0.16.0 (2027-01-01)
 
 - **See the browsers your agents run out of sight.** On Windows, click the gauges at the top right, or open Computer in the control center. Each session that has browsers without a window is listed with how many, the script that runs them, their memory and their share of the processor. Click a session to open it, or press Close twice to end its browsers. A browser your agents share shows its open pages, and a running Linux machine, where Android test phones live, is listed too.

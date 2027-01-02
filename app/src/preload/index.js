@@ -97,7 +97,7 @@ const api = {
     messagePath: () => ipcRenderer.invoke('session:message-path'),
     pickFiles: () => ipcRenderer.invoke('pick-files'),
     preview: (payload) => ipcRenderer.invoke('session:preview', payload),
-    folderFacts: (dir, options) => ipcRenderer.invoke('session:folder-facts', dir, options),
+    folderFacts: (dir, options) => ipcRenderer.invoke('session:folder-facts', { ...options, dir }),
     send: (payload) => ipcRenderer.invoke('session:send', payload),
     later: (payload) => ipcRenderer.invoke('session:later', payload),
     onLater: (listener) => {
@@ -325,7 +325,7 @@ const api = {
   // The browsers agents run without a window: asked only while the Computer card is open.
   hiddenPrograms: {
     look: () => ipcRenderer.invoke('hidden-programs:look'),
-    stop: (ids) => ipcRenderer.invoke('hidden-programs:stop', ids),
+    stop: (ids, unusedMs) => ipcRenderer.invoke('hidden-programs:stop', { ids, unusedMs }),
   },
   // Questions from the hook lane (bin/harbor-ask-hook -> main/providers/ask-inbox.js).
   asks: {

@@ -23,6 +23,7 @@ function loadNative() {
   const offsets = { next: 0, privateSet: 0x08, created: 0x20, user: 0x28, kernel: 0x30, nameLen: 0x38, namePtr: 0x40, pid: 0x50, ppid: 0x58, workingSet: 0x90, privateBytes: 0xc8 };
   let buffer = Buffer.alloc(2 * 1024 * 1024);
   const returned = Buffer.alloc(4);
+  let clock = null; // what waited() needs, loaded at its first use
   return {
     snapshot() {
       for (;;) {
@@ -54,6 +55,49 @@ function loadNative() {
         offset += next;
       }
       return table;
+    },
+    // How many ms ago the first thread with one of these names began its present wait: 0 while it runs, null when
+    // the process has no such thread. Windows keeps the moment for every thread, so nobody has to watch for it.
+    // Read from the last snapshot.
+    waited(pid, names) {
+      let offset = 0;
+      while (Number(buffer.readBigUInt64LE(offset + offsets.pid)) !== pid) {
+        const next = buffer.readUInt32LE(offset + offsets.next);
+        if (!next) return null;
+        offset += next;
+      }
+      if (!clock) {
+        const basic = Buffer.alloc(64);
+        if (querySystem(0, basic, basic.length, returned) !== 0) return null;
+        clock = {
+          tickMs: basic.readUInt32LE(4) / 10_000,
+          now: kernel32.func('GetTickCount64', 'uint64', []),
+          openThread: kernel32.func('OpenThread', 'void*', ['uint32', 'int32', 'uint32']),
+          describe: kernel32.func('GetThreadDescription', 'int32', ['void*', '_Out_ void**']),
+          free: kernel32.func('LocalFree', 'void*', ['void*']),
+        };
+      }
+      if (!(clock.tickMs > 0)) return null;
+      const ticks = Math.floor(Number(clock.now()) / clock.tickMs);
+      let best = names.length;
+      let ms = null;
+      for (let i = 0, count = buffer.readUInt32LE(offset + 4); i < count; i += 1) {
+        const at = offset + 0x100 + i * 0x50;
+        if (at + 0x50 > buffer.length || Number(buffer.readBigUInt64LE(at + 0x28)) !== pid) return null;
+        const handle = clock.openThread(0x0800, 0, Number(buffer.readBigUInt64LE(at + 0x30)));
+        if (!handle) continue;
+        const text = [null];
+        let name = '';
+        try {
+          if (clock.describe(handle, text) >= 0 && text[0]) { name = koffi.decode(text[0], 'char16_t', -1); clock.free(text[0]); }
+        } finally { closeHandle(handle); }
+        const rank = names.indexOf(name);
+        if (rank < 0 || rank >= best) continue;
+        best = rank;
+        const waiting = buffer.readUInt32LE(at + 0x44) === 5;
+        ms = waiting ? Math.max(0, (ticks - buffer.readUInt32LE(at + 0x18)) | 0) * clock.tickMs : 0;
+      }
+      return ms;
     },
     commandLine(pid) {
       const handle = openProcess(0x1000, 0, pid);

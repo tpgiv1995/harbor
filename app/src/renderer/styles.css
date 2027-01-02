@@ -368,8 +368,7 @@ button { font-family: inherit; }
 .titlebar-btn,
 .updates-chip,
 .workers-chip,
-.live-pill,
-.mem-chip {
+.live-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -419,8 +418,7 @@ button { font-family: inherit; }
 
 .live-pill,
 .updates-chip,
-.workers-chip,
-.mem-chip {
+.workers-chip {
   gap: 8px;
   padding: 0 13px;
 }
@@ -9768,33 +9766,26 @@ ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:not([type]) ol.md-list:
 .askf-err { flex: 1 1 100%; font: 500 11px var(--font-ui); color: var(--err); }
 @container (max-width: 520px) { .askf-opts.with-preview { grid-template-columns: minmax(0, 1fr); } }
 
-/* Processor, RAM and commit in the title bar (MachineGauges.jsx): a ring, and beside it the name over the figure, so
-   three fit where one long line stood. The figure keeps the room of "100%": nothing beside it moves as it changes. */
+/* Processor, RAM and commit as one mark of three bars in the title bar, and with their figures in the Computer card
+   (MachineGauges.jsx). The bars keep their size whatever they show; a name stands beside them only when it is red. */
 .machine {
-  display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px; border: 0; border-radius: 10px;
-  background: transparent; color: inherit; font: inherit; cursor: pointer; -webkit-app-region: no-drag;
+  display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--ac); cursor: pointer; white-space: nowrap; -webkit-app-region: no-drag;
 }
 .machine:hover { background: var(--surface-2); }
 .machine:focus-visible { outline: 2px solid var(--ac2); outline-offset: -2px; }
-.machine .mem-chip { gap: 7px; padding: 0 6px; cursor: inherit; }
-.mem-donut {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--ac);
-}
-.mem-donut > span { width: 14px; height: 14px; border-radius: 50%; background-color: #0e0f13; }
-.mem-label { display: grid; gap: 1px; min-width: 32px; text-align: left; }
-.mem-label em { font: 500 10px/12px var(--font-ui); font-style: normal; color: var(--sub); }
-.mem-label b { font: 600 12px/14px var(--font-ui); color: var(--tx); }
-.mem-chip.tone-warn .mem-donut { color: var(--warn); }
-.mem-chip.tone-warn .mem-label b { color: var(--warn); }
-.mem-chip.tone-danger .mem-donut { color: var(--err); }
-.mem-chip.tone-danger .mem-label b,
-.mem-chip.tone-danger .mem-label em { color: var(--err); }
+.machine b { font: 600 12px/16px var(--font-ui); color: var(--err-text); }
+.machine-bars { display: flex; gap: 3px; }
+.machine i, .machine-levels i { --track: rgba(255, 255, 255, 0.16); display: block; border-radius: 2px; color: var(--ac); }
+.machine i { width: 6px; height: 20px; background: linear-gradient(to top, currentColor var(--at), var(--track) 0); }
+.machine i.tone-warn, .machine-levels i.tone-warn { color: var(--warn); }
+.machine i.tone-danger, .machine-levels i.tone-danger { color: var(--err); }
+.machine-levels { padding: 4px 10px 8px; }
+.machine-levels > div { display: grid; grid-template-columns: 58px minmax(60px, 1fr) 42px 150px; align-items: center; gap: 10px; min-height: 28px; }
+.machine-levels i { height: 6px; border-radius: 3px; background: linear-gradient(to right, currentColor var(--at), var(--track) 0); }
+.machine-levels strong { text-align: right; font-weight: 600; }
+.machine-levels strong.tone-danger { color: var(--err-text); }
+.machine-levels small { text-align: right; font-size: 12px; color: var(--sub); white-space: nowrap; }
 /* THE FOUR STATUS LIGHTS (sidebar/rail-status.cjs, 2026-12-29), the same in the list and in a window's header: gold
    asks, blue works, green (each base rule) is finished and waits, a grey ring is at rest. */
 .sr-d.blocked { background: var(--wait); }

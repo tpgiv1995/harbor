@@ -20,3 +20,9 @@
 **A light run.** Threads on Reddit were read as search excerpts, not whole. No video, papers or paid products were opened.
 
 Checks: `drive-island-win.js --bar`, `drive-look-win.js --scenes gauges`, `test/providers/system-load.test.js`. `SOURCES.jsonl` holds each claim with its quote.
+
+## One mark instead of three (the same evening)
+
+Three shapes were drawn at the title bar's real size: three upright bars, three nested rings, and three lying bars. The upright bars won. Nested rings blur at 26 px, the same share gives a shorter arc on an inner ring, and the one controlled study of small charts at a glance measured under 300 ms for bars and up to 1,780 ms for bars bent into rings. Stats, an open monitor with 44,000 stars, offers bars, rings, and a dial for its combined icon and draws bars unless told otherwise; it turns a bar red above 90% and leaves the figures to the tooltip. Ours also names what is red, because a colour alone does not say which.
+
+The rules are in `docs/claude/views.md`, "ONE MARK FOR PROCESSOR, RAM, AND COMMIT". When a hidden browser was last used: the bullet after it, and `HIDDEN-BROWSERS.md`.
